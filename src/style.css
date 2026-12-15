@@ -441,3 +441,46 @@ body:not(.gm-ruler) .ruler-only { display: none; }
 body.town-open #minimap, body.town-open #modelegend, body.town-open #lifehud { display: none !important; }
 @media (max-width: 1100px) { #townview .tv-info { width: 260px; } #townview .tv-head { max-width: calc(100% - 300px); left: 12px; transform: none; } }
 #townview .tv-head { left: 12px; transform: none; max-width: calc(100% - 370px); }
+
+/* ─── Director Mode ──────────────────────────────────────────────────────── */
+body.gm-director #mapwrap::before, body.gm-director #mapwrap::after { content: ''; position: absolute; left: 0; right: 0; height: 5.5%; background: #000; z-index: 5; pointer-events: none; animation: tin .5s ease; }
+body.gm-director #mapwrap::before { top: 0; }
+body.gm-director #mapwrap::after { bottom: 0; }
+body.gm-director #minimap, body.gm-director #modelegend, body.gm-director #maptip { display: none !important; }
+body.gm-director #townview .tv-head, body.gm-director #townview .tv-info, body.gm-director #townview .tv-legend { display: none; }
+body.gm-director.town-open #lifehud { display: block !important; }
+#lifehud.dir { top: calc(5.5% + 10px); width: 268px; z-index: 7; }
+#lifehud.dir .lh-top { display: flex; gap: 10px; align-items: center; }
+#lifehud.dir .dh-ico { font-size: 24px; }
+#lifehud.dir .dh-now { margin: 6px 0; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#lifehud.dir .dh-acts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+#lifehud.dir .dh-acts button { display: flex; flex-direction: column; align-items: center; padding: 4px 2px; }
+#lifehud.dir .dh-acts button.on { border-color: var(--gold); color: var(--gold-2); }
+#lifehud.dir .dh-acts em { font-style: normal; font-size: 10px; }
+#dircap { position: absolute; left: 50%; bottom: calc(5.5% + 18px); transform: translateX(-50%); width: min(760px, calc(100% - 60px)); z-index: 6; pointer-events: none; opacity: 0;
+  background: linear-gradient(180deg, rgba(8,12,22,.78), rgba(8,12,22,.9)); border-left: 3px solid var(--gold); border-radius: 6px; padding: 12px 18px 14px; box-shadow: 0 14px 40px rgba(0,0,0,.55); overflow: hidden; }
+#dircap.on { animation: dcin .6s cubic-bezier(.2,.8,.3,1) forwards; }
+@keyframes dcin { from { opacity: 0; transform: translate(-50%, 14px); } to { opacity: 1; transform: translate(-50%, 0); } }
+#dircap .dc-k { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--gold-2); }
+#dircap h3 { margin: 2px 0 6px; font: 700 22px var(--serif); color: #fff; }
+#dircap .dc-lines p { margin: 3px 0; font-size: 15px; line-height: 1.4; color: #e8ecf4; }
+#dircap .dc-why { margin-top: 8px; padding-top: 6px; border-top: 1px solid rgba(255,255,255,.12); }
+#dircap .dc-why p { margin: 2px 0; font-size: 12.5px; color: var(--text-2); }
+#dircap .dc-why b { color: var(--gold-2); font-weight: 600; }
+#dircap .dc-ctx { margin-top: 6px; font-size: 12.5px; color: var(--text-2); font-style: italic; }
+#dircap .dc-bar { position: absolute; left: 0; bottom: 0; height: 2px; width: 100%; background: var(--gold); transform-origin: left; animation: dcbar linear forwards; }
+#dircap.held .dc-bar { animation-play-state: paused; opacity: .4; }
+@keyframes dcbar { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+.modal.story { width: min(1080px, 94vw); }
+.sd-grid { display: grid; grid-template-columns: 1.3fr 1fr; gap: 18px; }
+.sd-grid h4 { margin: 0 0 8px; font-family: var(--serif); }
+.sd-reel { list-style: none; margin: 0 0 8px; padding: 0; max-height: 46vh; overflow: auto; }
+.sd-reel li { display: grid; grid-template-columns: 128px 1fr auto; gap: 10px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.sd-reel img, .sd-reel .noimg { width: 128px; height: 72px; object-fit: cover; border-radius: 4px; background: #0b111d; }
+.sd-reel .noimg { display: flex; align-items: center; justify-content: center; font-size: 11px; color: var(--text-3, #7d8799); }
+.sd-reel .small { overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.sd-form { display: flex; gap: 8px; align-items: end; flex-wrap: wrap; margin: 8px 0; }
+.sd-form label { display: flex; flex-direction: column; font-size: 12px; gap: 2px; }
+.sd-form input { width: 74px; }
+.sd-prev { max-height: 34vh; overflow: auto; padding-left: 20px; }
+@media (max-width: 900px) { .sd-grid { grid-template-columns: 1fr; } }

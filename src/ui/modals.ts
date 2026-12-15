@@ -269,6 +269,7 @@ export function helpDialog() {
   <tr><td><kbd>Ctrl</kbd>+<kbd>S</kbd></td><td>Quick save</td></tr>
   <tr><td><kbd>Shift</kbd>+<kbd>G</kbd> <kbd>O</kbd> <kbd>M</kbd> <kbd>R</kbd></td><td>God · Observer · Mortal · Ruler mode</td></tr>
   <tr><td>Mortal: <kbd>J</kbd> <kbd>B</kbd> <kbd>N</kbd> <kbd>U</kbd> <kbd>L</kbd></td><td>Work · Market · People · Journey · Story; <kbd>Enter</kbd> finds you on the map</td></tr>
+  <tr><td>Director: <kbd>N</kbd> <kbd>K</kbd> <kbd>E</kbd></td><td>Next shot · hold this shot · the reel and story export (<kbd>Shift+D</kbd> enters Director mode)</td></tr>
   <tr><td><kbd>V</kbd></td><td>Walk the streets of the selected town (or the selected person's, or your own); <kbd>Esc</kbd> back to the map</td></tr>
   <tr><td>Ruler: <kbd>J</kbd> <kbd>B</kbd> <kbd>U</kbd> <kbd>N</kbd> <kbd>L</kbd></td><td>Treasury · Army &amp; posts · Towns · Foreign · Reign; <kbd>Enter</kbd> shows the capital</td></tr></table>
   <h4>Ways to play</h4>

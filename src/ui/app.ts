@@ -7,6 +7,7 @@ import { momentsDialog, recordMoment, MOMENT_EVERY_YEARS } from './moments';
 import { possess, release, act, playerCitizen, type Act } from '../sim/mortal';
 import { lifeHud, lifeDialog, chooseLifeDialog, deathDialog, type LifeTab } from './mortal';
 import { TownOverlay } from './townview';
+import { Director, directorHud, storyDialog } from './director';
 import { realmHud, realmDialog, chooseRealmDialog, fallDialog, REALM_KEYS, type RealmTab } from './ruler';
 import { rule, takeThrone, enterRule, throneOf, type RulerAct } from '../sim/ruler';
 import type { GameMode } from '../sim/types';
@@ -17,6 +18,7 @@ const GAME_MODES: { id: GameMode; icon: string; label: string; key: string; desc
   { id: 'observer', icon: '👁', label: 'Observer', key: 'Shift+O', desc: 'Watch and study history; no powers' },
   { id: 'mortal', icon: '🧑', label: 'Mortal', key: 'Shift+M', desc: 'Live one life inside the world' },
   { id: 'ruler', icon: '👑', label: 'Ruler', key: 'Shift+R', desc: 'Govern a realm from its throne' },
+  { id: 'director', icon: '🎬', label: 'Director', key: 'Shift+D', desc: 'An automatic camera films the story; export it for video' },
 ];
 
 const POWER_GROUPS = ['Observe', 'Nature', 'Terrain', 'Climate', 'Grace', 'Wrath'];
@@ -88,6 +90,7 @@ export class App {
   mourned = -1;
   fallSeen = -1;
   town?: TownOverlay;
+  director?: Director;
 
   async boot() {
     this.buildStatic();
@@ -137,6 +140,8 @@ export class App {
     this.r.fit();
     if (!this.town) this.town = new TownOverlay($('#mapwrap'), w, (id) => this.select({ kind: 'citizen', id }, true));
     else this.town.setWorld(w);
+    if (!this.director) this.director = new Director($('#mapwrap'), this);
+    else this.director.setWorld();
     w.onEvent = (e) => this.onEvent(e);
     this.sel = { kind: 'world' };
     this.back = [];
@@ -163,6 +168,7 @@ export class App {
     document.body.classList.remove('gm-god', 'gm-observer', 'gm-mortal', 'gm-ruler', 'gm-director');
     document.body.classList.add(`gm-${m}`);
     if (m !== 'god') this.setPower('inspect');
+    if (m !== 'director') this.director?.stop();
     this.renderGameModes();
     this.insDirty = true;
     this.hudHtml = '';
@@ -177,6 +183,9 @@ export class App {
       if (f) { if (!fromLoad || prev !== m) this.focusRealm(); if (!fromLoad) this.setSpeed(1); }
       else if (this.w?.ext.player?.fell && this.fallSeen !== this.w.ext.player.fell.t) { /* the fall dialog opens from the frame loop */ }
       else if (this.w) this.chooseRealm();
+    } else if (m === 'director') {
+      if (this.w) this.director?.start();
+      this.renderHud();
     } else if (!fromLoad && prev === 'mortal') {
       const c = this.w && playerCitizen(this.w);
       if (c) toast(`${esc(c.name)} lives on and keeps the work you chose; return to Mortal mode to continue.`, 'dim');
@@ -251,6 +260,15 @@ export class App {
     if (sid === undefined || sid < 0 || !this.town.open(sid)) { toast('Select a town (or a person) first, then press V to walk its streets.', 'dim'); return; }
     document.body.classList.add('town-open');
   }
+  directorAct(k: string) {
+    const d = this.director;
+    if (!d) return;
+    if (k === 'next') d.next(performance.now(), true);
+    else if (k === 'hold') d.hold();
+    else if (k === 'town') { d.townCuts = !d.townCuts; if (!d.townCuts && this.town?.isOpen) this.closeTown(); }
+    else if (k === 'reel') storyDialog(this.w, d);
+    this.renderHud();
+  }
   closeTown() { this.town?.close(); document.body.classList.remove('town-open'); }
 
   findPlayer() {
@@ -278,10 +296,11 @@ export class App {
   renderHud() {
     const box = document.getElementById('lifehud');
     if (!box) return;
-    const html = !this.w ? '' : this.gameMode === 'mortal' ? lifeHud(this.w, this.w.ext.player) : this.gameMode === 'ruler' ? realmHud(this.w) : '';
+    const html = !this.w ? '' : this.gameMode === 'mortal' ? lifeHud(this.w, this.w.ext.player) : this.gameMode === 'ruler' ? realmHud(this.w) : this.gameMode === 'director' && this.director ? directorHud(this.director) : '';
     if (html !== this.hudHtml) { box.innerHTML = html; this.hudHtml = html; }
     box.classList.toggle('on', !!html);
     box.classList.toggle('realm', this.gameMode === 'ruler');
+    box.classList.toggle('dir', this.gameMode === 'director');
     this.r && (this.r.playerCitizen = this.gameMode === 'mortal' || this.gameMode === 'ruler' ? playerCitizen(this.w)?.id ?? null : null);
   }
 
@@ -401,6 +420,8 @@ export class App {
     $('#lifehud').addEventListener('click', (e) => {
       const r = (e.target as HTMLElement).closest('[data-realm]') as HTMLElement | null;
       if (r) { this.openRealm(r.dataset.realm as RealmTab); return; }
+      const dv = (e.target as HTMLElement).closest('[data-dir]') as HTMLElement | null;
+      if (dv) { this.directorAct(dv.dataset.dir!); return; }
       const b = (e.target as HTMLElement).closest('[data-life]') as HTMLElement | null;
       if (b) this.openLife(b.dataset.life as LifeTab);
     });
@@ -581,6 +602,7 @@ export class App {
       else if (this.gameMode === 'mortal' && k === 'enter') this.findPlayer();
       else if (this.gameMode === 'ruler' && REALM_KEYS[k]) this.openRealm(REALM_KEYS[k]);
       else if (this.gameMode === 'ruler' && k === 'enter') this.focusRealm();
+      else if (this.gameMode === 'director' && (k === 'n' || k === 'k' || k === 'e')) this.directorAct(({ n: 'next', k: 'hold', e: 'reel' } as const)[k]);
       else if (k === 'm') { const i = MODES.findIndex((m) => m.id === this.r.mode); this.setMode(MODES[(i + 1) % MODES.length].id); }
       else if (k === 'c') this.open('chronicle');
       else if (k === 'g') this.open('charts');
@@ -712,7 +734,7 @@ export class App {
   // ─── events & feed ──────────────────────────────────────────────────────
   onEvent(e: WorldEvent) {
     this.feedDirty = true;
-    if (e.imp >= 5) {
+    if (e.imp >= 5 && this.gameMode !== 'director') { // the director captions what matters itself
       const starts = e.txt.codePointAt(0)! > 0x2000;
       toast(`${starts ? '' : CAT_ICON[e.cat] + ' '}${esc(e.txt)}`, e.cat === 'war' ? 'war' : 'major');
     }
@@ -867,6 +889,7 @@ export class App {
     }
     this.r.clampCam();
     const r0 = performance.now();
+    this.director?.frame(t);
     if (this.town?.isOpen) {
       const marked = [playerCitizen(this.w)?.id, this.sel.kind === 'citizen' ? this.sel.id : undefined].filter((x): x is number => x !== undefined);
       this.town.frame(t, marked);
@@ -878,6 +901,7 @@ export class App {
       if (this.feedDirty) this.renderFeed();
       this.lastTop = t;
     }
+    if (this.gameMode === 'director' && t - this.lastHud > 250) { this.lastHud = t; this.renderHud(); }
     if (this.gameMode === 'ruler' && t - this.lastHud > 250) {
       this.lastHud = t;
       this.renderHud();

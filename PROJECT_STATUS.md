@@ -8,7 +8,7 @@ All numbers below were measured on this machine (Windows 11, Node via `tsx`, Edg
 | Command | What it checks |
 |---|---|
 | `npx tsc --noEmit` | Typecheck (src, tools, tests) |
-| `npm test` | 66 tests: determinism, save/load continuity, invariants, migration (v3/v4 to v5), split-day equivalence, economy, individuals, politics, history, divine powers, world codes, snapshots, municipal budgets, Mortal Mode, Ruler Mode, town plans |
+| `npm test` | 72 tests: determinism, save/load continuity, invariants, migration (v3/v4 to v5), split-day equivalence, economy, individuals, politics, history, divine powers, world codes, snapshots, municipal budgets, Mortal Mode, Ruler Mode, town plans, Director stories |
 | `npm run build` | Production bundle |
 | `npm run balance -- [years] [seeds] [aggression]` | Multi-seed long run with warnings for runaway food, saturated mood, hunger, collapse; optional rulers' temper |
 | `npm run bench -- 500,2000,5000,10000,25000 --ticks 200 --json out.json` | Scaling benchmark |
@@ -22,6 +22,7 @@ All numbers below were measured on this machine (Windows 11, Node via `tsx`, Edg
 | `node tools/mortal-test.mjs <outdir>` | Plays Mortal Mode in the real app: modes, choosing a life, work, market, people, journey, story, save/reload, death and an heir; checks each action changed the world |
 | `node tools/ruler-test.mjs <outdir>` | Plays Ruler Mode in the real app: take a throne, tax, budget, levy and building decrees (checked against the towns a season later), a gift, war and envoys for peace, save/reload, no war declared by the court on its own, abdication and living on |
 | `node tools/town-test.mjs <outdir>` | Walks a town in the real app: opens it from the panel, clicks a home, a person, a building and a field and checks each against the world, zoom, frame rate with the town open while the world runs, Esc and V |
+| `node tools/director-test.mjs <outdir>` | Plays Director Mode in the real app: captions and camera checked against the events, town cuts, hold and skip, interludes, pictures, reel and history exported as story files and checked against the world, frame rate, leaving the mode |
 | `node tools/replay-test.mjs <outdir>` | Presets, world codes, starting conditions; marks a Moment, returns to it and checks the same history replays |
 
 ## Milestones (local commits only, nothing pushed)
@@ -42,7 +43,8 @@ All numbers below were measured on this machine (Windows 11, Node via `tsx`, Edg
 | 9b32523 | 3.0 Phase 0: stabilization (measured performance, faster rendering and snapshots, municipal budgets) |
 | ccbb418 | 3.0 Phases 1-2: game modes (God, Observer, Mortal) and Mortal Mode |
 | 1f35159 | 3.0 Phase 4: Ruler Mode |
-| (this commit) | 3.0 Phase 3: settlement view |
+| 6aac50b | 3.0 Phase 3: settlement view |
+| (this commit) | 3.0 Phase 5: Director Mode |
 
 ## Features by area
 
@@ -213,7 +215,7 @@ One world, switchable without restarting: buttons at the top or `Shift+G` / `Shi
 - **Observer**: powers, undo and divine actions are hidden and refused; inspection, following, history and charts remain.
 - **Mortal**: see Phase 2.
 
-Ruler (`Shift+R`) was added in Phase 4. Director is not shown yet: no mode appears before it works.
+Ruler (`Shift+R`) was added in Phase 4 and Director (`Shift+D`) in Phase 5.
 
 ### Phase 2: Mortal Mode (done)
 
@@ -370,10 +372,62 @@ Those with the army, migrating or travelling are listed as away. Lots keep their
 - The layout is a plan made from sim data, not real geography: lots spiral out from the square, centred on the town's tile.
 - Walls are drawn as a ring around the town, not along a planned wall line.
 
+### Phase 5: Director Mode (done)
+
+**Stories from the record** (`src/sim/director.ts`). These functions only read the world; they change nothing, use no randomness, and call no outside service.
+- **Beats.** Recorded events are grouped into beats: events within two days that cite one another, name the same person, happen in the same town with the same category, or happen in the same realm with the same category. A ruler's death and the succession it brings form one beat.
+- **Scoring.** Each beat gets a deterministic score from importance, category, how many events it holds, whether causes were recorded, and whether it involves bookmarked people or the player. Unremarkable elections lose points, and repeating the last category or realm is penalised, for variety.
+- **Scenes.** A scene quotes its events word for word and adds:
+  - up to two recorded causes, from `causeChain`;
+  - the realm's population from the statistics sample of that time;
+  - a title taken from what the events say;
+  - its cast and a camera: the town view for things that happen inside a town, the map otherwise.
+- **Narration.** The voice-over is only a dated opener, the events, "Earlier, in the … of year …:" before each cause, and the sampled figures. A realm's name is used only when the events use it, because names change.
+- **Stories of a span.** `storyOf` chooses the most telling beats of a span of years, spaced apart and varied, between an opening and a closing built from the statistics samples.
+- **Files.** `storyFile` adds frame timings, the world code and `storyScript` (a plain script with time codes). The format is in `docs/STORY_FORMAT.md`.
+
+**Live director** (`src/ui/director.ts`, `Shift+D`):
+- It watches the event log and waits until a day is over, so a beat is complete before it's shown.
+- It cuts to the best waiting beat. The camera flies there on the map, or the town view opens. The lead person is selected in the inspector.
+- Each shot gets a caption: the date, the title, the recorded lines, the causes and the sampled figures, with a bar showing time left.
+- When nothing is worth a cut, it shows interludes about the present moment: the whole world, the largest town in the town view, or the largest army on the march.
+- The view is letterboxed; the minimap, legend and town panels are hidden, and event toasts are muted because the captions carry the news.
+- The HUD has Next (**N**), Hold (**K**), a switch for town cuts, and Export (**E**).
+- Each filmed shot keeps a 640×360 JPEG picture. It's taken 1.6 s in, or at the moment of the cut if the shot ends sooner. The reel holds 80 shots.
+- The export dialog lists the reel with its pictures, and lets you remove shots or clear it. It downloads the reel, or the story of any span of years (with a preview), as a story file (JSON) or a narration script (TXT).
+
+**Verified**:
+- `tests/director.test.ts` (6 tests):
+  - Every scene cites events the world has, quoted exactly, and its causes are real, earlier, recorded events.
+  - Once the recorded texts, the sampled context and the fixed joining phrases are removed, nothing is left of the narration.
+  - Context figures and the opening and closing scenes match the statistics samples.
+  - Stories keep to their span, stay in order and vary in category; the same world gives an identical file.
+  - A death and its succession form one beat.
+  - Frame timings are contiguous.
+  - Telling a story leaves the serialized world byte-identical.
+- `tools/director-test.mjs`: 30–33 checks in the real app (the caption, camera and picture checks of the first shot run when that shot is still on screen), no page errors, 5 runs out of 5 on random worlds. Each check compares against the live world:
+  - captions show the recorded text;
+  - the camera reaches the event's place or town;
+  - hold and skip work;
+  - interludes include the largest town, and the Towns switch turns town cuts off;
+  - every filmed scene carries a picture;
+  - both kinds of exported file are checked event by event against the world's records, and the history file stays within its years.
+- **Measured**:
+  - 59.9 fps while directing at speed 3 in headless Edge;
+  - building a 100-year, 12-scene story takes 1.4–1.9 ms (three seeds, 50 repetitions each).
+- **The simulation is unchanged.** Nothing under `src/sim` was edited except the new read-only `director.ts`. All earlier browser tests still pass.
+
+**Limits**:
+- The story files have not been rendered through Remotion or HyperFrames: neither is installed or a dependency. `docs/STORY_FORMAT.md` shows how the fields map to a Remotion `<Sequence>` or a HyperFrames clip, as a sketch.
+- Pictures exist only for shots filmed live. Scenes of a past span carry a camera and no picture.
+- Recorded causes are sparse (about 1 in 20 major events has one), so most scenes have no "Earlier" lines.
+- Some event texts carry the simulation's awkward phrasing, which is quoted as logged. For example, "proclaimed …, after lived through the famine" comes from `society.ts` and is left as it is.
+- The director doesn't change speed by itself. It only starts the world if it was paused.
+
 ## Continuation point
-GENESIS 3.0: Phases 0 to 4 are done. Next, in order:
-1. **Phase 5, Director Mode**: event detection from the causal chronicle, an automatic camera (which can now cut to the town view), captions, and story export (JSON for Remotion or HyperFrames).
-2. **Phase 6**: main menu, onboarding, settings, audio.
+GENESIS 3.0: Phases 0 to 5 are done. Next, in order:
+1. **Phase 6**: main menu, onboarding, settings, audio.
+2. Fix the "after lived through" phrasing in `society.ts`. It changes logged text, so it needs new replay hashes.
 3. Ruler Mode depth: choosing army targets, peace terms that cede towns, a spymaster who reports plots.
 4. Town view depth: people walking between places during the day; a layout that follows the land.
 5. The old continuation items: diff-based undo; the Web Worker, following the protocol above; removing the unused `chronicleDialog`.
