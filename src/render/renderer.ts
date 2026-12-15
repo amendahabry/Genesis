@@ -402,7 +402,8 @@ export class Renderer {
     const z = this.cam.zoom;
     w.fx = w.fx.filter((f) => time - f.t < 2600);
     for (const f of w.fx) {
-      const k = (time - f.t) / 2600;
+      // effects are stamped during the frame, after its rAF timestamp: clamp so ages are never negative
+      const k = Math.min(1, Math.max(0, (time - f.t) / 2600));
       const p = this.toScreen(f.x, f.y);
       const R = (f.r ?? 3) * z;
       ctx.globalAlpha = 1 - k;

@@ -56,7 +56,7 @@ const MIGRATIONS: Record<number, (d: any) => void> = {
   4: (d) => {
     for (const s of d.settlements ?? []) { s.separatism ??= 0; s.origin ??= s.faction; }
     for (const c of d.citizens ?? []) { c.rank = 0; }
-    if (d.ext) { d.ext.crimeLog ??= []; d.ext.dynasties ??= []; d.ext.plots ??= []; d.ext.claims ??= []; }
+    if (d.ext) { d.ext.crimeLog ??= []; d.ext.dynasties ??= []; d.ext.plots ??= []; d.ext.claims ??= []; d.ext.wars ??= []; }
   },
 };
 

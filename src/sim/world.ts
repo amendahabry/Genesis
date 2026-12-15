@@ -11,6 +11,7 @@ import { familyName, makeLanguage, peopleName, personName, placeName, driftLangu
 import { computeFx } from './tech';
 import { updateCitizen } from './citizens';
 import { comingOfAge } from './persona';
+import { epithetOf } from './history';
 import { settlementDaily, recomputeTerritory, settlementGovern, buildingMask } from './economy';
 import { politicsTick, ensureRelation } from './politics';
 import { societyTick } from './society';
@@ -136,7 +137,7 @@ export class World {
     return undefined;
   }
   /** Keep a cited event even if it is minor and would be trimmed from the logs. */
-  private pin(id: number) {
+  pin(id: number) {
     if (this.findIn(this.chronicle, id) || this.ext.pinned.some((e) => e.id === id)) return;
     const e = this.findIn(this.events, id);
     if (!e) return;
@@ -293,6 +294,7 @@ export class World {
       hist: notable ? c.hist.slice() : c.hist.filter((h) => h.k).slice(-12),
       dynasty: c.dynasty, prof: c.prof, home: c.home, ambition: c.ambition, traits: notable ? c.traits : undefined, crimes: c.crimes || undefined,
     };
+    if (notable) a.epithet = epithetOf(a);
     this.archive.set(c.id, a);
     if (this.archive.size > 20000) {
       // forget the least remembered: oldest non-notable dead

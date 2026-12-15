@@ -6,7 +6,8 @@ import { ERAS, eraOf } from '../sim/tech';
 import { Renderer, type MapMode, factionColor, PROF_COLOR } from '../render/renderer';
 import { $, esc, toast } from './dom';
 import { worldPanel, settlementPanel, citizenPanel, factionPanel, deadPanel } from './panels';
-import { newWorldDialog, saveLoadDialog, chronicleDialog, chartsDialog, techDialog, diplomacyDialog, peopleDialog, familyTreeDialog, dynastyDialog, helpDialog, modalOpen, closeModal } from './modals';
+import { historyDialog } from './history';
+import { newWorldDialog, saveLoadDialog, chartsDialog, techDialog, diplomacyDialog, peopleDialog, familyTreeDialog, dynastyDialog, helpDialog, modalOpen, closeModal } from './modals';
 import { saveSlot, loadSlot, listSlots, exportFile, gunzip } from './storage';
 import { fmt } from '../core/util';
 import { PROF_LABEL } from '../sim/world';
@@ -457,7 +458,8 @@ export class App {
   // ─── dialogs ────────────────────────────────────────────────────────────
   open(what: string) {
     if (!this.w && what !== 'new' && what !== 'help') return;
-    if (what === 'chronicle') chronicleDialog(this.w);
+    if (what === 'chronicle') historyDialog(this.w, 'chronicle');
+    if (what === 'timeline') historyDialog(this.w, 'timeline');
     if (what === 'charts') chartsDialog(this.w);
     if (what === 'tech') techDialog(this.w);
     if (what === 'diplo') diplomacyDialog(this.w);

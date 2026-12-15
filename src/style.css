@@ -289,3 +289,29 @@ button.primary { background: linear-gradient(180deg, #ecc574, #c99a3f) !importan
 .bloc .bm { text-align: right; font-variant-numeric: tabular-nums; } .bloc .bm.neg { color: #f09a8f; } .bloc .bm.pos { color: #8fd18a; }
 .bloc .small { grid-column: 1 / -1; margin: -2px 0 2px; }
 .reigns td { padding: 3px 4px; }
+/* history */
+.modal.history { width: min(1000px, 96vw); }
+.htabs { display: flex; gap: 6px; margin-bottom: 10px; flex-wrap: wrap; }
+.htabs button.on { border-color: var(--gold); background: rgba(230, 190, 90, .14); }
+.why { font-size: 10.5px; padding: 0 6px !important; margin-left: 4px; border-radius: 6px; opacity: .8; }
+.whybox { margin: 2px 0 8px 18px; padding: 6px 8px; border-left: 2px solid rgba(230, 190, 90, .5); background: rgba(230, 190, 90, .05); font-size: 12px; }
+.wc { margin: 2px 0; font-size: 12px; }
+.tl-wrap { overflow: auto; max-height: 64vh; border: 1px solid var(--line-2); border-radius: 8px; background: rgba(10, 14, 24, .6); }
+.timeline .tl-grid { stroke: rgba(150, 170, 210, .12); }
+.timeline .tl-year { fill: #8b96ad; font-size: 10px; text-anchor: middle; }
+.timeline .tl-name { fill: #cfd6e6; font-size: 11px; text-anchor: end; cursor: pointer; }
+.timeline .tl-name:hover { fill: #f3d58b; }
+.timeline rect[data-fac] { cursor: pointer; }
+.timeline .tl-mark { fill: #f3d58b; font-size: 10px; text-anchor: middle; pointer-events: all; }
+.timeline .tl-war { fill: #e0574a; }
+.timeline .tl-warline { stroke: rgba(224, 87, 74, .55); stroke-width: 1.2; }
+.timeline .tl-ev { fill: #f3d58b; cursor: pointer; } .timeline .tl-war.tl-ev, .timeline .tl-ev.tl-war { fill: #e0574a; }
+.timeline .tl-ev.tl-politics { fill: #b49bff; } .timeline .tl-ev.tl-disaster { fill: #ff9d5c; } .timeline .tl-ev.tl-discovery { fill: #7fd0ff; } .timeline .tl-ev.tl-religion { fill: #ffe27a; }
+.wars .war summary { cursor: pointer; padding: 4px 0; }
+.wars .wbody { padding: 4px 0 8px 14px; font-size: 12.5px; }
+.realms { display: grid; grid-template-columns: 230px 1fr; gap: 14px; }
+.realm-list { max-height: 62vh; overflow: auto; }
+.realm-list a { cursor: pointer; display: flex; align-items: center; gap: 6px; }
+.realm-body { max-height: 62vh; overflow: auto; padding-right: 6px; }
+.hs-res { max-height: 60vh; overflow: auto; }
+.hs-ev { display: flex; gap: 6px; align-items: baseline; } .hs-ev .ce { margin: 2px 0; }

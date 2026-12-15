@@ -54,7 +54,20 @@ try {
     await page.screenshot({ path: `${out}/5c-house.png` });
     await page.keyboard.press('Escape');
   }
-  for (const [k, name] of [['g', 'charts'], ['c', 'chronicle'], ['t', 'tech'], ['r', 'diplo'], ['p', 'people']]) {
+  // the history dialog, tab by tab
+  await page.keyboard.press('c');
+  await new Promise((r) => setTimeout(r, 500));
+  if (await page.$('.why')) { await page.click('.why'); await new Promise((r) => setTimeout(r, 200)); }
+  await page.screenshot({ path: `${out}/6-history-chronicle.png` });
+  for (const t of ['timeline', 'wars', 'realms', 'legends', 'search']) {
+    await page.click(`[data-htab="${t}"]`);
+    await new Promise((r) => setTimeout(r, 300));
+    if (t === 'wars' && await page.$('.war summary')) await page.click('.war summary');
+    if (t === 'search') { await page.type('#hs-q', 'war'); await new Promise((r) => setTimeout(r, 400)); }
+    await page.screenshot({ path: `${out}/6-history-${t}.png` });
+  }
+  await page.keyboard.press('Escape');
+  for (const [k, name] of [['g', 'charts'], ['t', 'tech'], ['r', 'diplo'], ['p', 'people']]) {
     await page.keyboard.press(k);
     await new Promise((r) => setTimeout(r, 700));
     await page.screenshot({ path: `${out}/6-${name}.png` });

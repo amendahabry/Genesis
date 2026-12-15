@@ -236,7 +236,7 @@ export interface Faction {
   reignHow?: string; // how the next ruler came to power, set by whoever installs them
   blocs?: Bloc[]; // power blocs within the state, measured yearly
   nextElection?: number;
-  spentOn?: Record<string, number>;
+  cultureHist?: number[][]; // [tick, collectivism, militarism, tradition, piety, openness] per decade
   // transient
   _pop?: number;
   _settlements?: Settlement[];
@@ -297,6 +297,7 @@ export interface ArchivedCitizen {
   id: number; name: string; surname: string; born: number; died: number; cause: string; faction: number;
   title?: string; renown: number; hist?: LifeEvent[]; parents?: number[]; children?: number[]; spouse?: number; sex: 0 | 1;
   dynasty?: number; prof?: string; home?: number; ambition?: { k: string; done?: number; failed?: number }; traits?: Traits; crimes?: number;
+  epithet?: string;
 }
 
 export interface Climate { temp: number; rain: number; tempDrift: number; volcanic: number; }
@@ -307,6 +308,13 @@ export interface WorldSettings {
 }
 
 /** Saved state of subsystems added after save format v3. */
+export interface WarBattle { t: number; set: number; setName: string; att: number; winner: number; lossA: number; lossD: number }
+export interface WarRecord {
+  id: number; name: string; a: number; b: number; aName: string; bName: string; aAdj: string; bAdj: string;
+  start: number; end?: number; reason: string; declared: number; causes: number[];
+  battles: WarBattle[]; conquests: { t: number; set: number; setName: string; by: number }[];
+  dead: [number, number]; winner?: number; tribute?: number; ending?: string; peace?: number; kind: 'war' | 'civil' | 'claim' | 'independence' | 'ally';
+}
 export type SuccessionLaw = 'strongest' | 'primogeniture' | 'elective' | 'election' | 'clergy';
 export type BlocKind = 'nobility' | 'clergy' | 'military' | 'merchants' | 'commoners';
 export interface Bloc { k: BlocKind; n: number; power: number; mood: number; grievance?: string }
@@ -319,11 +327,12 @@ export interface WorldExt {
   dynasties: Dynasty[];
   plots: Plot[];
   claims: Claim[];
+  wars: WarRecord[];
   /** Causal memory: latest notable event per key (e.g. "set:12:famine") as [eventId, tick]. */
   causeIdx: Record<string, [number, number]>;
   /** Events cited as causes that would otherwise fall out of the bounded logs. */
   pinned: WorldEvent[];
 }
 export function defaultExt(): WorldExt {
-  return { bookmarks: [], crimeLog: [], dynasties: [], plots: [], claims: [], causeIdx: {}, pinned: [] };
+  return { bookmarks: [], crimeLog: [], dynasties: [], plots: [], claims: [], wars: [], causeIdx: {}, pinned: [] };
 }

@@ -345,7 +345,7 @@ function plagueTick(w: World) {
     p.peak = Math.max(p.peak, n);
     if (n === 0 && w.tick - p.started > 5) {
       p.ended = w.tick;
-      w.log('disaster', p.deaths > 20 ? 4 : 3, `${p.name} has run its course, claiming ${p.deaths} lives.`, { set: p.origin });
+      w.log('disaster', p.deaths > 20 ? 4 : p.deaths > 0 ? 3 : 1, p.deaths ? `${p.name} has run its course, claiming ${p.deaths} ${p.deaths === 1 ? 'life' : 'lives'}.` : `${p.name} has run its course without a single death.`, { set: p.origin });
     }
   }
   if (w.plagues.length > 60) w.plagues = w.plagues.filter((p) => !p.ended || w.tick - p.ended < DAYS_PER_YEAR * 30);

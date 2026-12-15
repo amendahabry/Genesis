@@ -10,6 +10,7 @@ import { relocate } from './society';
 import { hasB, countB, setWorkTile } from './economy';
 import { book } from './finance';
 import { installRuler, successorByLaw, lawOf, noteClaims, statecraftTick } from './statecraft';
+import { openWarRecord, recordBattle, recordConquest, closeWarRecord, closeWarsOf, snapshotCulture } from './history';
 
 export function ensureRelation(w: World, a: Faction, b: Faction): Relation {
   let r = a.relations[b.id];
@@ -280,6 +281,7 @@ export function declareWar(w: World, a: Faction, b: Faction, reason: string, cau
   const cap = w.sById.get(b.capital);
   const ev = w.log('war', 5, `⚔️ The ${a.name} declared war on the ${b.name}${reason ? ` (${reason})` : ''}.`, { fac: a.id, set: b.capital, x: cap?.x, y: cap?.y, causes });
   w.note(`war:${Math.min(a.id, b.id)}-${Math.max(a.id, b.id)}`, ev);
+  openWarRecord(w, a, b, reason, ev, causes);
   w.hist(a, `Declared war on the ${b.name}`);
   w.hist(b, `Attacked by the ${a.name}`);
   for (const c of w.citizens) {
@@ -291,7 +293,8 @@ export function declareWar(w: World, a: Faction, b: Faction, reason: string, cau
     if (o.relations[b.id]?.state === 'alliance' && (o.relations[a.id]?.state ?? 'peace') === 'peace' && (o.relations[a.id]?.opinion ?? 0) < 30) {
       const ro = ensureRelation(w, o, a), ar = ensureRelation(w, a, o);
       ro.state = ar.state = 'war'; ro.since = ar.since = w.tick; ro.warScore = ar.warScore = 0; ro.casualties = ar.casualties = 0;
-      w.log('war', 4, `The ${o.name} honours its alliance and joins the war against the ${a.name}.`, { fac: o.id, set: o.capital });
+      const jev = w.log('war', 4, `The ${o.name} honours its alliance and joins the war against the ${a.name}.`, { fac: o.id, set: o.capital, causes: [ev.id] });
+      openWarRecord(w, o, a, `honouring the alliance with the ${b.name}`, jev, [ev.id]);
     }
   }
 }
@@ -312,7 +315,9 @@ function makePeace(w: World, a: Faction, b: Faction) {
     book(lc, 'tribute', -tribute);
     book(wc, 'tribute', tribute);
   }
-  w.log('war', 4, `🕊️ Peace between the ${a.name} and the ${b.name}.${tribute > 1 ? ` The ${loser.adjective} pay ${Math.round(tribute)} coins in tribute.` : ''}`, { fac: winner.id, set: winner.capital });
+  const decisive = Math.abs(ra.warScore - rb.warScore) > 15;
+  const pev = w.log('war', 4, `🕊️ Peace between the ${a.name} and the ${b.name}.${tribute > 1 ? ` The ${loser.adjective} pay ${Math.round(tribute)} coins in tribute.` : ''}`, { fac: winner.id, set: winner.capital });
+  closeWarRecord(w, a, b, decisive ? winner : undefined, tribute, pev, decisive ? `the ${loser.adjective} sued for peace` : 'both sides made peace, neither victorious');
   w.hist(a, `Made peace with the ${b.name}`);
   w.hist(b, `Made peace with the ${a.name}`);
   // armies go home
@@ -414,6 +419,7 @@ function unite(w: World, small: Faction, big: Faction) {
 
 function killFaction(w: World, f: Faction, how: 'fell' | 'united') {
   f.dead = w.tick;
+  closeWarsOf(w, f);
   for (const o of w.factions) {
     const r = o.relations[f.id];
     if (r && r.state === 'war') r.state = 'peace';
@@ -434,6 +440,20 @@ function launchCampaigns(w: World, f: Faction) {
   for (const s of f._settlements ?? []) {
     if (w.armies.some((a) => a.from === s.id && a.state === 'march')) continue;
     const soldiers = (s._res ?? []).filter((c) => c.prof === 'soldier' && c.army === undefined && c.health > 0.5 && !c.trip);
+    // too few soldiers: a town at war raises a levy from its able-bodied adults
+    if (soldiers.length < 3 && (s._pop ?? 0) >= 14) {
+      const want = Math.min(6, Math.ceil((s._pop ?? 0) * (0.06 + f.culture.militarism * 0.06))) - soldiers.length;
+      const able = (s._res ?? []).filter((c) => c.prof !== 'soldier' && c.prof !== 'child' && c.prof !== 'priest' && c.army === undefined && !c.trip && c.migration === undefined && c.health > 0.6 && c.jailUntil <= w.tick && w.ageOf(c) < 45 && c.id !== f.ruler && c.id !== s.leader)
+        .sort((a, b) => b.traits.str + b.skills.war / 100 - (a.traits.str + a.skills.war / 100)).slice(0, Math.max(0, want));
+      for (const c of able) {
+        c.prof = 'soldier';
+        c.profSince = w.tick;
+        setWorkTile(w, c, -1);
+        w.remember(c, { k: 'war', v: -0.2, w: 0.5, set: s.id, txt: `Called up to fight for ${s.name}` });
+        soldiers.push(c);
+      }
+      if (able.length) w.log('war', 2, `${s.name} raised a levy of ${able.length} to fight.`, { fac: f.id, set: s.id });
+    }
     if (soldiers.length < 3) continue;
     // choose a target: nearest reachable enemy settlement
     let target: Settlement | undefined, bd = Infinity;
@@ -543,6 +563,7 @@ function battle(w: World, a: Army, s: Settlement) {
     : [casualties(att, r.range(0.35, 0.65), fd, s.name), casualties(defenders, r.range(0.05, 0.2), fa, s.name) + casualties(militia, 0.04, fa, s.name)];
   const ra = ensureRelation(w, fa, fd), rd = ensureRelation(w, fd, fa);
   ra.casualties += lossA; rd.casualties += lossD;
+  recordBattle(w, fa, fd, s.id, s.name, attackerWins, lossA, lossD);
   const survivors = att.filter((c) => w.cById.has(c.id));
   for (const c of survivors) {
     w.remember(c, { k: attackerWins ? 'battle_won' : 'battle_lost', v: attackerWins ? 0.4 : -0.6, w: 0.8, fac: fd.id, set: s.id, txt: `${attackerWins ? 'Victory' : 'Defeat'} at ${s.name}` });
@@ -575,6 +596,7 @@ function battle(w: World, a: Army, s: Settlement) {
 
 function conquer(w: World, a: Army, s: Settlement, survivors: Citizen[], fa: Faction, fd: Faction) {
   const wasCapital = fd.capital === s.id;
+  recordConquest(w, fa, fd, s.id, s.name);
   s.faction = fa.id;
   s.conqueredAt = w.tick;
   s.loyalty = 0.2;
@@ -747,6 +769,7 @@ export function politicsTick(w: World) {
 
 function yearly(w: World) {
   updateTitles(w);
+  if (w.tick % (DAYS_PER_YEAR * 10) === 0) snapshotCulture(w);
   for (const f of w.factions) {
     if (!alive(f)) continue;
     // culture drifts toward the character of its people

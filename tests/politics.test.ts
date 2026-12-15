@@ -68,3 +68,42 @@ test('an election picks one of its candidates with a real vote count', () => {
   const pct = +res.how.match(/(\d+)%/)![1];
   assert.ok(pct > 0 && pct <= 100);
 });
+
+// ─── history ────────────────────────────────────────────────────────────────
+import { realmHistory, turningPoints, warSummary, epithetOf, causeChain } from '../src/sim/history';
+import { stateHash } from './helpers';
+
+test('every war declared has a record, and records add up', () => {
+  const declared = events.filter((e) => /declared war|honours its alliance and joins/.test(e.txt));
+  assert.ok(declared.length > 0);
+  for (const e of declared) assert.ok(w.ext.wars.some((r) => r.declared === e.id), `no record for "${e.txt}"`);
+  for (const r of w.ext.wars) {
+    if (r.end !== undefined) assert.ok(r.end >= r.start);
+    if (r.battles.length < 80) {
+      const sum = r.battles.reduce((a, b) => a + b.lossA + b.lossD, 0);
+      assert.equal(r.dead[0] + r.dead[1], sum, r.name);
+    }
+    for (const c of r.conquests) assert.ok(c.by === r.a || c.by === r.b);
+    assert.ok(warSummary(w, r).startsWith(r.name));
+  }
+});
+
+test('histories are read-only and only cite real, dated records', () => {
+  const before = stateHash(w);
+  for (const f of w.factions) {
+    realmHistory(w, f);
+    for (const tp of turningPoints(w, f)) for (const e of tp.events) assert.ok(e.t >= tp.t && e.t <= tp.t + DAYS_PER_YEAR * 10);
+  }
+  for (const e of events.slice(-300)) causeChain(w, e);
+  assert.equal(stateHash(w), before);
+});
+
+test('epithets are earned by recorded deeds', () => {
+  for (const a of w.archive.values()) {
+    if (!a.epithet) continue;
+    assert.equal(a.epithet, epithetOf(a));
+    const h = (a.hist ?? []).map((x) => x.txt).join('|');
+    if (a.epithet === 'the Conqueror') assert.ok((h.match(/Led the conquest/g) ?? []).length >= 2);
+    if (a.epithet === 'the Usurper') assert.ok(/Seized the throne|seized in a coup/.test(h));
+  }
+});

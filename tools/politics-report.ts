@@ -33,6 +33,9 @@ for (const seed of seeds) {
   console.log('forms', live.map((f) => `${f.name} [${govForm(f)}/${lawOf(f)}${f.blocs?.length ? ` support ${(f.blocs.reduce((a, b) => a + b.power * b.mood, 0)).toFixed(2)}` : ''}]`).join('; '));
   const ds = w.ext.dynasties.slice().sort((a, b) => b.reigns.length - a.reigns.length).slice(0, 4);
   console.log('houses', ds.map((d) => `${d.name}: ${d.reigns.length} reigns, prestige ${d.prestige.toFixed(0)} (${Array.from(new Set(d.reigns.map((r) => r.how))).slice(0, 4).join('; ')})`).join(' | '));
+  const wr = w.ext.wars;
+  const fought = wr.filter((r) => r.battles.length > 0);
+  console.log(`wars recorded ${wr.length}: ${fought.length} with battles, ${wr.reduce((a, r) => a + r.battles.length, 0)} battles, ${wr.reduce((a, r) => a + r.dead[0] + r.dead[1], 0)} dead, ${wr.filter((r) => r.conquests.length).length} with conquests, ${wr.filter((r) => r.winner !== undefined).length} decided`);
   console.log('plots active', w.ext.plots.length, 'claims', w.ext.claims.length, 'separatist towns', w.settlements.filter((s) => s.separatism > 0.4).length);
   for (const [k, s] of Object.entries(samples)) console.log(`  ${k.padEnd(18)} ${s.slice(0, 190)}`);
 }
