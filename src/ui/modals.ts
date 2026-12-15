@@ -266,9 +266,14 @@ export function helpDialog() {
   <tr><td><kbd>P</kbd></td><td>People: search, bookmarks, legends</td></tr>
   <tr><td><kbd>Drag</kbd> with a land power</td><td>Paint it across the map (one undo step per stroke)</td></tr>
   <tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd></td><td>Undo the last divine act (4 kept)</td></tr>
-  <tr><td><kbd>Ctrl</kbd>+<kbd>S</kbd></td><td>Quick save</td></tr></table>
-  <h4>Your role</h4>
-  <p>You are not a ruler, you are the weather. The powers on the left shape the land: bless or blight soil, bring rain or drought, raise mountains, send plagues or miracles. The people will react, and remember.</p>
+  <tr><td><kbd>Ctrl</kbd>+<kbd>S</kbd></td><td>Quick save</td></tr>
+  <tr><td><kbd>Shift</kbd>+<kbd>G</kbd> <kbd>O</kbd> <kbd>M</kbd></td><td>God · Observer · Mortal mode</td></tr>
+  <tr><td>Mortal: <kbd>J</kbd> <kbd>B</kbd> <kbd>N</kbd> <kbd>U</kbd> <kbd>L</kbd></td><td>Work · Market · People · Journey · Story; <kbd>Enter</kbd> finds you on the map</td></tr></table>
+  <h4>Ways to play</h4>
+  <p>One world, several ways to take part. Switch at any time with the buttons at the top; the world does not restart.</p>
+  <ul><li><b>✨ God</b>: you are not a ruler, you are the weather. The powers on the left shape the land: bless or blight soil, bring rain or drought, raise mountains, send plagues or miracles. The people will react, and remember.</li>
+  <li><b>👁 Observer</b>: no powers, only watching: follow people, read the chronicle, study the charts.</li>
+  <li><b>🧑 Mortal</b>: live as one person. You choose their work, learning, purchases, friendships, marriage, quarrels, politics and journeys; everything else, from hunger to wars, happens to them as to anyone. Each action follows the world's own rules (prices, open posts, laws, other people's opinions). When they die, carry on as a child or kin, or choose another life.</li></ul>
   </div>`, 'narrow');
 }
 

@@ -61,7 +61,7 @@ export function startMigration(w: World, leader: Citizen, s: Settlement) {
   const r = w.rng;
   const maxAdults = r.int(4, Math.max(5, Math.min(16, Math.floor(pop * 0.25))));
   const adults = (s._res ?? []).filter((c) =>
-    c !== leader && c.prof !== 'child' && c.prof !== 'elder' && c.army === undefined && !c.trip && c.migration === undefined && c.id !== f.ruler && c.id !== s.leader &&
+    c !== leader && c.prof !== 'child' && c.prof !== 'elder' && c.army === undefined && !c.trip && c.migration === undefined && c.id !== f.ruler && c.id !== s.leader && c.id !== w.ext.player?.cit &&
     ((c.rel.get(leader.id) ?? 0) > 15 || (c.happy < 0.42 && c.traits.cur > 0.45) || c.id === leader.spouse));
   r.shuffle(adults);
   const chosen = new Set<Citizen>([leader]);

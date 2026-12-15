@@ -310,6 +310,20 @@ export class World {
     if (!this.cById.has(c.id)) return;
     const age = this.ageOf(c);
     this.hist(c, `Died: ${cause} (age ${Math.floor(age)})`, 'death');
+    const P = this.ext.player;
+    if (P && P.cit === c.id) {
+      // the player's life ends: remember who could carry it on (children, grandchildren, spouse, siblings)
+      const kids = c.children.map((id) => this.cById.get(id)).filter((k): k is Citizen => !!k);
+      const grand = kids.flatMap((k) => k.children).filter((id) => this.cById.has(id));
+      const sibs = this.citizens.filter((o) => o !== c && o.parents.some((p) => c.parents.includes(p))).map((o) => o.id);
+      const heirs = [...kids.map((k) => k.id), ...grand, ...(this.cById.has(c.spouse) ? [c.spouse] : []), ...sibs].filter((id, i, a) => a.indexOf(id) === i);
+      P.ended = { id: c.id, t: this.tick, cause, heirs };
+      const life = P.lives[P.lives.length - 1];
+      if (life && life.id === c.id) { life.to = this.tick; life.cause = cause; }
+      P.cit = -1;
+      P.candidate = -1;
+      P.studyUntil = 0;
+    }
     this.archiveCitizen(c, cause);
     this.cById.delete(c.id);
     c._dead = true;

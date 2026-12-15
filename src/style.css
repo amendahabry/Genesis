@@ -336,3 +336,65 @@ button.primary { background: linear-gradient(180deg, #ecc574, #c99a3f) !importan
 .nowrap { white-space: nowrap; }
 .bt.inline { display: inline-block; width: 60px; height: 5px; vertical-align: middle; margin-right: 4px; }
 .bt.inline i { display: block; height: 100%; background: var(--gold); border-radius: 5px; }
+
+/* ─── game modes ─────────────────────────────────────────────────────────── */
+#gamemodes { display: flex; gap: 2px; background: var(--panel); border: 1px solid var(--line); border-radius: 9px; padding: 3px; }
+#gamemodes button { background: none; border: 0; border-radius: 6px; padding: 4px 9px; color: var(--text-2); display: flex; gap: 5px; align-items: center; font-size: 12px; }
+#gamemodes button em { font-style: normal; }
+#gamemodes button:hover { background: var(--panel-3); color: var(--text); }
+#gamemodes button.on { background: linear-gradient(180deg, #2b3a5c, #22304d); color: var(--gold-2); box-shadow: inset 0 0 0 1px rgba(226,180,90,.55); }
+body:not(.gm-god) .powers-group, body:not(.gm-god) .god-only { display: none; }
+body.gm-observer #mapwrap::after { content: '👁 Observer'; position: absolute; top: 12px; right: 12px; font: 600 11px var(--sans); letter-spacing: .08em; text-transform: uppercase; color: var(--text-2); background: rgba(12,17,28,.7); border: 1px solid var(--line); border-radius: 20px; padding: 3px 10px; pointer-events: none; }
+.live-btn { border-color: rgba(226,180,90,.5) !important; color: var(--gold-2) !important; }
+
+/* ─── Mortal Mode: the life card ─────────────────────────────────────────── */
+#lifehud { position: absolute; top: 12px; left: 12px; width: 300px; display: none; background: linear-gradient(180deg, rgba(22,30,49,.96), rgba(15,21,35,.96)); border: 1px solid rgba(226,180,90,.45); border-radius: 12px; padding: 10px 12px; box-shadow: 0 10px 32px rgba(0,0,0,.5); z-index: 3; }
+#lifehud.on { display: block; animation: tin .3s ease; }
+.lh-top { display: flex; gap: 10px; align-items: center; }
+.lh-top .portrait { border-radius: 10px; flex: none; cursor: zoom-in; }
+.lh-id { display: flex; flex-direction: column; min-width: 0; line-height: 1.35; }
+.lh-id b { font-family: var(--serif); font-size: 14px; }
+.lh-bars { margin: 8px 0 4px; }
+.lh-bars .bar { grid-template-columns: 52px 1fr 64px; margin: 2px 0; font-size: 11.5px; }
+.lh-bars .bv { text-align: right; color: var(--text-2); }
+.lh-chips { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0 2px; }
+.chip { font-style: normal; font-size: 10.5px; padding: 1px 7px; border-radius: 10px; background: var(--panel-3); border: 1px solid var(--line-2); color: var(--text-2); }
+.chip.good { border-color: rgba(63,179,127,.55); color: #a8e6c6; }
+.chip.bad { border-color: rgba(229,72,77,.55); color: #ffc2bd; }
+.lh-acts { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; margin-top: 8px; }
+.lh-acts button { background: var(--panel-3); border: 1px solid var(--line-2); border-radius: 7px; padding: 4px 0 2px; display: flex; flex-direction: column; align-items: center; gap: 0; color: var(--text-2); }
+.lh-acts button:hover { border-color: var(--gold); color: var(--text); }
+.lh-acts button span { font-size: 15px; line-height: 1.2; }
+.lh-acts button em { font-style: normal; font-size: 9px; }
+.lh-last { margin-top: 7px; padding-top: 6px; border-top: 1px solid var(--line); color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+body.gm-mortal #minimap { bottom: 12px; }
+
+/* ─── Mortal Mode: dialogs ───────────────────────────────────────────────── */
+.modal.life { width: min(860px, 94vw); }
+.modal.life.narrow { width: min(620px, 94vw); }
+.modal.life header h2 { display: flex; align-items: center; gap: 8px; }
+.modal.life header h2 .portrait { border-radius: 6px; }
+.ltabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 10px; }
+.ltabs button.on { border-color: var(--gold) !important; color: var(--gold-2); background: #26324f !important; }
+.lnote { padding: 7px 11px; border-radius: 8px; margin: 0 0 10px; border: 1px solid; }
+.lnote.ok { border-color: rgba(63,179,127,.6); background: rgba(63,179,127,.1); color: #c7f0da; }
+.lnote.no { border-color: rgba(229,72,77,.55); background: rgba(229,72,77,.08); color: #ffd0cc; }
+.lblock { padding: 14px; border: 1px dashed var(--line-2); border-radius: 10px; color: var(--text-2); }
+.lfoot { margin: 10px 0 0; }
+.tbl.life td { vertical-align: middle; }
+.tbl.life tr.cur td { background: rgba(226,180,90,.07); }
+.tbl.life button { padding: 3px 9px; margin-left: 3px; }
+.tbl.life button[disabled], .actions button[disabled] { opacity: .4; cursor: not-allowed; border-color: var(--line) !important; }
+.tbl.life .portrait { vertical-align: middle; border-radius: 5px; margin-right: 4px; }
+.tbl.life.people td:first-child { white-space: nowrap; }
+.pos { color: #8fe0b5; } .neg { color: #ff9e98; } .nowrap { white-space: nowrap; }
+.cols2 { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+.loglist { list-style: none; margin: 0; padding: 0; max-height: 52vh; overflow: auto; }
+.loglist li { padding: 3px 0; border-bottom: 1px solid var(--line); }
+.lifepicks { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 8px; margin-bottom: 10px; }
+.modal button.lifepick { display: flex; gap: 10px; align-items: center; text-align: left; padding: 8px; border-radius: 10px; }
+.lifepick .portrait { border-radius: 8px; flex: none; }
+.epitaph { display: flex; gap: 14px; align-items: center; margin-bottom: 8px; }
+.epitaph .portrait { filter: grayscale(.7); border-radius: 10px; }
+@media (max-width: 1100px) { #gamemodes em { display: none; } .cols2 { grid-template-columns: 1fr; } }
+body.gm-mortal #toasts { left: calc(50% + 160px); width: min(560px, calc(100% - 340px)); }

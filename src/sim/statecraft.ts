@@ -173,6 +173,14 @@ export function holdElection(w: World, f: Faction, pool: Citizen[], score: (c: C
   const inc = w.cById.get(f.ruler);
   const cands = pool.filter((c) => w.ageOf(c) < 75 && c.jailUntil <= w.tick && c.notoriety < 40).sort((a, b) => score(b) - score(a)).slice(0, 3);
   if (incumbentRuns && inc && !cands.includes(inc) && w.ageOf(inc) < 75 && inc.faction === f.id) cands.push(inc);
+  // the player's person, if they declared their candidacy here (mortal.ts)
+  const P = w.ext.player;
+  const pc = P && P.candidate === f.id ? w.cById.get(P.cit) : undefined;
+  if (pc && P) {
+    P.candidate = -1;
+    if (pool.includes(pc) && pc.jailUntil <= w.tick && pc.notoriety < 40) { if (!cands.includes(pc)) cands.push(pc); }
+    else P.deeds.push({ t: w.tick, txt: `Could not stand in the ${f.name} election (${pc.faction !== f.id ? 'no longer of this people' : w.ageOf(pc) < 25 ? 'too young' : pc.jailUntil > w.tick ? 'in jail' : 'too notorious'})`, cit: pc.id });
+  }
   if (!cands.length) return undefined;
   // how is the incumbent judged?
   let verdict = 0;
@@ -214,6 +222,11 @@ export function holdElection(w: World, f: Faction, pool: Citizen[], score: (c: C
   const ev = w.log('politics', 4, `🗳️ The ${f.name} held an election: ${fullName(winner)} won with ${pct(winner)}% of the vote${runner ? `, ahead of ${fullName(runner)} (${pct(runner)}%)` : ''}.${lostInc ? ` The sitting ${f.rulerTitle} was voted out${verdict < -0.2 ? ' after hard times' : ''}.` : ''}`, { fac: f.id, cit: winner.id, set: f.capital, causes: lostInc ? causes : [] });
   w.note(`fac:${f.id}:election`, ev);
   f.nextElection = w.tick + TERM;
+  if (pc && P && cands.includes(pc)) {
+    const txt = winner === pc ? `Won the ${f.name} election with ${pct(pc)}% of the vote` : `Lost the ${f.name} election with ${pct(pc)}% of the vote (${fullName(winner)} won with ${pct(winner)}%)`;
+    w.hist(pc, txt, winner === pc ? 'reign' : undefined);
+    P.deeds.push({ t: w.tick, txt, cit: pc.id });
+  }
   return { winner, how, ev };
 }
 
@@ -477,7 +490,8 @@ function politicalMarriages(w: World) {
       if (!rel || !relB || rel.state === 'war' || rel.opinion < 5 || relB.opinion < 5) continue;
       const rb = w.cById.get(b.ruler)!;
       const kidsB = rb.children.map((id) => w.cById.get(id)).filter((k): k is Citizen => marriageable(w, k));
-      const pair = kidsA.flatMap((x) => kidsB.filter((y) => y.sex !== x.sex).map((y) => [x, y] as const))[0];
+      const pc = w.ext.player?.cit ?? -1; // the player's person is not married off by the court
+      const pair = kidsA.flatMap((x) => kidsB.filter((y) => y.sex !== x.sex && x.id !== pc && y.id !== pc).map((y) => [x, y] as const))[0];
       if (!pair || !w.rng.chance(0.25 + (rel.opinion + relB.opinion) / 400)) continue;
       // the child of the smaller realm goes to the larger court
       const [x, y] = pair;

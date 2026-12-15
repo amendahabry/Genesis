@@ -80,14 +80,17 @@ export function updateCitizen(w: World, c: Citizen) {
   if (!jailed) move(w, c, s);
 
   // ── work ──
-  if (s && !jailed && c.army === undefined && !c.trip && c.migration === undefined) work(w, c, s, age);
+  const P = w.ext.player;
+  const pc = !!P && P.cit === c.id;
+  if (pc && P!.studyUntil > w.tick && s && !jailed) studyDay(w, c, s, P!);
+  else if (s && !jailed && c.army === undefined && !c.trip && c.migration === undefined) work(w, c, s, age);
   if (c.trip) tripUpdate(w, c);
 
   // ── family ──
   if (s && c.sex === 0 && c.spouse >= 0 && age >= 16 && age <= 44 && (w.tick + c.id) % BIRTH_CHECK === 0) maybeBirth(w, c, s, age);
 
   // ── social life ──
-  if (s && !jailed && c.prof !== 'child' && c.migration === undefined && w.rng.chance(0.05 + c.traits.soc * 0.12)) socialize(w, c, s);
+  if (s && !jailed && c.prof !== 'child' && c.migration === undefined && w.rng.chance(0.05 + c.traits.soc * 0.12)) socialize(w, c, s, pc);
 
   // ── deliberate (staggered) ──
   if (w.tick >= c.nextThink) {
@@ -327,9 +330,9 @@ function work(w: World, c: Citizen, s: Settlement, age: number) {
 }
 
 // ─── trade journeys ─────────────────────────────────────────────────────────
-function planTrip(w: World, c: Citizen, s: Settlement) {
+export function planTrip(w: World, c: Citizen, s: Settlement) {
   const deal = findTrade(w, s, c);
-  if (!deal) return;
+  if (!deal) return false;
   const { dest, good, qty } = deal;
   const cost = qty * s.price[good];
   s.stock[good] -= qty;
@@ -337,6 +340,7 @@ function planTrip(w: World, c: Citizen, s: Settlement) {
   c.trip = { from: s.id, to: dest.id, good, qty, cost, phase: 'out' };
   c.tx = dest.x + w.rng.range(-0.6, 0.6);
   c.ty = dest.y + w.rng.range(-0.6, 0.6);
+  return true;
 }
 
 function tripUpdate(w: World, c: Citizen) {
@@ -491,7 +495,9 @@ export function pruneRel(c: Citizen) {
   }
 }
 
-function compatibility(w: World, a: Citizen, b: Citizen) {
+export function isPC(w: World, c: Citizen) { return w.ext.player?.cit === c.id; }
+
+export function compatibility(w: World, a: Citizen, b: Citizen) {
   const ta = a.traits, tb = b.traits;
   const diff = (Math.abs(ta.agg - tb.agg) + Math.abs(ta.kind - tb.kind) + Math.abs(ta.pie - tb.pie) + Math.abs(ta.soc - tb.soc) + Math.abs(ta.cur - tb.cur)) / 5;
   let comp = 1 - diff * 1.6;
@@ -503,7 +509,7 @@ function compatibility(w: World, a: Citizen, b: Citizen) {
   return comp;
 }
 
-function socialize(w: World, c: Citizen, s: Settlement) {
+function socialize(w: World, c: Citizen, s: Settlement, pc = false) {
   const res = s._res!;
   if (res.length < 2) return;
   const r = w.rng;
@@ -533,7 +539,8 @@ function socialize(w: World, c: Citizen, s: Settlement) {
 
   // romance
   const ca = w.ageOf(c), oa = w.ageOf(o);
-  if (c.spouse < 0 && o.spouse < 0 && c.sex !== o.sex && ca >= 16 && oa >= 16 && Math.abs(ca - oa) < 14 && now > 30 && opinionOf(o, c.id) > 25) {
+  // nobody marries the player's person without the player's consent
+  if (!pc && !isPC(w, o) && c.spouse < 0 && o.spouse < 0 && c.sex !== o.sex && ca >= 16 && oa >= 16 && Math.abs(ca - oa) < 14 && now > 30 && opinionOf(o, c.id) > 25) {
     const close = c.parents.some((p) => o!.parents.includes(p)) || c.parents.includes(o.id) || o.parents.includes(c.id);
     if (!close && r.chance(c.goal.k === 'family' || o.goal.k === 'family' ? 0.45 : 0.15)) {
       w.marry(c, o);
@@ -543,14 +550,14 @@ function socialize(w: World, c: Citizen, s: Settlement) {
   }
 
   // violence
-  if (now < -60 && c.traits.agg > 0.6 && r.chance(0.08 * c.traits.agg)) fight(w, c, o, s, 'brawl');
+  if (!pc && now < -60 && c.traits.agg > 0.6 && r.chance(0.08 * c.traits.agg)) fight(w, c, o, s, 'brawl');
 
   // faith spreads person to person
   if (o.religion >= 0 && o.religion !== c.religion) tryConvert(w, c, o);
   else if (c.religion >= 0 && c.religion !== o.religion) tryConvert(w, o, c);
 
   // charity
-  if (c.traits.kind > 0.7 && c.wealth > 40 && o.hunger > 0.3 && r.chance(0.5)) {
+  if (!pc && c.traits.kind > 0.7 && c.wealth > 40 && o.hunger > 0.3 && r.chance(0.5)) {
     const gift = Math.min(c.wealth * 0.2, 15);
     c.wealth -= gift; o.wealth += gift;
     c.renown += 0.5;
@@ -559,7 +566,7 @@ function socialize(w: World, c: Citizen, s: Settlement) {
   }
 
   // desperate opportunism: a hungry, hard-hearted person may steal from a well-off acquaintance
-  if (c.hunger > 0.4 && c.traits.kind < 0.35 && o.wealth > 25 && o.jailUntil <= w.tick && r.chance(0.15)) commitTheft(w, c, o, s);
+  if (!pc && c.hunger > 0.4 && c.traits.kind < 0.35 && o.wealth > 25 && o.jailUntil <= w.tick && r.chance(0.15)) commitTheft(w, c, o, s);
 }
 
 export function fight(w: World, a: Citizen, b: Citizen, s: Settlement, kind: 'brawl' | 'duel') {
@@ -609,6 +616,17 @@ function think(w: World, c: Citizen, s: Settlement | undefined, age: number) {
   if (!c.ambition) comingOfAge(w, c, s); // worlds from older saves
   c.notoriety *= 0.993;
   if (c.jailUntil > w.tick) return; // nothing to decide behind bars
+  const P = w.ext.player;
+  if (P && P.cit === c.id) {
+    // a possessed person: the player chooses home, work, love, crime and journeys (mortal.ts)
+    checkCareer(w, c);
+    checkAmbition(w, c, age);
+    if (P.autoWork && c.prof !== 'elder' && !c.trip && (w.tick - c.profSince > 8 || c.prof === 'idle')) chooseProfession(w, c, s);
+    if (WORKS_LAND.has(c.prof) && (c.workTile < 0 || w.T.owner[c.workTile] !== s.id || r.chance(0.1))) setWorkTile(w, c, chooseWorkTile(w, s, c.prof, c.workTile));
+    circulate(c, s);
+    c.renown *= 0.995;
+    return;
+  }
   chooseGoal(w, c, s, age);
   checkCareer(w, c);
   checkAmbition(w, c, age);
@@ -680,14 +698,31 @@ function think(w: World, c: Citizen, s: Settlement | undefined, age: number) {
     c.wealth -= s.price.luxury;
     c.lux = Math.min(1, c.lux + 0.35);
   }
-  // money slowly circulates (upkeep, gifts, festivals)
+  circulate(c, s);
+  c.renown *= 0.995;
+}
+
+const WORKS_LAND = new Set<Profession>(['farmer', 'fisher', 'hunter', 'woodcutter', 'miner']);
+/** Money slowly circulates (upkeep, gifts, festivals). */
+function circulate(c: Citizen, s: Settlement) {
   if (c.wealth > 100) {
     const spend = (c.wealth - 100) * 0.04;
     c.wealth -= spend;
     s.treasury += spend * 0.3;
     book(s, 'gift', spend * 0.3);
   }
-  c.renown *= 0.995;
+}
+
+/** A day of study, paid for by the player (mortal.ts): no wages, but learning. */
+function studyDay(w: World, c: Citizen, s: Settlement, P: NonNullable<World['ext']['player']>) {
+  gain(c, 'lore', 0.12 + c.traits.int * 0.2 + (hasB(s, 'library') ? 0.08 : 0));
+  if (P.studyUntil === w.tick + 1) {
+    const before = c.edu;
+    if (c.edu < 3 && w.rng.chance(0.45 + c.traits.int * 0.4 + (hasB(s, 'library') ? 0.1 : 0))) c.edu++;
+    const txt = c.edu > before ? `Finished a season of study in ${s.name}: now ${['unschooled', 'lettered', 'schooled', 'learned'][c.edu]}` : `Finished a season of study in ${s.name}, but the lessons did not take`;
+    w.hist(c, txt);
+    P.deeds.push({ t: w.tick, txt, cit: c.id });
+  }
 }
 
 /**
@@ -762,6 +797,28 @@ const PRODUCERS: { prof: Profession; good: Good; base: number }[] = [
 
 function chooseProfession(w: World, c: Citizen, s: Settlement) {
   const r = w.rng;
+  const scored = professionScores(w, c, s);
+  let best: Profession = c.prof, bs = -Infinity;
+  for (const [p, sc] of scored) {
+    const v = sc * (p === c.prof ? 1.25 : 1) * professionAffinity(c, p) * r.range(0.85, 1.15);
+    if (v > bs) { bs = v; best = p; }
+  }
+  if (best !== c.prof) {
+    const old = c.prof;
+    c.prof = best;
+    c.profSince = w.tick;
+    setWorkTile(w, c, -1);
+    if (best === 'soldier' || best === 'scholar' || best === 'priest' || best === 'merchant' || w.rng.chance(0.3)) {
+      w.hist(c, `Became a ${best === 'craftsman' ? 'artisan' : best === 'idle' ? 'laborer' : best}${old !== 'idle' ? ` (was ${old === 'craftsman' ? 'artisan' : old})` : ''}`);
+    }
+  }
+}
+
+/**
+ * The work open to a person in their town and how good each looks (expected daily
+ * income, weighed by fit and need). Professions missing from the list are closed to them.
+ */
+export function professionScores(w: World, c: Citizen, s: Settlement): [Profession, number][] {
   const t = c.traits;
   const tax = 1 - s.taxRate;
   const fx = w.fxOf(s.faction);
@@ -804,20 +861,7 @@ function chooseProfession(w: World, c: Citizen, s: Settlement) {
     if (est > 0) scored.push(['merchant', est * (0.5 + t.cha * 0.4 + t.cur * 0.3 + (c.skills.trade / 100) * 0.6 + (c.goal.k === 'wealth' ? 0.3 : 0))]);
   }
   scored.push(['idle', 0.5 * s.price.food]);
-  let best: Profession = c.prof, bs = -Infinity;
-  for (const [p, sc] of scored) {
-    const v = sc * (p === c.prof ? 1.25 : 1) * professionAffinity(c, p) * r.range(0.85, 1.15);
-    if (v > bs) { bs = v; best = p; }
-  }
-  if (best !== c.prof) {
-    const old = c.prof;
-    c.prof = best;
-    c.profSince = w.tick;
-    setWorkTile(w, c, -1);
-    if (best === 'soldier' || best === 'scholar' || best === 'priest' || best === 'merchant' || w.rng.chance(0.3)) {
-      w.hist(c, `Became a ${best === 'craftsman' ? 'artisan' : best === 'idle' ? 'laborer' : best}${old !== 'idle' ? ` (was ${old === 'craftsman' ? 'artisan' : old})` : ''}`);
-    }
-  }
+  return scored;
 }
 
 /** Professions of a settlement's residents as of the start of the tick (built in indexTransient). */
@@ -844,8 +888,11 @@ export function pickMigrationTarget(w: World, c: Citizen, s: Settlement): Settle
   return bs > s.happiness * 50 - s.famine * 60 + 5 ? best : undefined;
 }
 
-function relocateFamily(w: World, c: Citizen, dest: Settlement, reason: string) {
+export function relocateFamily(w: World, c: Citizen, dest: Settlement, reason: string) {
   const from = c._s;
+  // a family does not move away without the player's person, nor take them along unasked
+  const pcId = w.ext.player?.cit ?? -1;
+  if (pcId >= 0 && pcId !== c.id && (c.spouse === pcId || c.children.includes(pcId))) { const p = w.cById.get(pcId); if (p && p.home === c.home && p.prof !== 'child') return; }
   const fam = [c, w.cById.get(c.spouse), ...c.children.map((id) => w.cById.get(id)).filter((k) => k && k.prof === 'child')]
     .filter((x): x is Citizen => !!x && x.home === c.home && x.army === undefined && x.migration === undefined && !x.trip);
   for (const m of fam) relocate(w, m, dest, true);

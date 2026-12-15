@@ -198,9 +198,12 @@ export function bestRank(c: Citizen) { let m = 0; for (let i = 0; i < 10; i++) m
 export const ESTATES = ['a shared roof', 'a hut', 'a house', 'a manor'];
 const ESTATE_COST = [0, 0.4, 1.6, 6]; // in multiples of the town's average savings
 /** People with savings buy themselves a better home; the town sells the plot. */
+export function estateCost(c: Citizen, s: Settlement) {
+  return ESTATE_COST[Math.min(3, c.estate + 1)] * ((s.avgWealth ?? 20) + 20) * (0.8 + (s._pop ?? 0) / 300);
+}
 export function considerHome(w: World, c: Citizen, s: Settlement) {
   if (c.estate >= 3) return;
-  const cost = ESTATE_COST[c.estate + 1] * ((s.avgWealth ?? 20) + 20) * (0.8 + (s._pop ?? 0) / 300);
+  const cost = estateCost(c, s);
   if (c.wealth < cost * 1.5) return;
   c.wealth -= cost;
   s.treasury += cost;

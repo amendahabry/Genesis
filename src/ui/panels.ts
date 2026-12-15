@@ -172,7 +172,7 @@ export function citizenPanel(w: World, c: Citizen): string {
     ${c.title ? `<div class="title">${esc(c.title)}</div>` : ''}
     <div class="muted">${c.sex ? 'Man' : 'Woman'}, ${Math.floor(age)} · ${esc(careerTitle(c) ?? PROF_LABEL[c.prof])} · ${CLASSES[socialClass(w, c)]}</div>
     <div class="muted">${s ? setLink(w, s.id) : 'on the road'} · ${facLink(w, c.faction)}</div></div></div>
-  <div class="actions"><button data-act="follow">👁 Follow</button><button data-act="mark" class="${w.ext.bookmarks.includes(c.id) ? 'on' : ''}">${w.ext.bookmarks.includes(c.id) ? '★ Bookmarked' : '☆ Bookmark'}</button><button data-act="tree">🌳 Family</button><button data-act="bless">✨ Bless</button><button data-act="curse">🌑 Curse</button><button data-act="smite" class="danger">⚡ Smite</button></div>
+  <div class="actions"><button data-act="follow">👁 Follow</button><button data-act="mark" class="${w.ext.bookmarks.includes(c.id) ? 'on' : ''}">${w.ext.bookmarks.includes(c.id) ? '★ Bookmarked' : '☆ Bookmark'}</button><button data-act="tree">🌳 Family</button>${w.ext.player?.cit === c.id ? '<button data-act="release" class="mortal-only">🕊 Let go of this life</button>' : '<button data-act="live" class="live-btn">🧑 Live this life</button>'}<span class="god-only"><button data-act="bless">✨ Bless</button><button data-act="curse">🌑 Curse</button><button data-act="smite" class="danger">⚡ Smite</button></span></div>
   ${doing ? `<div class="doing">${doing}</div>` : ''}
   <div class="goal">🎯 ${GOAL_TEXT[c.goal.k]}${goalTarget}${c.ambition ? `<div class="small muted">Lifelong: ${dreamLine(c.ambition)}</div>` : ''}</div>
   <div class="kv"><span>Character</span><b>${archetype(c)}: ${temperament(c)}</b>

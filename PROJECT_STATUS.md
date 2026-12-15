@@ -8,7 +8,7 @@ All numbers below were measured on this machine (Windows 11, Node via `tsx`, Edg
 | Command | What it checks |
 |---|---|
 | `npx tsc --noEmit` | Typecheck (src, tools, tests) |
-| `npm test` | 41 tests: determinism, save/load continuity, invariants, migration (v3/v4 to v5), split-day equivalence, economy, individuals, politics, history, divine powers, world codes |
+| `npm test` | 49 tests: determinism, save/load continuity, invariants, migration (v3/v4 to v5), split-day equivalence, economy, individuals, politics, history, divine powers, world codes, snapshots, municipal budgets, Mortal Mode |
 | `npm run build` | Production bundle |
 | `npm run balance -- [years] [seeds] [aggression]` | Multi-seed long run with warnings for runaway food, saturated mood, hunger, collapse; optional rulers' temper |
 | `npm run bench -- 500,2000,5000,10000,25000 --ticks 200 --json out.json` | Scaling benchmark |
@@ -19,6 +19,7 @@ All numbers below were measured on this machine (Windows 11, Node via `tsx`, Edg
 | `node tools/powers-test.mjs <outdir>` | Drives divine powers through the UI: drag-painting, founding, razing, Ctrl+Z undo |
 | `npx tsx tools/make-load-world.ts 5000,10000 test-output` then `node tools/load-test.mjs 5000,10000 test-output --json out.json` | Rendering and simulation under active load in the real app |
 | `node tools/profile-frames.mjs <size> <speed> <world\|town>` | CPU profile of the running app (self time per function) |
+| `node tools/mortal-test.mjs <outdir>` | Plays Mortal Mode in the real app: modes, choosing a life, work, market, people, journey, story, save/reload, death and an heir; checks each action changed the world |
 | `node tools/replay-test.mjs <outdir>` | Presets, world codes, starting conditions; marks a Moment, returns to it and checks the same history replays |
 
 ## Milestones (local commits only, nothing pushed)
@@ -35,7 +36,9 @@ All numbers below were measured on this machine (Windows 11, Node via `tsx`, Edg
 | 7529863 | Visuals: atmosphere (water, seasons, clouds, rain), era architecture, smooth camera, caravans, armies, visible trouble |
 | 1482464 | Divine powers: creation, climate, resources, towns, fertility, revelation; brush painting and undo |
 | 58cf67f | Replayability: presets, starting conditions, world codes, moments in time |
-| (this commit) | Temper shapes relations; replay test; balance by temper; benchmarks; status |
+| 469f196 | Temper shapes relations; replay test; balance by temper; benchmarks; status |
+| 9b32523 | 3.0 Phase 0: stabilization (measured performance, faster rendering and snapshots, municipal budgets) |
+| (this commit) | 3.0 Phases 1-2: game modes (God, Observer, Mortal) and Mortal Mode |
 
 ## Features by area
 
@@ -143,10 +146,8 @@ Raw files: `bench-results/baseline.json`, `bench-results/m1-optimized.json`, `be
 
 ## Known limitations
 - The benchmark worlds are over-populated at start, so large-world numbers measure a population in decline.
-- Treasuries in rich towns overflow into frequent festivals; there are no explicit government spending priorities yet.
-- Undo and Moments snapshot the whole world: about 8 MB and 160 ms in a 150-year medium world, about 1 s at 25,000 people, so divine acts hitch briefly on huge worlds. A diff-based undo would fix this.
-- The simulation runs on the main thread (see decision 1).
-- Small worlds got slower per day since M3 and have not been profiled.
+- Undo snapshots the whole world (85-90 ms in a 150-year medium world, about 0.5 s at 25,000 people), so divine acts hitch briefly on huge worlds. Moments and autosave are sliced (longest block ~40 ms). A diff-based undo would remove the rest.
+- The simulation runs on the main thread (see decision 1 and the worker protocol under Phase 0).
 - Republics become rarer late in long runs, as reform conditions are seldom met again.
 - The old `chronicleDialog` in `src/ui/modals.ts` is unused (replaced by the History dialog) and could be removed.
 - The archive of the dead is capped at 20,000 entries (the oldest, least renowned are dropped). Family trees through forgotten ancestors stop there.
@@ -201,10 +202,54 @@ Raw: `bench-results/load-baseline.json`, `bench-results/load-phase0.json`. Typic
 
 **Tests: 41 pass** (new: `tests/serialize.test.ts` 3, `tests/budget.test.ts` 5). Browser, powers and replay tests pass with no page errors.
 
+### Phase 1: game modes (done: God, Observer, Mortal)
+
+One world, switchable without restarting: buttons at the top or `Shift+G` / `Shift+O` / `Shift+M`. The mode is stored in the save (`ext.mode`) and restored on load.
+- **God**: everything as before (powers, undo, bless, curse, smite).
+- **Observer**: powers, undo and divine actions are hidden and refused; inspection, following, history and charts remain.
+- **Mortal**: see Phase 2.
+
+Ruler and Director are not shown yet: no mode appears before it works. The budget decree hook (`Faction.decree`, followed in proportion to loyalty) is the entry point for Ruler Mode.
+
+### Phase 2: Mortal Mode (done)
+
+**Simulation (`src/sim/mortal.ts`, hooks in citizens, society, statecraft, world).** `ext.player` records the life lived. A possessed person keeps living as everyone does: eating, ageing, falling ill, working the work they hold, being befriended, drafted, robbed or exiled. Only these choices pass to the player: work, home, luxuries, crime, courtship and marriage, quarrels, charity, migration and founding. Nobody (a suitor, a royal match, a migrating spouse, settlers) can marry or move the player's person without the player.
+
+**Actions**, each using the world's own rules:
+
+| Area | Action | Rules and effects |
+|---|---|---|
+| Work | Take up any work, or let them choose | Openings and prospects come from the same scoring the world uses (`professionScores`). Salaried posts need a vacancy and a treasury that can pay. Scholars need schooling; priests need the town's faith. Reasons are shown. |
+| Learn | A season of study | Tuition goes to the town's best scholar, or to the treasury for a library. No wages while studying; lore rises daily; schooling may rise at the end. |
+| Market | Buy food, sell food, fine goods, property | At market prices: the granary and coins change; sales are taxed; homes are bought from the town. |
+| People | Visit, gift, propose, duel | One visit a day each; opinions move with compatibility and charisma. A proposal succeeds only when they think well of you. A duel uses `fight` and is murder outside honour cultures. |
+| Politics | Stand for election, hold a gathering | In republics the person joins the real ballot (`holdElection`) and the result is recorded. A gathering's coins go to local sellers and warm a crowd. |
+| Journey | Move, found a town, lead a caravan | Distance, reachability and war apply. The household moves and the home is sold for half. Founding uses `startMigration`; caravans use `planTrip`. |
+
+**Death and succession**: when the person dies, `ext.player.ended` records the cause and heirs (children, grandchildren, spouse, siblings). The player continues as an heir, chooses another life, or switches mode. `lives` keeps every life lived.
+
+**Interface (`src/ui/mortal.ts`)**:
+- A life card on the map: portrait, needs, coins, home, status chips, seven action buttons, and the latest choice.
+- A gold marker over the person at every zoom; the camera follows them.
+- Tabbed life dialogs (time stops while one is open), each reporting the result of an action.
+- Dialogs to choose a life and, on death, to carry it on; "Live this life" and "Let go of this life" in every citizen panel.
+- Keys: `J` work, `B` market, `N` people, `U` journey, `L` story, `Enter` to find yourself.
+
+**Verified**:
+- `tests/mortal.test.ts` (8 tests): chosen work is kept; market purchases move goods and coins; friendship is earned and only a friend says yes; nobody marries the player's person; death, heirs and continuation; candidacy reaches the ballot and records the result; moving takes the family; a possessed world saves, loads and continues identically.
+- `tools/mortal-test.mjs`: 23 checks in the real app, no page errors.
+- Worlds where nobody is possessed produce byte-identical histories to Phase 0 (two seeds, 40 years).
+
+**Limits**:
+- Marriage follows the world's rule (a man and a woman, age gap under 14, same town).
+- There are no mortal actions for joining plots or deserting the army.
+- Travel is moving house; there are no visits without moving.
+- Playing as a child means waiting for them to come of age.
+
 ## Continuation point
-All eight planned milestones are in place. Suggested next steps, in order:
-1. Profile small worlds (500-2,000 people) to find the per-day cost added since M3.
-2. Diff-based undo (record changed tiles and touched entities) to remove the snapshot hitch on large worlds.
-3. Government spending priorities (works, army, welfare, festivals) chosen by ruler temperament and blocs.
-4. Move `World` into a Web Worker with a compact per-frame view, if worlds beyond 10,000 people need to run faster.
-5. Remove the unused `chronicleDialog`; update screenshots in the README.
+GENESIS 3.0: Phases 0, 1 and 2 are done. Next, in order:
+1. **Phase 4, Ruler Mode**: take up a ruler and govern through `Faction.decree`: the budget shares already exist; add taxes, recruitment, diplomacy, laws, appointments and succession. Loss of power comes through existing elections, coups, civil wars and conquest.
+2. **Phase 3, settlement view**: a close, isometric or 2D view of one town, built from its buildings, residents and their activities.
+3. **Phase 5, Director Mode**: event detection from the causal chronicle, an automatic camera, captions, and story export (JSON for Remotion or HyperFrames).
+4. **Phase 6**: main menu, onboarding, settings, audio.
+5. The old continuation items: diff-based undo; the Web Worker, following the protocol above; removing the unused `chronicleDialog`.

@@ -40,6 +40,7 @@ Historic moments such as golden ages, collapses, new faiths and great battles ar
 
 ## Interface
 
+- **Ways to play** (`Shift+G` / `Shift+O` / `Shift+M`): **God** with powers; **Observer** to watch; **Mortal** to live one person's life. In Mortal mode you choose their work, study, purchases, friendships, marriage, duels, elections and journeys under the world's own rules. When they die, you carry on as an heir.
 - **Map modes**: Terrain, Political, Faith, Mood, Fertility, Resources and Trade.
 - **Inspection**: click anything to inspect it, and follow links through people, towns and peoples.
 - **Time controls**: speed buttons, or keys `Space` and `1`–`5`.

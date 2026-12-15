@@ -12,6 +12,7 @@
     <header id="topbar">
       <div class="brand"><span class="logo">✦</span><span class="wordmark">GENESIS</span></div>
       <div class="date"><span id="season-ico">🌱</span><div><div id="date-main">Year 1</div><div id="date-sub" class="muted">Spring</div></div></div>
+      <div id="gamemodes" role="group" aria-label="Game mode"></div>
       <div class="speed" role="group" aria-label="Simulation speed">
         <button data-speed="0" title="Pause (Space)">⏸</button>
         <button data-speed="1" title="Slow (1)">▶</button>
@@ -37,13 +38,14 @@
     <aside id="tools">
       <div class="tgroup"><h4>Map</h4><div id="modes"></div></div>
       <div class="tgroup"><h4>Layers</h4><div id="layers"></div></div>
-      <div class="tgroup"><h4>Powers</h4><div id="powers"></div></div>
+      <div class="tgroup powers-group"><h4>Powers</h4><div id="powers"></div></div>
     </aside>
     <main id="mapwrap">
       <canvas id="map"></canvas>
       <div id="maptip"></div>
       <canvas id="minimap" width="200" height="125"></canvas>
       <div id="modelegend"></div>
+      <div id="lifehud" aria-live="polite"></div>
       <div id="toasts"></div>
     </main>
     <aside id="inspector">

@@ -33,6 +33,8 @@ export class Renderer {
   dpr = 1;
   selectedSettlement: number | null = null;
   selectedCitizen: number | null = null;
+  /** The person the player lives as (Mortal Mode): marked at every zoom. */
+  playerCitizen: number | null = null;
   selectedFaction: number | null = null;
   hover: { x: number; y: number } | null = null;
   brush: { x: number; y: number; r: number; icon: string } | null = null;
@@ -714,6 +716,21 @@ export class Renderer {
           ctx.strokeStyle = 'rgba(255,224,140,0.5)'; ctx.lineWidth = 1;
           ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(q.x, q.y); ctx.stroke();
         }
+      }
+    }
+    if (this.playerCitizen !== null) {
+      const c = w.cById.get(this.playerCitizen);
+      if (c) {
+        const p = this.toScreen(c._rx ?? c.x, c._ry ?? c.y);
+        const bob = Math.sin(time / 300) * 2;
+        const y = p.y - 13 + bob;
+        // a golden marker above the head, and a soft halo at the feet
+        ctx.fillStyle = 'rgba(255,214,110,0.22)';
+        ctx.beginPath(); ctx.ellipse(p.x, p.y + 1, 9, 4.5, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#ffd66e'; ctx.strokeStyle = 'rgba(30,20,0,0.85)'; ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.moveTo(p.x, y + 6); ctx.lineTo(p.x - 5, y - 1); ctx.lineTo(p.x, y - 7); ctx.lineTo(p.x + 5, y - 1); ctx.closePath();
+        ctx.stroke(); ctx.fill();
+        if (this.cam.zoom >= 5) this.label(`${c.name}`, '600 11px Inter, system-ui, sans-serif', '#ffe8a8', 'rgba(10,8,0,0.85)', 3, p.x, y - 10, 'bottom', 'center');
       }
     }
     if (this.selectedCitizen !== null) {

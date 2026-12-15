@@ -4,6 +4,16 @@ import { serializeWorld, serializeWorldAsync, deserializeWorld } from '../sim/se
 import { applyPower, POWERS, BRUSH_POWERS, type PowerId } from '../sim/powers';
 import { encodeWorldCode } from '../sim/worldcode';
 import { momentsDialog, recordMoment, MOMENT_EVERY_YEARS } from './moments';
+import { possess, release, act, playerCitizen, type Act } from '../sim/mortal';
+import { lifeHud, lifeDialog, chooseLifeDialog, deathDialog, type LifeTab } from './mortal';
+import type { GameMode } from '../sim/types';
+
+/** The ways to play one shared world. Ruler and Director arrive with their own phases. */
+const GAME_MODES: { id: GameMode; icon: string; label: string; key: string; desc: string }[] = [
+  { id: 'god', icon: '✨', label: 'God', key: 'Shift+G', desc: 'Shape the world with divine powers' },
+  { id: 'observer', icon: '👁', label: 'Observer', key: 'Shift+O', desc: 'Watch and study history; no powers' },
+  { id: 'mortal', icon: '🧑', label: 'Mortal', key: 'Shift+M', desc: 'Live one life inside the world' },
+];
 
 const POWER_GROUPS = ['Observe', 'Nature', 'Terrain', 'Climate', 'Grace', 'Wrath'];
 const UNDO_DEPTH = 4;
@@ -67,6 +77,11 @@ export class App {
   insHover = false;
   insPress = false;
   running = false;
+  gameMode: GameMode = 'god';
+  lastHud = 0;
+  hudHtml = '';
+  /** Id of the ended life whose death dialog was already shown. */
+  mourned = -1;
 
   async boot() {
     this.buildStatic();
@@ -122,6 +137,82 @@ export class App {
     this.renderModes();
     if (!this.running) { this.running = true; requestAnimationFrame((t) => this.frame(t)); }
     this.setSpeed(2);
+    this.mourned = w.ext.player?.ended?.id ?? -1;
+    this.setGameMode(w.ext.mode ?? 'god', true);
+  }
+
+  // ─── game modes ─────────────────────────────────────────────────────────
+  renderGameModes() {
+    $('#gamemodes').innerHTML = GAME_MODES.map((m) => `<button data-gm="${m.id}" class="${m.id === this.gameMode ? 'on' : ''}" title="${m.label}: ${m.desc} (${m.key})"><span>${m.icon}</span><em>${m.label}</em></button>`).join('');
+  }
+
+  /** Switch how the player takes part. The world is the same; only the means of acting change. */
+  setGameMode(m: GameMode, fromLoad = false) {
+    const prev = this.gameMode;
+    this.gameMode = m;
+    if (this.w) this.w.ext.mode = m;
+    document.body.classList.remove('gm-god', 'gm-observer', 'gm-mortal', 'gm-ruler', 'gm-director');
+    document.body.classList.add(`gm-${m}`);
+    if (m !== 'god') this.setPower('inspect');
+    this.renderGameModes();
+    this.insDirty = true;
+    this.hudHtml = '';
+    this.renderHud();
+    if (m === 'mortal') {
+      const c = this.w && playerCitizen(this.w);
+      if (c) { if (!fromLoad || prev !== m) this.findPlayer(); if (!fromLoad) this.setSpeed(1); }
+      else if (this.w?.ext.player?.ended && this.mourned !== this.w.ext.player.ended.id) { /* the death dialog opens from the frame loop */ }
+      else if (this.w) this.chooseLife();
+    } else if (!fromLoad && prev === 'mortal') {
+      const c = this.w && playerCitizen(this.w);
+      if (c) toast(`${esc(c.name)} lives on and keeps the work you chose; return to Mortal mode to continue.`, 'dim');
+    }
+  }
+
+  chooseLife() {
+    const sel = this.sel.kind === 'citizen' ? this.w.cById.get(this.sel.id) : undefined;
+    chooseLifeDialog(this.w, sel, (c) => this.liveAs(c), () => { if (!playerCitizen(this.w)) this.setGameMode('observer'); });
+  }
+
+  liveAs(c: import('../sim/types').Citizen, how: 'chosen' | 'heir' = 'chosen') {
+    if (this.hold) { toast('A moment is being kept… try again in an instant.', 'dim'); return; }
+    const txt = possess(this.w, c, how);
+    this.mourned = -1;
+    toast(`🧑 ${esc(txt)}`);
+    if (this.gameMode !== 'mortal') this.setGameMode('mortal');
+    else { this.findPlayer(); this.setSpeed(1); }
+    this.insDirty = true;
+  }
+
+  findPlayer() {
+    const c = playerCitizen(this.w);
+    if (!c) return;
+    this.select({ kind: 'citizen', id: c.id }, true);
+    this.follow = true;
+    this.focusOn(c.x, c.y, 14);
+  }
+
+  lifeAct(a: Act) {
+    if (this.hold) return { ok: false, msg: 'A moment is being kept… try again in an instant.' };
+    const res = act(this.w, a);
+    this.insDirty = true;
+    this.hudHtml = '';
+    this.feedDirty = true;
+    return res;
+  }
+
+  openLife(tab: LifeTab) {
+    if (!playerCitizen(this.w)) { this.chooseLife(); return; }
+    lifeDialog(this.w, tab, (a) => this.lifeAct(a), () => this.renderHud());
+  }
+
+  renderHud() {
+    const box = document.getElementById('lifehud');
+    if (!box) return;
+    const html = this.gameMode === 'mortal' && this.w ? lifeHud(this.w, this.w.ext.player) : '';
+    if (html !== this.hudHtml) { box.innerHTML = html; this.hudHtml = html; }
+    box.classList.toggle('on', !!html);
+    this.r && (this.r.playerCitizen = this.gameMode === 'mortal' ? playerCitizen(this.w)?.id ?? null : null);
   }
 
   // ─── static UI ──────────────────────────────────────────────────────────
@@ -233,6 +324,15 @@ export class App {
       this.r.showRoutes = ($('#ly-rt') as HTMLInputElement).checked;
       this.r.showWeather = ($('#ly-wx') as HTMLInputElement).checked;
     });
+    $('#gamemodes').addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest('[data-gm]') as HTMLElement | null;
+      if (b && this.w) this.setGameMode(b.dataset.gm as GameMode);
+    });
+    $('#lifehud').addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest('[data-life]') as HTMLElement | null;
+      if (b) this.openLife(b.dataset.life as LifeTab);
+    });
+    $('#lifehud').addEventListener('dblclick', (e) => { if ((e.target as HTMLElement).closest('.portrait')) this.findPlayer(); });
     document.querySelector('.topnav')!.addEventListener('click', (e) => {
       const b = (e.target as HTMLElement).closest('[data-open]') as HTMLElement | null;
       if (b) this.open(b.dataset.open!);
@@ -279,6 +379,9 @@ export class App {
       if (b.dataset.act === 'tree') { familyTreeDialog(this.w, id); return; }
       const c = this.w.cById.get(id);
       if (!c) return;
+      if (b.dataset.act === 'live') { this.liveAs(c); return; }
+      if (b.dataset.act === 'release') { release(this.w); toast(`${esc(c.name)} lives on without you.`, 'dim'); this.setGameMode('observer'); return; }
+      if ((b.dataset.act === 'bless' || b.dataset.act === 'curse' || b.dataset.act === 'smite') && this.gameMode !== 'god') return;
       if (b.dataset.act === 'bless' || b.dataset.act === 'curse' || b.dataset.act === 'smite') this.snapshotForUndo(`${b.dataset.act} ${c.name}`);
       if (b.dataset.act === 'follow') { this.follow = !this.follow; toast(this.follow ? `Following ${esc(c.name)}` : 'Stopped following'); }
       if (b.dataset.act === 'bless') {
@@ -378,7 +481,11 @@ export class App {
       if ((e.target as HTMLElement).closest('input,select,textarea')) return;
       if (!this.w) return;
       if (e.ctrlKey && e.key.toLowerCase() === 's') { e.preventDefault(); this.quickSave(); return; }
-      if (e.ctrlKey && e.key.toLowerCase() === 'z') { e.preventDefault(); if (!modalOpen()) this.undo(); return; }
+      if (e.ctrlKey && e.key.toLowerCase() === 'z') { e.preventDefault(); if (!modalOpen() && this.gameMode === 'god') this.undo(); return; }
+      if (e.shiftKey && !e.ctrlKey && !e.altKey && !modalOpen()) {
+        const gm = GAME_MODES.find((m) => m.key === `Shift+${e.key.toUpperCase()}`);
+        if (gm) { e.preventDefault(); this.setGameMode(gm.id); return; }
+      }
       if (modalOpen()) { if (e.key === 'Escape') closeModal(); return; }
       const k = e.key.toLowerCase();
       this.keys.add(k);
@@ -387,6 +494,8 @@ export class App {
       else if (k === '0') this.setSpeed(0);
       else if (k === 'escape') { if (this.power !== 'inspect') this.setPower('inspect'); else this.select({ kind: 'world' }); this.follow = false; }
       else if (k === 'f' && this.sel.kind === 'citizen') this.follow = !this.follow;
+      else if (this.gameMode === 'mortal' && (k === 'j' || k === 'b' || k === 'n' || k === 'u' || k === 'l')) this.openLife(({ j: 'work', b: 'market', n: 'people', u: 'journey', l: 'story' } as const)[k]);
+      else if (this.gameMode === 'mortal' && k === 'enter') this.findPlayer();
       else if (k === 'm') { const i = MODES.findIndex((m) => m.id === this.r.mode); this.setMode(MODES[(i + 1) % MODES.length].id); }
       else if (k === 'c') this.open('chronicle');
       else if (k === 'g') this.open('charts');
@@ -406,6 +515,7 @@ export class App {
 
   mapClick(sx: number, sy: number) {
     const wp = this.r.toWorld(sx, sy);
+    if (this.gameMode !== 'god' && this.power !== 'inspect') this.setPower('inspect');
     if (this.power !== 'inspect' && this.hold) { toast('A moment is being kept… try again in an instant.', 'dim'); return; }
     if (this.power !== 'inspect') {
       this.snapshotForUndo(POWERS.find((p) => p.id === this.power)!.name);
@@ -679,6 +789,17 @@ export class App {
       if (this.feedDirty) this.renderFeed();
       this.lastTop = t;
     }
+    if (this.gameMode === 'mortal' && t - this.lastHud > 250) {
+      this.lastHud = t;
+      this.renderHud();
+      const P = this.w.ext.player;
+      if (P && P.cit < 0 && P.ended && this.mourned !== P.ended.id && !modalOpen()) {
+        this.mourned = P.ended.id;
+        this.setSpeed(0);
+        this.follow = false;
+        deathDialog(this.w, P, (c) => this.liveAs(c, 'heir'), () => this.chooseLife(), (m) => this.setGameMode(m));
+      }
+    }
     const insPeriod = this.insHover ? 1500 : 500;
     if (this.insDirty && !this.insPress && t - this.lastIns > insPeriod && !window.getSelection()?.toString()) this.renderInspector();
     this.renderMs = this.renderMs * 0.9 + (performance.now() - r0) * 0.1;
@@ -695,5 +816,5 @@ export class App {
 function modalOpenBlocking() {
   // the world keeps running behind informational dialogs, but not behind creation/save dialogs
   const m = document.querySelector('.modal');
-  return !!m && m.classList.contains('narrow');
+  return !!m && (m.classList.contains('narrow') || m.classList.contains('pausing'));
 }

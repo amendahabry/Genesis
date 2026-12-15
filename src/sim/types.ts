@@ -355,6 +355,25 @@ export interface WorldExt {
   causeIdx: Record<string, [number, number]>;
   /** Events cited as causes that would otherwise fall out of the bounded logs. */
   pinned: WorldEvent[];
+  /** The life the player lives in Mortal Mode (absent when nobody is possessed). */
+  player?: PlayerLife;
+  /** The game mode the world was last played in (UI state that travels with the save). */
+  mode?: GameMode;
+}
+
+export type GameMode = 'god' | 'observer' | 'mortal' | 'ruler' | 'director';
+
+export interface PlayerLife {
+  cit: number; // the citizen lived, -1 after death until another life is chosen
+  since: number; // tick this life was taken up
+  autoWork: boolean; // let the person choose their own work (as before possession)
+  studyUntil: number; // tick until which the person studies instead of working
+  candidate: number; // faction id the person stands for election in, -1 none
+  lastTalk: Record<string, number>; // citizen id -> tick of the last visit (one a day each)
+  lastCampaign: number;
+  deeds: { t: number; txt: string; cit: number }[]; // what the player chose and what came of it
+  lives: { id: number; name: string; from: number; to?: number; cause?: string }[]; // every life lived, in order
+  ended?: { id: number; t: number; cause: string; heirs: number[] }; // the last life, if it ended
 }
 export function defaultExt(): WorldExt {
   return { bookmarks: [], crimeLog: [], dynasties: [], plots: [], claims: [], wars: [], causeIdx: {}, pinned: [] };
