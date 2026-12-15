@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GENESIS · Autonomous Civilization Simulator</title>
+  <meta name="claude:search" content="An autonomous civilization simulator and god game: a procedurally generated world of islands and continents where individual citizens farm, trade, marry, found towns, religions and kingdoms, wage wars and invent technology on their own. The player watches through time controls, inspects any person, town or people, reads a living chronicle and historical charts, and nudges the world with powers like rain, meteors and plague. Dark strategy-game interface with a painted tile map." />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌍</text></svg>" />
+</head>
+<body>
+  <div id="app">
+    <header id="topbar">
+      <div class="brand"><span class="logo">✦</span><span class="wordmark">GENESIS</span></div>
+      <div class="date"><span id="season-ico">🌱</span><div><div id="date-main">Year 1</div><div id="date-sub" class="muted">Spring</div></div></div>
+      <div class="speed" role="group" aria-label="Simulation speed">
+        <button data-speed="0" title="Pause (Space)">⏸</button>
+        <button data-speed="1" title="Slow (1)">▶</button>
+        <button data-speed="2" title="Normal (2)">▶▶</button>
+        <button data-speed="3" title="Fast (3)">▶▶▶</button>
+        <button data-speed="4" title="Very fast (4)">⏩</button>
+        <button data-speed="5" title="Maximum (5)">⚡</button>
+        <span id="tps" class="muted small"></span>
+      </div>
+      <div class="topstats" id="topstats"></div>
+      <nav class="topnav">
+        <button data-open="chronicle" title="Chronicle (C)">📜<span>Chronicle</span></button>
+        <button data-open="charts" title="Charts (G)">📈<span>Charts</span></button>
+        <button data-open="tech" title="Technology (T)">💡<span>Tech</span></button>
+        <button data-open="diplo" title="Relations (R)">🤝<span>Relations</span></button>
+        <button data-open="save" title="Save & load">💾<span>Saves</span></button>
+        <button data-open="new" title="New world">🌍<span>New</span></button>
+        <button data-open="help" title="Help (H)">❔</button>
+      </nav>
+    </header>
+    <aside id="tools">
+      <div class="tgroup"><h4>Map</h4><div id="modes"></div></div>
+      <div class="tgroup"><h4>Layers</h4><div id="layers"></div></div>
+      <div class="tgroup"><h4>Powers</h4><div id="powers"></div></div>
+    </aside>
+    <main id="mapwrap">
+      <canvas id="map"></canvas>
+      <div id="maptip"></div>
+      <canvas id="minimap" width="200" height="125"></canvas>
+      <div id="modelegend"></div>
+      <div id="toasts"></div>
+    </main>
+    <aside id="inspector">
+      <div class="itabs"><button id="ins-back" title="Back" disabled>←</button><button id="ins-world">World</button><div id="ins-crumb" class="muted small"></div></div>
+      <div id="ins-body"></div>
+    </aside>
+    <footer id="feed">
+      <div class="feedhead"><h4>Living history</h4><div id="feedfilters"></div><label class="small muted"><input type="checkbox" id="feed-minor"> everyday life</label></div>
+      <ul id="feedlist"></ul>
+    </footer>
+  </div>
+  <div id="title-screen">
+    <div class="title-inner">
+      <div class="big-logo">✦</div>
+      <h1>GENESIS</h1>
+      <p class="tagline">An autonomous civilization simulator</p>
+      <div class="title-btns" id="title-btns"></div>
+      <p class="muted small">Runs entirely in your browser. No servers, no AI services, just simulation.</p>
+    </div>
+  </div>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

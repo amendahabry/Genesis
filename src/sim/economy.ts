@@ -1,0 +1,381 @@
+import { clamp } from '../core/util';
+import type { World } from './world';
+import { zeroGoods } from './world';
+import {
+  type BuildingType, type Citizen, type Good, type Profession, type Settlement, BASE_PRICE, DAYS_PER_SEASON, GOODS,
+} from './types';
+import { professionCounts } from './citizens';
+import { checkRevolt, chooseLeader } from './politics';
+
+export const BUILDINGS: Record<BuildingType, { name: string; wood: number; stone: number; days: number; icon: string; desc: string }> = {
+  house: { name: 'Houses', wood: 16, stone: 0, days: 15, icon: '🏠', desc: '+7 housing' },
+  granary: { name: 'Granary', wood: 20, stone: 10, days: 35, icon: '🌾', desc: 'Halves food spoilage' },
+  workshop: { name: 'Workshop', wood: 25, stone: 10, days: 35, icon: '🔨', desc: 'Artisans +30%' },
+  market: { name: 'Market', wood: 30, stone: 20, days: 45, icon: '⚖️', desc: 'Trade and taxes +20%' },
+  temple: { name: 'Temple', wood: 20, stone: 40, days: 60, icon: '⛩️', desc: 'Faith, happiness' },
+  library: { name: 'Library', wood: 30, stone: 30, days: 60, icon: '📚', desc: 'Scholars +60%' },
+  barracks: { name: 'Barracks', wood: 30, stone: 20, days: 45, icon: '🛡️', desc: 'Soldiers train faster' },
+  walls: { name: 'Walls', wood: 10, stone: 80, days: 120, icon: '🧱', desc: 'Defense +50%' },
+  aqueduct: { name: 'Aqueduct', wood: 10, stone: 100, days: 150, icon: '🚰', desc: 'Health, fewer plagues' },
+};
+
+export function hasB(s: Settlement, t: BuildingType) { return s.buildings.some((b) => b.type === t); }
+export function countB(s: Settlement, t: BuildingType) { let n = 0; for (const b of s.buildings) if (b.type === t) n++; return n; }
+
+export function housingOf(_w: World, s: Settlement) { return 12 + countB(s, 'house') * 7; }
+
+export function toolsBonus(s: Settlement) {
+  return 1 + 0.3 * Math.min(1, s.stock.tools / Math.max(1, (s._adults ?? 1) * 0.3)) + (hasB(s, 'workshop') ? 0.05 : 0);
+}
+
+export function wageOf(_w: World, s: Settlement) { return s.price.food * 1.7 + 0.3; }
+
+export function sellGoods(w: World, c: Citizen, s: Settlement, g: Good, amt: number) {
+  if (amt <= 0) return;
+  const income = amt * s.price[g] * (hasB(s, 'market') ? 1.1 : 1);
+  const tax = income * s.taxRate;
+  s.stock[g] += amt;
+  c.wealth += income - tax;
+  s.treasury += tax;
+  s.production[g] += amt;
+  (s as any)._taxToday = ((s as any)._taxToday ?? 0) + tax;
+}
+
+export function tileOutputValue(w: World, t: number, prof: Profession): number {
+  const T = w.T;
+  switch (prof) {
+    case 'farmer': return T.fert[t] * (1 - 0.6 * Math.min(1, T.wood[t])) + T.cult[t] * 0.08;
+    case 'fisher': return T.fishAcc[t];
+    case 'hunter': return T.game[t];
+    case 'woodcutter': return T.wood[t];
+    case 'miner': return T.stone[t] * 0.6 + T.ore[t] * 1.5;
+    default: return 0;
+  }
+}
+
+export function chooseWorkTile(w: World, s: Settlement, prof: Profession, current: number): number {
+  const tiles = s._tiles;
+  if (!tiles || !tiles.length) return -1;
+  const T = w.T;
+  const workers = w.workers;
+  let best = -1, bv = 0.02;
+  for (const t of tiles) {
+    const v0 = tileOutputValue(w, t, prof);
+    if (v0 <= 0.02) continue;
+    const occ = workers[t] - (t === current ? 1 : 0);
+    const d = Math.hypot((t % T.W) + 0.5 - s.x, ((t / T.W) | 0) + 0.5 - s.y);
+    const v = v0 / (1 + occ * 0.8) - d * 0.012 + (t === current ? 0.03 : 0);
+    if (v > bv) { bv = v; best = t; }
+  }
+  if (best !== current) {
+    if (current >= 0 && workers[current] > 0) workers[current]--;
+    if (best >= 0) workers[best]++;
+  }
+  return best;
+}
+
+const EST_PROFS: Profession[] = ['farmer', 'fisher', 'hunter', 'woodcutter', 'miner'];
+/** Best available tile per producer profession, cached for a few days (career estimates). */
+export function bestTileEstimate(w: World, s: Settlement, prof: Profession): number {
+  const cache = s._best;
+  if (cache && w.tick - cache.t < 8) return cache.tiles[prof] ?? -1;
+  const T = w.T;
+  const tiles: Record<string, number> = {};
+  const best: Record<string, number> = {};
+  for (const p of EST_PROFS) { tiles[p] = -1; best[p] = 0.02; }
+  for (const t of s._tiles ?? []) {
+    const occ = w.workers[t];
+    const d = Math.hypot((t % T.W) + 0.5 - s.x, ((t / T.W) | 0) + 0.5 - s.y) * 0.012;
+    const div = 1 / (1 + occ * 0.8);
+    for (const p of EST_PROFS) {
+      const v0 = tileOutputValue(w, t, p);
+      if (v0 <= 0.02) continue;
+      const v = v0 * div - d;
+      if (v > best[p]) { best[p] = v; tiles[p] = t; }
+    }
+  }
+  s._best = { t: w.tick, tiles };
+  return tiles[prof] ?? -1;
+}
+
+// ─── territory ───────────────────────────────────────────────────────────────
+export function recomputeTerritory(w: World) {
+  const T = w.T;
+  T.owner.fill(-1);
+  const score = new Float32Array(T.N);
+  for (const s of w.settlements) {
+    const pop = s._pop ?? 0;
+    s.radius = clamp(2.5 + Math.sqrt(pop) * 0.5, 2.5, 8.5);
+    const R = Math.ceil(s.radius);
+    const cx = Math.floor(s.x), cy = Math.floor(s.y);
+    for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) {
+      const x = cx + dx, y = cy + dy;
+      if (!T.inb(x, y)) continue;
+      const d = Math.hypot(dx, dy);
+      if (d > s.radius) continue;
+      const i = T.idx(x, y);
+      const sc = 1 + (s.radius - d) / s.radius + pop * 0.0005;
+      if (sc > score[i]) { score[i] = sc; T.owner[i] = s.id; }
+    }
+  }
+  for (const s of w.settlements) s._tiles = [];
+  for (let i = 0; i < T.N; i++) {
+    const o = T.owner[i];
+    if (o >= 0 && T.land(i)) w.sById.get(o)?._tiles!.push(i);
+  }
+  // border contacts between factions (used for diplomacy friction)
+  const borders = new Map<string, number>();
+  for (let y = 0; y < T.H - 1; y++) for (let x = 0; x < T.W - 1; x++) {
+    const i = T.idx(x, y);
+    const a = T.owner[i];
+    if (a < 0) continue;
+    for (const j of [i + 1, i + T.W]) {
+      const b = T.owner[j];
+      if (b < 0 || b === a) continue;
+      const fa = w.sById.get(a)!.faction, fb = w.sById.get(b)!.faction;
+      if (fa === fb) continue;
+      const key = fa < fb ? `${fa}-${fb}` : `${fb}-${fa}`;
+      borders.set(key, (borders.get(key) ?? 0) + 1);
+    }
+  }
+  w.borders = borders;
+  // rebuild work-tile occupancy
+  if (w.workers.length !== T.N) w.workers = new Uint16Array(T.N);
+  w.workers.fill(0);
+  for (const c of w.citizens) if (c.workTile >= 0) w.workers[c.workTile]++;
+  w.territoryDirty = false;
+  w.territoryVersion++;
+}
+
+// ─── daily settlement economy ───────────────────────────────────────────────
+export function settlementDaily(w: World, s: Settlement) {
+  const pop = s._pop ?? 0;
+  if (pop === 0) {
+    if (w.tick - s.founded > 20) abandon(w, s);
+    return;
+  }
+  const f = w.fById.get(s.faction)!;
+  const fx = w.fxOf(s.faction);
+  s.peakPop = Math.max(s.peakPop, pop);
+  // spoilage and wear
+  s.stock.food *= 1 - 0.005 * fx.spoil * (hasB(s, 'granary') ? 0.4 : 1);
+  // beyond what the stores can hold, food rots fast
+  const storeCap = pop * (hasB(s, 'granary') ? 80 : 40) + 60;
+  if (s.stock.food > storeCap) s.stock.food -= (s.stock.food - storeCap) * 0.04;
+  s.stock.tools = Math.max(0, s.stock.tools - (s._adults ?? 0) * 0.003);
+  s.stock.luxury *= 0.999;
+  s.stock.stone *= 0.9985;
+  s.stock.ore *= 0.9985;
+  s.stock.wood = Math.max(0, s.stock.wood * 0.999 - pop * 0.015); // fuel and repairs
+  // prices follow scarcity
+  const adults = s._adults ?? 0;
+  const target: Record<Good, number> = {
+    food: pop * 25 + 10,
+    wood: pop * 0.8 + 8 + (s.building ? s.building.wood : 0) * 1.5,
+    stone: pop * 0.4 + 4 + (s.building ? s.building.stone : 0) * 1.5,
+    ore: adults * 0.25 + 2,
+    tools: adults * 0.35 + 1,
+    luxury: pop * 0.15 + 1,
+  };
+  for (const g of GOODS) {
+    const ratio = (target[g] + 5) / (s.stock[g] + 5);
+    const p = BASE_PRICE[g] * Math.pow(clamp(ratio, 0.06, 8), 0.75);
+    s.price[g] += (p - s.price[g]) * 0.08;
+  }
+  // construction
+  const b = s.building;
+  if (b && w.tick - (b.started ?? w.tick) > 240 && (b.wood > 0.01 || b.stone > 0.01)) {
+    s.building = undefined; // materials never arrived
+    (s as any)._failed = b.type;
+  } else if (b) {
+    for (const g of ['wood', 'stone'] as const) {
+      if (b[g] > 0) {
+        const take = Math.min(b[g], s.stock[g], s.treasury / s.price[g]);
+        if (take > 0) { b[g] -= take; s.stock[g] -= take; s.treasury -= take * s.price[g]; }
+      }
+    }
+    if (b.wood <= 0.01 && b.stone <= 0.01) {
+      b.progress += 1 + Math.sqrt(pop) * 0.1 * fx.defense;
+      if (b.progress >= b.need) {
+        s.buildings.push({ type: b.type, built: w.tick });
+        s.building = undefined;
+        const B = BUILDINGS[b.type];
+        if (b.type !== 'house') {
+          w.log('settlement', b.type === 'walls' || b.type === 'temple' || b.type === 'aqueduct' ? 3 : 2, `${s.name} completed a ${B.name.toLowerCase()}.`, { set: s.id, fac: s.faction });
+          w.hist(s, `Built a ${B.name.toLowerCase()}`);
+        }
+      }
+    }
+  }
+  // famine & mood (sampled)
+  if ((w.tick + s.id) % 5 === 0) {
+    let hungry = 0, happy = 0, wealth = 0;
+    for (const c of s._res!) { if (c.hunger > 0.45) hungry++; happy += c.happy; wealth += c.wealth; }
+    const hf = hungry / pop;
+    const prev = s.famine;
+    s.famine = clamp(s.famine * 0.8 + hf * 0.4, 0, 1);
+    s.happiness = happy / pop;
+    (s as any)._avgWealth = wealth / pop;
+    if (prev < 0.3 && s.famine >= 0.3) {
+      w.log('disaster', 3, `Famine grips ${s.name}. The granaries are empty.`, { set: s.id, fac: s.faction });
+      w.hist(s, 'Suffered a famine');
+      for (const c of s._res!) w.remember(c, { k: 'famine', v: -0.7, w: 0.9, set: s.id, txt: `Lived through the famine in ${s.name}` });
+    }
+  }
+  // trade memory fades
+  for (const k in s.tradeWith) {
+    s.tradeWith[k] *= 0.994;
+    if (s.tradeWith[k] < 1 || !w.sById.has(+k)) delete s.tradeWith[k];
+  }
+  // daily tax intake (for budgeting)
+  (s as any)._taxAvg = ((s as any)._taxAvg ?? 0) * 0.97 + ((s as any)._taxToday ?? 0) * 0.03;
+  (s as any)._taxToday = 0;
+  // season book-keeping
+  if (w.tick % DAYS_PER_SEASON === 0) { s.lastProduction = s.production; s.production = zeroGoods(); }
+  if (f.capital === s.id) s.loyalty = Math.max(s.loyalty, 0.8);
+}
+
+function abandon(w: World, s: Settlement) {
+  w.settlements.splice(w.settlements.indexOf(s), 1);
+  w.sById.delete(s.id);
+  s.abandoned = w.tick;
+  w.ruins.push(s);
+  if (w.ruins.length > 120) w.ruins.shift();
+  w.T.ruin[s.tile] = 1;
+  w.dirtyTiles.add(s.tile);
+  w.territoryDirty = true;
+  w.log('settlement', s.peakPop > 40 ? 4 : 3, `${s.name} has been abandoned. Only ruins remain.`, { set: s.id, fac: s.faction, x: s.x, y: s.y });
+  const f = w.fById.get(s.faction);
+  if (f) {
+    w.hist(f, `Lost ${s.name} (abandoned)`);
+    if (f.capital === s.id) f.capital = -1;
+  }
+  for (const c of w.citizens) {
+    if (c.trip && (c.trip.to === s.id)) { /* handled on arrival */ }
+  }
+}
+
+// ─── seasonal governance ─────────────────────────────────────────────────────
+export function settlementGovern(w: World, s: Settlement) {
+  const pop = s._pop ?? 0;
+  if (pop === 0) return;
+  const f = w.fById.get(s.faction)!;
+  const fx = w.fxOf(s.faction);
+  if (s.leader < 0 || !w.cById.has(s.leader) || w.cById.get(s.leader)!.home !== s.id) chooseLeader(w, s);
+  const L = w.cById.get(s.leader);
+  const atWar = Object.values(f.relations).some((r) => r.state === 'war');
+  const lt = L?.traits;
+  // taxes
+  s.taxRate = clamp(0.07 + f.culture.collectivism * 0.08 + (atWar ? 0.05 : 0) + (lt ? lt.amb * 0.05 - lt.kind * 0.03 : 0) - (s.happiness < 0.35 ? 0.03 : 0), 0.03, 0.3);
+  // staffing within budget
+  const wage = wageOf(w, s);
+  const income = (s as any)._taxAvg ?? 0;
+  const budgetPosts = Math.max(0, (income * 0.9 + s.treasury / 120) / wage);
+  let soldiers = pop * (0.025 + f.culture.militarism * 0.06) + (atWar ? pop * 0.07 : 0) + (lt ? lt.agg * pop * 0.02 : 0);
+  let scholars = pop >= 12 ? pop * (0.01 + (f.techs.includes('writing') ? 0.02 : 0) + (lt ? lt.int * 0.02 : 0) + f.culture.openness * 0.01) : 0;
+  let priests = s.religion >= 0 ? pop * (0.006 + f.culture.piety * 0.025) : 0;
+  const total = soldiers + scholars + priests;
+  if (total > budgetPosts && total > 0) {
+    const k = budgetPosts / total;
+    soldiers *= Math.max(k, atWar ? 0.6 : 0); scholars *= k; priests *= k;
+  }
+  s.desiredSoldiers = Math.max(atWar ? 2 : 1, Math.round(soldiers));
+  s.desiredScholars = Math.round(scholars);
+  s.desiredPriests = Math.round(priests);
+  // trade opportunity estimate for would-be merchants
+  s._tradeOpp = estimateTrade(w, s);
+  // construction
+  if (!s.building) {
+    const crowd = pop / housingOf(w, s);
+    const opts: [BuildingType, number][] = [
+      ['house', crowd > 0.8 ? crowd * 3 : 0],
+      ['granary', !hasB(s, 'granary') && pop >= 15 ? 2 + (f.techs.includes('pottery') ? 0.5 : 0) : 0],
+      ['workshop', !hasB(s, 'workshop') && pop >= 22 ? 1.2 : 0],
+      ['market', !hasB(s, 'market') && pop >= 30 && f.techs.includes('currency') ? 1.6 : 0],
+      ['temple', !hasB(s, 'temple') && s.religion >= 0 && pop >= 20 ? 0.8 + f.culture.piety : 0],
+      ['library', !hasB(s, 'library') && pop >= 30 && f.techs.includes('writing') ? 1.1 + f.culture.openness * 0.5 : 0],
+      ['barracks', !hasB(s, 'barracks') && pop >= 30 && f.culture.militarism > 0.5 ? 0.8 + (atWar ? 1 : 0) : 0],
+      ['walls', f.techs.includes('masonry') && countB(s, 'walls') < (pop > 150 ? 2 : 1) && pop >= 25 ? (atWar ? 2.5 : 0.6 + f.culture.militarism * 0.5) : 0],
+      ['aqueduct', !hasB(s, 'aqueduct') && pop >= 80 && f.techs.includes('engineering') ? 1.5 : 0],
+    ];
+    // a project that stalled last time waits unless stone is now available
+    const failed = (s as any)._failed;
+    if (failed) for (const o of opts) if (o[0] === failed && s.stock.stone < BUILDINGS[failed as BuildingType].stone) o[1] *= 0.2;
+    opts.sort((a, b) => b[1] - a[1]);
+    const [type, prio] = opts[0];
+    if (prio > 0.5) {
+      const B = BUILDINGS[type];
+      const costMult = type === 'house' ? 1 : 1 + s.buildings.length * 0.03;
+      s.building = { type, progress: 0, need: B.days, wood: B.wood * costMult, stone: B.stone * costMult, started: w.tick };
+    }
+  }
+  // a rich treasury throws festivals and builds monuments
+  if (s.treasury > 60 + pop * 40) {
+    const spend = s.treasury * 0.35;
+    s.treasury -= spend;
+    for (const c of s._res ?? []) c.happy = Math.min(1, c.happy + 0.08);
+    s.happiness = Math.min(1, s.happiness + 0.05);
+    if (w.rng.chance(0.25)) w.log('social', 2, `${s.name} held a grand festival${L ? ` funded by ${L.name} ${L.surname}` : ''}.`, { set: s.id, cit: L?.id });
+    if (L) L.renown += 3;
+  }
+  // loyalty & unrest
+  const cap = w.sById.get(f.capital);
+  const dCap = cap ? Math.hypot(cap.x - s.x, cap.y - s.y) : 0;
+  const ruler = w.cById.get(f.ruler);
+  let conquered = 0;
+  if ((s as any)._conquered && w.tick - (s as any)._conquered < 120 * 15) conquered = 0.25;
+  const relMatch = s.religion < 0 || f.religion < 0 ? 0 : s.religion === f.religion ? 0.08 : -0.12;
+  const loyTarget = clamp(0.5 + s.happiness * 0.35 - dCap * 0.006 - s.taxRate * 0.6 + fx.stability + (ruler ? ruler.traits.cha * 0.12 : -0.1) - conquered + relMatch, 0, 1);
+  s.loyalty = clamp(s.loyalty + (loyTarget - s.loyalty) * 0.25, 0, 1);
+  s.unrest = clamp(s.unrest * 0.75 + Math.max(0, 0.42 - s.happiness) * 0.6 + Math.max(0, 0.45 - s.loyalty) * 0.5 + s.famine * 0.2 - fx.stability * 0.1, 0, 1);
+  if (s.unrest > 0.45) checkRevolt(w, s);
+}
+
+function estimateTrade(w: World, s: Settlement): number {
+  let best = 0;
+  const fx = w.fxOf(s.faction);
+  const maxD = 45 * fx.travel;
+  for (const o of w.settlements) {
+    if (o === s) continue;
+    const d = Math.hypot(o.x - s.x, o.y - s.y);
+    if (d > maxD || !w.reachable(s.faction, s.x, s.y, o.x, o.y)) continue;
+    const fo = w.fById.get(o.faction);
+    if (fo?.relations[s.faction]?.state === 'war') continue;
+    for (const g of GOODS) {
+      const margin = o.price[g] - s.price[g] * 1.1;
+      if (margin <= 0) continue;
+      const qty = Math.min(8, s.stock[g] * 0.2);
+      const days = (d * 2) / (0.6 * fx.travel) + 2;
+      best = Math.max(best, (margin * qty * fx.trade) / days);
+    }
+  }
+  return best;
+}
+
+export function findTrade(w: World, s: Settlement, c: Citizen): { dest: Settlement; good: Good; qty: number } | undefined {
+  const fx = w.fxOf(s.faction);
+  const maxD = 45 * fx.travel;
+  const capacity = (6 + c.skills.trade / 8) * (w.fById.get(s.faction)!.techs.includes('wheel') ? 1.5 : 1);
+  let best: { dest: Settlement; good: Good; qty: number } | undefined, bv = 2;
+  for (const o of w.settlements) {
+    if (o === s) continue;
+    const d = Math.hypot(o.x - s.x, o.y - s.y);
+    if (d > maxD || !w.reachable(s.faction, s.x, s.y, o.x, o.y)) continue;
+    const fo = w.fById.get(o.faction);
+    if (fo?.relations[s.faction]?.state === 'war') continue;
+    for (const g of GOODS) {
+      const margin = o.price[g] - s.price[g] * 1.1 - d * 0.01;
+      if (margin <= 0) continue;
+      const qty = Math.min(capacity, s.stock[g] * 0.25, c.wealth / s.price[g]);
+      if (qty < 0.5) continue;
+      const v = (margin * qty) / (d + 5) * 10;
+      if (v > bv) { bv = v; best = { dest: o, good: g, qty }; }
+    }
+  }
+  return best;
+}
+
+declare module './types' {
+  interface Settlement { _rain?: number; _rainT?: number; _tradeOpp?: number; _best?: { t: number; tiles: Record<string, number> }; _counts?: Record<string, number>; _countsT?: number; }
+  interface Faction { _atWar?: boolean; }
+}

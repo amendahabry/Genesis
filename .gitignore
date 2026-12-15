@@ -1,0 +1,21 @@
+# dependencies & build output
+node_modules/
+dist/
+# profiling / benchmark artifacts
+*.cpuprofile
+*.heapprofile
+bench-results/*.tmp
+# test & screenshot output
+screenshots/
+test-output/
+coverage/
+# editor / OS
+.vscode/
+.idea/
+*.log
+.DS_Store
+Thumbs.db
+# local env
+.env
+.env.*
+.claude/settings.local.json

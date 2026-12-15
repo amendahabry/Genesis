@@ -1,0 +1,543 @@
+import { World, createWorld } from '../sim/world';
+import { DAYS_PER_YEAR, BIOME_NAMES, type WorldEvent, type WorldSettings, type EventCat } from '../sim/types';
+import { serializeWorld, deserializeWorld } from '../sim/serialize';
+import { applyPower, POWERS, type PowerId } from '../sim/powers';
+import { ERAS, eraOf } from '../sim/tech';
+import { Renderer, type MapMode, factionColor, PROF_COLOR } from '../render/renderer';
+import { $, esc, toast } from './dom';
+import { worldPanel, settlementPanel, citizenPanel, factionPanel, deadPanel } from './panels';
+import { newWorldDialog, saveLoadDialog, chronicleDialog, chartsDialog, techDialog, diplomacyDialog, helpDialog, modalOpen, closeModal } from './modals';
+import { saveSlot, loadSlot, listSlots, exportFile, gunzip } from './storage';
+import { fmt } from '../core/util';
+import { PROF_LABEL } from '../sim/world';
+
+const SPEEDS = [0, 4, 12, 30, 80, 400]; // ticks (days) per second
+const SEASON_ICO = ['🌱', '☀️', '🍂', '❄️'];
+type Sel = { kind: 'world' } | { kind: 'settlement'; id: number } | { kind: 'citizen'; id: number } | { kind: 'faction'; id: number };
+
+const MODES: { id: MapMode; label: string; icon: string; legend: string }[] = [
+  { id: 'terrain', label: 'Terrain', icon: '🗺️', legend: 'Terrain with borders. Roads and fields appear where people work and travel.' },
+  { id: 'political', label: 'Political', icon: '⚑', legend: 'Territory by people.' },
+  { id: 'religion', label: 'Faith', icon: '🔆', legend: 'Majority faith of each town. Grey: no faith.' },
+  { id: 'mood', label: 'Mood', icon: '🙂', legend: '<span class="lg" style="background:#eb6a6a"></span>unhappy <span class="lg" style="background:#8c8c8c"></span>neutral <span class="lg" style="background:#5aa0f0"></span>content' },
+  { id: 'fertility', label: 'Fertility', icon: '🌾', legend: 'Current soil fertility: pale is barren, dark green is rich. Overworked fields fade.' },
+  { id: 'resources', label: 'Resources', icon: '⛏️', legend: '<span class="lg" style="background:#eb8c32"></span>ore <span class="lg" style="background:#aaaaaf"></span>stone <span class="lg" style="background:#287828"></span>timber <span class="lg" style="background:#50aae6"></span>fish' },
+  { id: 'trade', label: 'Trade', icon: '🐪', legend: 'Trade routes; thicker lines carry more coin.' },
+];
+
+const FEED_FILTERS: { id: string; label: string; cats: EventCat[] }[] = [
+  { id: 'all', label: 'All', cats: [] },
+  { id: 'pol', label: '👑 Politics', cats: ['politics'] },
+  { id: 'war', label: '⚔️ War', cats: ['war'] },
+  { id: 'soc', label: '💬 Society', cats: ['social', 'birth', 'death', 'settlement', 'economy'] },
+  { id: 'dis', label: '🌪️ Disasters', cats: ['disaster', 'divine'] },
+  { id: 'know', label: '💡 Knowledge', cats: ['discovery', 'religion'] },
+];
+const CAT_ICON: Record<EventCat, string> = { birth: '👶', death: '⚰️', social: '💬', economy: '💰', politics: '👑', war: '⚔️', disaster: '🌪️', discovery: '💡', religion: '🔆', settlement: '🏘️', divine: '✨' };
+
+export class App {
+  w!: World;
+  r!: Renderer;
+  speed = 2;
+  prevSpeed = 2;
+  acc = 0;
+  last = performance.now();
+  sel: Sel = { kind: 'world' };
+  back: Sel[] = [];
+  power: PowerId = 'inspect';
+  follow = false;
+  feedFilter = 'all';
+  feedDirty = true;
+  insDirty = true;
+  lastIns = 0;
+  lastTop = 0;
+  lastAuto = performance.now();
+  tpsCount = 0;
+  tpsTime = performance.now();
+  tps = 0;
+  drag: { x: number; y: number; cx: number; cy: number; moved: boolean; button: number } | null = null;
+  mouse = { x: 0, y: 0, in: false };
+  keys = new Set<string>();
+  insHover = false;
+  insPress = false;
+  running = false;
+
+  async boot() {
+    this.buildStatic();
+    this.bindInput();
+    const slots = await listSlots().catch(() => []);
+    const auto = slots.find((s) => s.id === 'autosave');
+    const btns = $('#title-btns');
+    btns.innerHTML = `${auto ? `<button class="primary" id="t-cont">Continue · ${esc(auto.world)}, Year ${auto.year}</button>` : ''}<button class="${auto ? '' : 'primary'}" id="t-new">✦ Create a new world</button><button id="t-quick">Quick start</button>${slots.length ? '<button id="t-load">Load a saved world</button>' : ''}`;
+    $('#t-new').addEventListener('click', () => newWorldDialog((s) => this.start(s), true));
+    $('#t-quick').addEventListener('click', () => this.start({ name: 'Aurelia', seed: Math.floor(Math.random() * 1e9), width: 176, height: 110, tribes: 7, seaLevel: 0, fertility: 1, disasterRate: 1, plagueRate: 1 }));
+    $('#t-cont')?.addEventListener('click', () => this.loadId('autosave'));
+    $('#t-load')?.addEventListener('click', () => this.openSaves());
+  }
+
+  hideTitle() { $('#title-screen').classList.add('gone'); }
+
+  start(s: WorldSettings) {
+    this.hideTitle();
+    const t0 = performance.now();
+    this.setWorld(createWorld(s));
+    toast(`✦ ${esc(s.name)} was born (seed ${s.seed}) in ${Math.round(performance.now() - t0)} ms`);
+  }
+
+  setWorld(w: World) {
+    this.w = w;
+    const canvas = $('#map') as HTMLCanvasElement;
+    const mode = this.r?.mode ?? 'terrain';
+    this.r = new Renderer(canvas, w);
+    this.r.mode = mode;
+    this.r.resize();
+    this.r.fit();
+    w.onEvent = (e) => this.onEvent(e);
+    this.sel = { kind: 'world' };
+    this.back = [];
+    this.follow = false;
+    this.feedDirty = this.insDirty = true;
+    this.renderModes();
+    if (!this.running) { this.running = true; requestAnimationFrame((t) => this.frame(t)); }
+    this.setSpeed(2);
+  }
+
+  // ─── static UI ──────────────────────────────────────────────────────────
+  buildStatic() {
+    const powers = $('#powers');
+    let group = '';
+    let html = '';
+    for (const p of POWERS) {
+      if (p.group !== group) { group = p.group; html += `<div class="pgl">${group}</div>`; }
+      html += `<button class="pw" data-power="${p.id}" title="${esc(p.name)}: ${esc(p.desc)}"><span>${p.icon}</span><em>${p.name}</em></button>`;
+    }
+    powers.innerHTML = html;
+    powers.addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest('[data-power]') as HTMLElement | null;
+      if (b) this.setPower(b.dataset.power as PowerId);
+    });
+    $('#layers').innerHTML = `<label><input type="checkbox" id="ly-cit" checked> Citizens</label><label><input type="checkbox" id="ly-lab" checked> Labels</label><label><input type="checkbox" id="ly-rt" checked> Trade routes</label><label><input type="checkbox" id="ly-pause"> Pause on wars</label>`;
+    $('#feedfilters').innerHTML = FEED_FILTERS.map((f) => `<button data-ff="${f.id}" class="${f.id === 'all' ? 'on' : ''}">${f.label}</button>`).join('');
+    $('#feedfilters').addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest('[data-ff]') as HTMLElement | null;
+      if (!b) return;
+      this.feedFilter = b.dataset.ff!;
+      document.querySelectorAll('#feedfilters button').forEach((x) => x.classList.toggle('on', x === b));
+      this.feedDirty = true;
+    });
+    $('#feed-minor').addEventListener('change', () => (this.feedDirty = true));
+    this.setPower('inspect');
+  }
+
+  renderModes() {
+    $('#modes').innerHTML = MODES.map((m) => `<button data-mode="${m.id}" class="${this.r.mode === m.id ? 'on' : ''}" title="${m.label}"><span>${m.icon}</span><em>${m.label}</em></button>`).join('');
+    const m = MODES.find((x) => x.id === this.r.mode)!;
+    $('#modelegend').innerHTML = `<b>${m.icon} ${m.label}</b> ${m.legend}`;
+  }
+
+  setMode(m: MapMode) { this.r.mode = m; this.renderModes(); }
+
+  setPower(p: PowerId) {
+    this.power = p;
+    document.querySelectorAll('[data-power]').forEach((b) => b.classList.toggle('on', (b as HTMLElement).dataset.power === p));
+    $('#mapwrap').classList.toggle('casting', p !== 'inspect');
+    if (this.r) this.r.brush = null;
+  }
+
+  setSpeed(s: number) {
+    if (s > 0) this.prevSpeed = s;
+    this.speed = s;
+    document.querySelectorAll('[data-speed]').forEach((b) => b.classList.toggle('on', +(b as HTMLElement).dataset.speed! === s));
+  }
+
+  // ─── input ──────────────────────────────────────────────────────────────
+  bindInput() {
+    const canvas = $('#map') as HTMLCanvasElement;
+    window.addEventListener('resize', () => this.r?.resize());
+    document.querySelectorAll('[data-speed]').forEach((b) => b.addEventListener('click', () => this.setSpeed(+(b as HTMLElement).dataset.speed!)));
+    $('#modes').addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest('[data-mode]') as HTMLElement | null;
+      if (b) this.setMode(b.dataset.mode as MapMode);
+    });
+    $('#layers').addEventListener('change', () => {
+      this.r.showCitizens = ($('#ly-cit') as HTMLInputElement).checked;
+      this.r.showLabels = ($('#ly-lab') as HTMLInputElement).checked;
+      this.r.showRoutes = ($('#ly-rt') as HTMLInputElement).checked;
+    });
+    document.querySelector('.topnav')!.addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest('[data-open]') as HTMLElement | null;
+      if (b) this.open(b.dataset.open!);
+    });
+    // entity links anywhere
+    document.addEventListener('click', (e) => {
+      const a = (e.target as HTMLElement).closest('[data-cit],[data-set],[data-fac],[data-ev]') as HTMLElement | null;
+      if (!a || !this.w) return;
+      if (a.dataset.cit) this.select({ kind: 'citizen', id: +a.dataset.cit }, true);
+      else if (a.dataset.set) this.select({ kind: 'settlement', id: +a.dataset.set }, true);
+      else if (a.dataset.fac) this.select({ kind: 'faction', id: +a.dataset.fac }, true);
+      else if (a.dataset.ev) this.gotoEvent(+a.dataset.ev);
+    });
+    $('#ins-world').addEventListener('click', () => this.select({ kind: 'world' }));
+    $('#ins-back').addEventListener('click', () => {
+      const prev = this.back.pop();
+      if (prev) { this.sel = prev; this.applySelection(); }
+    });
+    const ins = $('#inspector');
+    ins.addEventListener('mouseenter', () => (this.insHover = true));
+    ins.addEventListener('mouseleave', () => { this.insHover = false; this.insPress = false; });
+    ins.addEventListener('mousedown', () => (this.insPress = true));
+    ins.addEventListener('mouseup', () => (this.insPress = false));
+    ins.addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest('[data-act]') as HTMLElement | null;
+      if (!b || this.sel.kind !== 'citizen') return;
+      const c = this.w.cById.get(this.sel.id);
+      if (!c) return;
+      if (b.dataset.act === 'follow') { this.follow = !this.follow; toast(this.follow ? `Following ${esc(c.name)}` : 'Stopped following'); }
+      if (b.dataset.act === 'bless') {
+        c.health = 1; c.hunger = 0; c.disease = 0; c.wealth += 50; c.renown += 10;
+        this.w.remember(c, { k: 'blessed', v: 0.9, w: 1.2, txt: 'Touched by the divine' });
+        this.w.log('divine', 2, `${c.name} ${c.surname} was blessed by the heavens.`, { cit: c.id });
+        this.insDirty = true;
+      }
+      if (b.dataset.act === 'smite') {
+        this.w.addFx('meteor', c.x, c.y, 1);
+        this.w.kill(c, 'struck by lightning from a clear sky');
+        this.insDirty = true;
+      }
+    });
+
+    canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+    canvas.addEventListener('mousedown', (e) => {
+      this.drag = { x: e.clientX, y: e.clientY, cx: this.r.cam.x, cy: this.r.cam.y, moved: false, button: e.button };
+    });
+    window.addEventListener('mousemove', (e) => {
+      const rect = canvas.getBoundingClientRect();
+      this.mouse = { x: e.clientX - rect.left, y: e.clientY - rect.top, in: e.target === canvas };
+      if (this.drag) {
+        const dx = e.clientX - this.drag.x, dy = e.clientY - this.drag.y;
+        if (Math.abs(dx) + Math.abs(dy) > 4) this.drag.moved = true;
+        const pan = this.drag.button !== 0 || this.power === 'inspect';
+        if (this.drag.moved && pan) {
+          this.r.cam.x = this.drag.cx - dx / this.r.cam.zoom;
+          this.r.cam.y = this.drag.cy - dy / this.r.cam.zoom;
+          this.r.clampCam();
+          this.follow = false;
+        }
+      }
+      this.updateTip();
+    });
+    window.addEventListener('mouseup', (e) => {
+      const d = this.drag;
+      this.drag = null;
+      if (!d || d.moved || e.target !== canvas) return;
+      if (d.button === 0) this.mapClick(this.mouse.x, this.mouse.y);
+      else if (d.button === 2 && this.power !== 'inspect') this.setPower('inspect');
+    });
+    canvas.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      this.r.zoomAt(this.mouse.x, this.mouse.y, Math.exp(-e.deltaY * 0.0015));
+    }, { passive: false });
+    canvas.addEventListener('mouseleave', () => { $('#maptip').style.display = 'none'; if (this.r) this.r.brush = null; });
+    const mm = $('#minimap') as HTMLCanvasElement;
+    const mmJump = (e: MouseEvent) => {
+      const rect = mm.getBoundingClientRect();
+      const T = this.w.T;
+      const sc = Math.min(mm.width / T.W, mm.height / T.H);
+      this.r.cam.x = ((e.clientX - rect.left) * (mm.width / rect.width)) / sc;
+      this.r.cam.y = ((e.clientY - rect.top) * (mm.height / rect.height)) / sc;
+      this.r.clampCam();
+      this.follow = false;
+    };
+    let mmDown = false;
+    mm.addEventListener('mousedown', (e) => { mmDown = true; mmJump(e); });
+    window.addEventListener('mouseup', () => (mmDown = false));
+    mm.addEventListener('mousemove', (e) => { if (mmDown) mmJump(e); });
+
+    window.addEventListener('keydown', (e) => {
+      if ((e.target as HTMLElement).closest('input,select,textarea')) return;
+      if (!this.w) return;
+      if (e.ctrlKey && e.key.toLowerCase() === 's') { e.preventDefault(); this.quickSave(); return; }
+      if (modalOpen()) { if (e.key === 'Escape') closeModal(); return; }
+      const k = e.key.toLowerCase();
+      this.keys.add(k);
+      if (k === ' ') { e.preventDefault(); this.setSpeed(this.speed ? 0 : this.prevSpeed); }
+      else if (k >= '1' && k <= '5') this.setSpeed(+k);
+      else if (k === '0') this.setSpeed(0);
+      else if (k === 'escape') { if (this.power !== 'inspect') this.setPower('inspect'); else this.select({ kind: 'world' }); this.follow = false; }
+      else if (k === 'f' && this.sel.kind === 'citizen') this.follow = !this.follow;
+      else if (k === 'm') { const i = MODES.findIndex((m) => m.id === this.r.mode); this.setMode(MODES[(i + 1) % MODES.length].id); }
+      else if (k === 'c') this.open('chronicle');
+      else if (k === 'g') this.open('charts');
+      else if (k === 't') this.open('tech');
+      else if (k === 'r') this.open('diplo');
+      else if (k === 'h' || k === '?') this.open('help');
+      else if (k === '+' || k === '=') this.r.zoomAt(this.r.viewW / 2, this.r.viewH / 2, 1.25);
+      else if (k === '-') this.r.zoomAt(this.r.viewW / 2, this.r.viewH / 2, 0.8);
+      else if (k === 'home') this.r.fit();
+    });
+    window.addEventListener('keyup', (e) => this.keys.delete(e.key.toLowerCase()));
+    window.addEventListener('blur', () => this.keys.clear());
+    window.addEventListener('beforeunload', () => { if (this.w) this.autosave(true); });
+  }
+
+  mapClick(sx: number, sy: number) {
+    const wp = this.r.toWorld(sx, sy);
+    if (this.power !== 'inspect') {
+      const res = applyPower(this.w, this.power, wp.x, wp.y);
+      if (res) toast(`${POWERS.find((p) => p.id === this.power)!.icon} ${esc(res)}`);
+      else toast('Nothing happens there.', 'dim');
+      this.insDirty = true;
+      return;
+    }
+    const hit = this.r.pick(sx, sy);
+    if (hit.citizen) this.select({ kind: 'citizen', id: hit.citizen.id }, true);
+    else if (hit.settlement) this.select({ kind: 'settlement', id: hit.settlement.id }, true);
+    else this.select({ kind: 'world' }, true);
+  }
+
+  updateTip() {
+    const tip = $('#maptip');
+    if (!this.w || !this.mouse.in) { tip.style.display = 'none'; return; }
+    const wp = this.r.toWorld(this.mouse.x, this.mouse.y);
+    const P = POWERS.find((p) => p.id === this.power)!;
+    this.r.brush = this.power !== 'inspect' ? { x: wp.x, y: wp.y, r: P.radius, icon: P.icon } : null;
+    const T = this.w.T;
+    const tx = Math.floor(wp.x), ty = Math.floor(wp.y);
+    if (!T.inb(tx, ty) || this.drag?.moved) { tip.style.display = 'none'; return; }
+    const i = T.idx(tx, ty);
+    const hit = this.r.cam.zoom >= 7 ? this.r.pick(this.mouse.x, this.mouse.y) : {};
+    let html = '';
+    if (hit.citizen) {
+      const c = hit.citizen;
+      html = `<b>${esc(c.name)} ${esc(c.surname)}</b><br><span style="color:${PROF_COLOR[c.prof]}">●</span> ${PROF_LABEL[c.prof]}, ${Math.floor(this.w.ageOf(c))}${c.title ? `<br><i>${esc(c.title)}</i>` : ''}`;
+    } else {
+      const o = T.owner[i];
+      const s = o >= 0 ? this.w.sById.get(o) : undefined;
+      const f = s ? this.w.fById.get(s.faction) : undefined;
+      html = `<b>${BIOME_NAMES[T.biome[i]]}</b>${T.river[i] ? ' · river' : ''}${T.ruin[i] ? ' · ruins' : ''}`;
+      if (T.land(i)) html += `<br><span class="muted">soil ${Math.round(T.fert[i] * 100)}% · timber ${Math.round(T.wood[i] * 100)}%${T.ore[i] > 0.1 ? ' · ore' : ''}</span>`;
+      if (s && f) html += `<br><span style="color:${factionColor(f.hue, 70)}">■</span> ${esc(s.name)} <span class="muted">(${esc(f.name)})</span>`;
+    }
+    if (this.power !== 'inspect') html = `<b>${P.icon} ${P.name}</b><br><span class="muted">${P.desc}</span><br>` + html;
+    tip.innerHTML = html;
+    tip.style.display = 'block';
+    tip.style.left = `${this.mouse.x + 16}px`;
+    tip.style.top = `${this.mouse.y + 14}px`;
+  }
+
+  // ─── selection & inspector ───────────────────────────────────────────────
+  select(s: Sel, pushHistory = false) {
+    if (pushHistory && JSON.stringify(s) !== JSON.stringify(this.sel)) {
+      this.back.push(this.sel);
+      if (this.back.length > 30) this.back.shift();
+    }
+    this.sel = s;
+    if (s.kind !== 'citizen') this.follow = false;
+    this.applySelection();
+  }
+
+  applySelection() {
+    const s = this.sel;
+    this.r.selectedSettlement = s.kind === 'settlement' ? s.id : null;
+    this.r.selectedCitizen = s.kind === 'citizen' ? s.id : null;
+    this.r.selectedFaction = s.kind === 'faction' ? s.id : null;
+    ($('#ins-back') as HTMLButtonElement).disabled = !this.back.length;
+    this.insDirty = true;
+    this.renderInspector(true);
+  }
+
+  focusOn(x: number, y: number, zoom?: number) {
+    this.r.cam.x = x; this.r.cam.y = y;
+    if (zoom) this.r.cam.zoom = Math.max(this.r.cam.zoom, zoom);
+    this.r.clampCam();
+  }
+
+  renderInspector(scrollTop = false) {
+    const body = $('#ins-body');
+    const w = this.w;
+    let html = '';
+    let crumb = '';
+    const s = this.sel;
+    if (s.kind === 'settlement') {
+      const st = w.sById.get(s.id);
+      if (st) { html = settlementPanel(w, st); crumb = 'Settlement'; }
+      else { html = `<p class="muted">This settlement no longer exists.</p>`; }
+    } else if (s.kind === 'citizen') {
+      const c = w.cById.get(s.id);
+      if (c) { html = citizenPanel(w, c); crumb = 'Citizen'; }
+      else {
+        const a = w.archive.get(s.id);
+        html = a ? deadPanel(w, a) : '<p class="muted">Forgotten by history.</p>';
+        crumb = 'In memoriam';
+        this.follow = false;
+      }
+    } else if (s.kind === 'faction') {
+      const f = w.fById.get(s.id);
+      html = f ? factionPanel(w, f) : '';
+      crumb = 'People';
+    } else {
+      html = worldPanel(w);
+      crumb = 'Overview';
+    }
+    $('#ins-crumb').textContent = crumb;
+    const st = body.scrollTop;
+    body.innerHTML = html;
+    body.scrollTop = scrollTop ? 0 : st;
+    this.insDirty = false;
+    this.lastIns = performance.now();
+  }
+
+  // ─── events & feed ──────────────────────────────────────────────────────
+  onEvent(e: WorldEvent) {
+    this.feedDirty = true;
+    if (e.imp >= 5) {
+      const starts = e.txt.codePointAt(0)! > 0x2000;
+      toast(`${starts ? '' : CAT_ICON[e.cat] + ' '}${esc(e.txt)}`, e.cat === 'war' ? 'war' : 'major');
+    }
+    if (e.cat === 'war' && e.imp >= 5 && ($('#ly-pause') as HTMLInputElement)?.checked && e.txt.includes('declared war')) this.setSpeed(0);
+  }
+
+  renderFeed() {
+    const minor = ($('#feed-minor') as HTMLInputElement).checked;
+    const f = FEED_FILTERS.find((x) => x.id === this.feedFilter)!;
+    const out: string[] = [];
+    const ev = this.w.events;
+    for (let i = ev.length - 1; i >= 0 && out.length < 120; i--) {
+      const e = ev[i];
+      if (e.imp < (minor ? 1 : 2)) continue;
+      if (f.cats.length && !f.cats.includes(e.cat)) continue;
+      out.push(`<li class="imp${e.imp} c-${e.cat}" data-ev="${e.id}"><span class="fd">Y${Math.floor(e.t / DAYS_PER_YEAR) + 1}</span><span class="fi">${CAT_ICON[e.cat]}</span><span class="ft">${esc(e.txt)}</span></li>`);
+    }
+    $('#feedlist').innerHTML = out.join('') || '<li class="muted">The world is quiet…</li>';
+    this.feedDirty = false;
+  }
+
+  gotoEvent(id: number) {
+    const e = this.w.events.find((x) => x.id === id) ?? this.w.chronicle.find((x) => x.id === id);
+    if (!e) return;
+    if (e.x !== undefined && e.y !== undefined) this.focusOn(e.x, e.y, 8);
+    if (e.cit !== undefined && (this.w.cById.has(e.cit) || this.w.archive.has(e.cit))) this.select({ kind: 'citizen', id: e.cit }, true);
+    else if (e.set !== undefined && this.w.sById.has(e.set)) this.select({ kind: 'settlement', id: e.set }, true);
+    else if (e.fac !== undefined) this.select({ kind: 'faction', id: e.fac }, true);
+  }
+
+  renderTop() {
+    const w = this.w;
+    $('#date-main').textContent = `Year ${w.year}`;
+    $('#date-sub').textContent = `${w.season} · day ${(w.tick % 30) + 1}`;
+    $('#season-ico').textContent = SEASON_ICO[w.seasonIdx];
+    const live = w.factions.filter((f) => !f.dead);
+    const era = Math.max(0, ...live.map((f) => eraOf(f.techs)));
+    let wars = 0;
+    for (const f of live) for (const k in f.relations) if (f.relations[k].state === 'war' && f.id < +k) wars++;
+    $('#topstats').innerHTML = `<span title="Population">👥 <b>${fmt(w.citizens.length)}</b></span><span title="Settlements">🏘️ <b>${w.settlements.length}</b></span><span title="Peoples">⚑ <b>${live.length}</b></span><span title="Wars">⚔️ <b class="${wars ? 'warn' : ''}">${wars}</b></span><span class="era" title="Most advanced era">${ERAS[era]}</span>`;
+    $('#tps').textContent = this.speed ? `${this.tps} d/s` : 'paused';
+  }
+
+  // ─── dialogs ────────────────────────────────────────────────────────────
+  open(what: string) {
+    if (!this.w && what !== 'new' && what !== 'help') return;
+    if (what === 'chronicle') chronicleDialog(this.w);
+    if (what === 'charts') chartsDialog(this.w);
+    if (what === 'tech') techDialog(this.w);
+    if (what === 'diplo') diplomacyDialog(this.w);
+    if (what === 'help') helpDialog();
+    if (what === 'save') this.openSaves();
+    if (what === 'new') newWorldDialog((s) => this.start(s), true);
+  }
+
+  openSaves() {
+    saveLoadDialog({
+      worldName: this.w?.settings.name ?? 'World',
+      save: async (name) => {
+        if (!this.w) return;
+        const m = await saveSlot({ id: `s${Date.now()}`, name, world: this.w.settings.name, year: this.w.year, pop: this.w.citizens.length }, serializeWorld(this.w));
+        toast(`💾 Saved "${esc(m.name)}" (${(m.size / 1024).toFixed(0)} KB)`);
+      },
+      load: (id) => this.loadId(id),
+      exportFile: () => { if (this.w) exportFile(`${this.w.settings.name}-Y${this.w.year}`, serializeWorld(this.w)); },
+      importFile: async (file) => {
+        try {
+          const json = await gunzip(file);
+          this.hideTitle();
+          this.setWorld(deserializeWorld(json));
+          toast(`📂 Imported ${esc(this.w.settings.name)}, Year ${this.w.year}`);
+        } catch (err) { toast(`Could not import: ${esc(String((err as Error).message ?? err))}`, 'war'); }
+      },
+    });
+  }
+
+  async loadId(id: string) {
+    try {
+      const json = await loadSlot(id);
+      this.hideTitle();
+      this.setWorld(deserializeWorld(json));
+      toast(`📂 Loaded ${esc(this.w.settings.name)}, Year ${this.w.year}`);
+    } catch (err) {
+      toast(`Could not load: ${esc(String((err as Error).message ?? err))}`, 'war');
+    }
+  }
+
+  async quickSave() {
+    if (!this.w) return;
+    await this.autosave(false);
+    toast('💾 Quick-saved');
+  }
+
+  async autosave(silent: boolean) {
+    if (!this.w) return;
+    try {
+      await saveSlot({ id: 'autosave', name: 'Autosave', world: this.w.settings.name, year: this.w.year, pop: this.w.citizens.length, auto: true }, serializeWorld(this.w));
+    } catch (e) { if (!silent) toast('Autosave failed', 'war'); }
+  }
+
+  // ─── main loop ──────────────────────────────────────────────────────────
+  frame(t: number) {
+    requestAnimationFrame((tt) => this.frame(tt));
+    if (!this.w) return;
+    const dt = Math.min(0.25, (t - this.last) / 1000);
+    this.last = t;
+    // simulation with a per-frame time budget
+    if (this.speed > 0 && !modalOpenBlocking()) {
+      this.acc += dt * SPEEDS[this.speed];
+      const t0 = performance.now();
+      let n = 0;
+      while (this.acc >= 1 && performance.now() - t0 < 22) {
+        this.w.step();
+        this.acc -= 1;
+        n++;
+      }
+      if (this.acc > 4) this.acc = 4; // can't keep up: run slower rather than spiral
+      this.tpsCount += n;
+      if (n) this.insDirty = true;
+    }
+    if (t - this.tpsTime > 1000) { this.tps = Math.round((this.tpsCount * 1000) / (t - this.tpsTime)); this.tpsCount = 0; this.tpsTime = t; }
+    // camera keys & follow
+    const pan = 500 / this.r.cam.zoom * dt;
+    if (this.keys.has('a') || this.keys.has('arrowleft')) { this.r.cam.x -= pan; this.follow = false; }
+    if (this.keys.has('d') || this.keys.has('arrowright')) { this.r.cam.x += pan; this.follow = false; }
+    if (this.keys.has('w') || this.keys.has('arrowup')) { this.r.cam.y -= pan; this.follow = false; }
+    if (this.keys.has('s') || this.keys.has('arrowdown')) { this.r.cam.y += pan; this.follow = false; }
+    if (this.follow && this.sel.kind === 'citizen') {
+      const c = this.w.cById.get(this.sel.id);
+      if (c) { this.r.cam.x += (c.x - this.r.cam.x) * 0.12; this.r.cam.y += (c.y - this.r.cam.y) * 0.12; }
+    }
+    this.r.clampCam();
+    this.r.draw(t);
+    if (t - this.lastTop > 200) {
+      this.renderTop();
+      this.r.drawMinimap($('#minimap') as HTMLCanvasElement);
+      if (this.feedDirty) this.renderFeed();
+      this.lastTop = t;
+    }
+    const insPeriod = this.insHover ? 1500 : 500;
+    if (this.insDirty && !this.insPress && t - this.lastIns > insPeriod && !window.getSelection()?.toString()) this.renderInspector();
+    if (t - this.lastAuto > 180000) { this.lastAuto = t; this.autosave(true); }
+  }
+}
+
+function modalOpenBlocking() {
+  // the world keeps running behind informational dialogs, but not behind creation/save dialogs
+  const m = document.querySelector('.modal');
+  return !!m && m.classList.contains('narrow');
+}
