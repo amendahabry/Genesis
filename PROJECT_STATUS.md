@@ -8,7 +8,7 @@ All numbers below were measured on this machine (Windows 11, Node via `tsx`, Edg
 | Command | What it checks |
 |---|---|
 | `npx tsc --noEmit` | Typecheck (src, tools, tests) |
-| `npm test` | 62 tests: determinism, save/load continuity, invariants, migration (v3/v4 to v5), split-day equivalence, economy, individuals, politics, history, divine powers, world codes, snapshots, municipal budgets, Mortal Mode, Ruler Mode |
+| `npm test` | 66 tests: determinism, save/load continuity, invariants, migration (v3/v4 to v5), split-day equivalence, economy, individuals, politics, history, divine powers, world codes, snapshots, municipal budgets, Mortal Mode, Ruler Mode, town plans |
 | `npm run build` | Production bundle |
 | `npm run balance -- [years] [seeds] [aggression]` | Multi-seed long run with warnings for runaway food, saturated mood, hunger, collapse; optional rulers' temper |
 | `npm run bench -- 500,2000,5000,10000,25000 --ticks 200 --json out.json` | Scaling benchmark |
@@ -21,6 +21,7 @@ All numbers below were measured on this machine (Windows 11, Node via `tsx`, Edg
 | `node tools/profile-frames.mjs <size> <speed> <world\|town>` | CPU profile of the running app (self time per function) |
 | `node tools/mortal-test.mjs <outdir>` | Plays Mortal Mode in the real app: modes, choosing a life, work, market, people, journey, story, save/reload, death and an heir; checks each action changed the world |
 | `node tools/ruler-test.mjs <outdir>` | Plays Ruler Mode in the real app: take a throne, tax, budget, levy and building decrees (checked against the towns a season later), a gift, war and envoys for peace, save/reload, no war declared by the court on its own, abdication and living on |
+| `node tools/town-test.mjs <outdir>` | Walks a town in the real app: opens it from the panel, clicks a home, a person, a building and a field and checks each against the world, zoom, frame rate with the town open while the world runs, Esc and V |
 | `node tools/replay-test.mjs <outdir>` | Presets, world codes, starting conditions; marks a Moment, returns to it and checks the same history replays |
 
 ## Milestones (local commits only, nothing pushed)
@@ -40,7 +41,8 @@ All numbers below were measured on this machine (Windows 11, Node via `tsx`, Edg
 | 469f196 | Temper shapes relations; replay test; balance by temper; benchmarks; status |
 | 9b32523 | 3.0 Phase 0: stabilization (measured performance, faster rendering and snapshots, municipal budgets) |
 | ccbb418 | 3.0 Phases 1-2: game modes (God, Observer, Mortal) and Mortal Mode |
-| (this commit) | 3.0 Phase 4: Ruler Mode |
+| 1f35159 | 3.0 Phase 4: Ruler Mode |
+| (this commit) | 3.0 Phase 3: settlement view |
 
 ## Features by area
 
@@ -303,10 +305,75 @@ Ruler (`Shift+R`) was added in Phase 4. Director is not shown yet: no mode appea
 - Offers that wait unanswered for 90 days lapse.
 - A ruler player cannot join or expose plots; they show only as lower support.
 
+### Phase 3: settlement view (done)
+
+**The plan** (`src/sim/townplan.ts`) is derived from the world and never changes it.
+
+Households are a married couple with the children who live with them; everyone else forms a household alone.
+
+Lots sit on a grid of 3 cells per world tile. They are laid in a spiral out from the square, in this order:
+1. The square.
+2. The public buildings, in the order they were built. Market, temple, library, barracks and aqueduct take 2×2.
+3. The building site.
+4. In a capital, the ruler's keep.
+5. A home for every household with an estate: a hut, a house, or a 2×2 manor.
+6. The longhouse (12 places) and one communal house per built house (7 places) for households without a home of their own.
+7. Tents for the overflow.
+
+These are the simulation's own housing numbers (12 + 7 per house), so tents appear exactly when the town is overcrowded.
+
+Fields are the tiles residents work, shown by use (farm, fish, wood, hunt, mine) with their workers.
+
+People stand where their day's activity puts them:
+- on their land;
+- at their trade's building: craftsmen at the workshop, merchants at the market, scholars at the library, priests at the temple, soldiers at the barracks; otherwise in the square or at home;
+- builders at the site;
+- children and the sick at home;
+- the jailed in the stocks.
+
+Those with the army, migrating or travelling are listed as away. Lots keep their places from day to day: more than 90% stay put after a day, and a test checks this.
+
+**Rendering** (`src/render/townview.ts`) is isometric Canvas 2D.
+- Ground comes from the world tiles: biome, winter snow, forest from the timber left, rivers, roads.
+- Fields are drawn by use and season.
+- Buildings are depth-sorted blocks with era roofs. The site shows scaffolding and a progress bar. Extras: market stalls, a library dome, aqueduct arches, banners, workshop smoke, fishing boats.
+- People are coloured by trade. The player and the selected person get a gold marker.
+- Clicks are tested against building outlines.
+
+**Interface** (`src/ui/townview.ts`):
+- Open it with "🏘 Walk the streets" in a settlement panel, or press **V**. V picks the selected town, the selected person's or realm's town, your own person's town, or your capital. **Esc** or **V** returns to the map. Drag to pan; the wheel zooms.
+- The header shows people, households, housing, tents, people away, treasury and governor.
+- Clicking opens a side panel:
+  - a home: its household and what each member is doing;
+  - a communal house: its residents and places taken;
+  - a building: what it does, when it was built, who is inside;
+  - the site: progress and the wood or stone it waits for;
+  - a field: biome, soil and timber left, its workers;
+  - a person: their card, home and workplace. This also selects them in the inspector, so its actions (bless, follow, live this life…) apply.
+- The plan is rebuilt whenever the day changes, so the town follows the running world.
+
+**Verified**:
+- `tests/townplan.test.ts`, 4 tests:
+  - households partition the residents;
+  - everyone is housed exactly once and is either shown or listed as away;
+  - lots never overlap and capacities hold;
+  - lots match the buildings and the site, homes match estates, and field workers match;
+  - plans are deterministic and stable from day to day.
+- `tools/town-test.mjs`: 17 checks in the real app, no page errors, 4 runs out of 4 on random worlds. On the way, a bug in the test itself was found and fixed: it chose fractional click points, while mouse events carry whole pixels.
+- Measured:
+  - a plan takes 0.54–0.77 ms to build for the largest town of three 60-year worlds (200 repetitions each);
+  - a 90-person town open at speed 3 holds 57–60 fps in headless Edge, and the world map isn't drawn while the town is open.
+- The simulation is untouched. Nothing under `src/sim` changed except the new read-only `townplan.ts`. All unit tests and browser tests (browser, powers, replay, mortal, ruler, town) pass.
+
+**Limits**:
+- People are shown where their day's activity puts them. They don't walk between places; only smoke and boats animate.
+- The layout is a plan made from sim data, not real geography: lots spiral out from the square, centred on the town's tile.
+- Walls are drawn as a ring around the town, not along a planned wall line.
+
 ## Continuation point
-GENESIS 3.0: Phases 0, 1, 2 and 4 are done. Next, in order:
-1. **Phase 3, settlement view**: a close, isometric or 2D view of one town, built from its buildings, residents and their activities.
-2. **Phase 5, Director Mode**: event detection from the causal chronicle, an automatic camera, captions, and story export (JSON for Remotion or HyperFrames).
-3. **Phase 6**: main menu, onboarding, settings, audio.
-4. Ruler Mode depth: choosing army targets, peace terms that cede towns, a spymaster who reports plots.
+GENESIS 3.0: Phases 0 to 4 are done. Next, in order:
+1. **Phase 5, Director Mode**: event detection from the causal chronicle, an automatic camera (which can now cut to the town view), captions, and story export (JSON for Remotion or HyperFrames).
+2. **Phase 6**: main menu, onboarding, settings, audio.
+3. Ruler Mode depth: choosing army targets, peace terms that cede towns, a spymaster who reports plots.
+4. Town view depth: people walking between places during the day; a layout that follows the land.
 5. The old continuation items: diff-based undo; the Web Worker, following the protocol above; removing the unused `chronicleDialog`.

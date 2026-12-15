@@ -41,6 +41,7 @@ Historic moments such as golden ages, collapses, new faiths and great battles ar
 ## Interface
 
 - **Ways to play** (`Shift+G` / `Shift+O` / `Shift+M` / `Shift+R`): **God** with powers; **Observer** to watch; **Mortal** to live one person's life. In Mortal mode you choose their work, study, purchases, friendships, marriage, duels, elections and journeys under the world's own rules. When they die, you carry on as an heir. **Ruler** (`Shift+R`) puts you on a realm's throne. You set taxes, tithes, spending, the army and other posts, and order buildings. You appoint governors, set laws, name an heir and choose the state faith. You decide war, peace, alliances, pacts, embargoes, gifts and spies. Towns comply as far as they are loyal. Elections, coups, revolts, conquest or death can end the reign.
+- **Walk the streets** (`V`, or the button in a town's panel): an isometric view of one town, built from the world. It shows every household's home, the communal houses and tents, the public buildings and the building site, the fields being worked, and each person where their day takes them. Click any of them to see who and what it is.
 - **Map modes**: Terrain, Political, Faith, Mood, Fertility, Resources and Trade.
 - **Inspection**: click anything to inspect it, and follow links through people, towns and peoples.
 - **Time controls**: speed buttons, or keys `Space` and `1`–`5`.

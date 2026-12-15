@@ -11,7 +11,7 @@ export const S = 8;
 type RGB = [number, number, number];
 const hex = (h: string): RGB => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
 
-const BIOME_RGB: RGB[] = [
+export const BIOME_RGB: RGB[] = [
   hex('#0d2540'), hex('#1a4670'), hex('#2a6893'), hex('#d9c98f'), hex('#d8bd7c'), hex('#b4ac5c'), hex('#79a84c'), hex('#5f9445'),
   hex('#4f8a3f'), hex('#5f7f5a'), hex('#a3ab92'), hex('#d9dfe6'), hex('#8f9a5e'), hex('#8c8279'), hex('#5c6e4c'),
 ];

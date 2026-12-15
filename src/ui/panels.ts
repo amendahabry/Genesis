@@ -87,6 +87,7 @@ export function settlementPanel(w: World, s: Settlement): string {
   <div class="ph"><div class="badge" style="background:${factionColor(f.hue, 45)}">${f.capital === s.id ? '👑' : '🏘️'}</div><div><h2>${esc(s.name)}</h2>
   <div class="muted">${f.capital === s.id ? 'Capital of ' : ''}${facLink(w, f.id)}</div>
   <div class="muted">${BIOME_NAMES[T.biome[s.tile]]}${T.river[s.tile] ? ' · river' : ''} · founded ${w.dateStr(s.founded)}${s.founder >= 0 ? ' by ' + citLink(w, s.founder) : ''}</div></div></div>
+  <div class="actions"><button data-sact="town" class="live-btn" title="See the town's homes, buildings, fields and people (V)">🏘 Walk the streets</button></div>
   <div class="stats4">
     ${stat('Population', String(pop), `housing ${housing}`)}
     ${stat('Treasury', fmt(s.treasury), `tax ${Math.round(s.taxRate * 100)}%`)}

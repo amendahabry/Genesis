@@ -6,6 +6,7 @@ import { encodeWorldCode } from '../sim/worldcode';
 import { momentsDialog, recordMoment, MOMENT_EVERY_YEARS } from './moments';
 import { possess, release, act, playerCitizen, type Act } from '../sim/mortal';
 import { lifeHud, lifeDialog, chooseLifeDialog, deathDialog, type LifeTab } from './mortal';
+import { TownOverlay } from './townview';
 import { realmHud, realmDialog, chooseRealmDialog, fallDialog, REALM_KEYS, type RealmTab } from './ruler';
 import { rule, takeThrone, enterRule, throneOf, type RulerAct } from '../sim/ruler';
 import type { GameMode } from '../sim/types';
@@ -86,6 +87,7 @@ export class App {
   /** Id of the ended life whose death dialog was already shown. */
   mourned = -1;
   fallSeen = -1;
+  town?: TownOverlay;
 
   async boot() {
     this.buildStatic();
@@ -133,6 +135,8 @@ export class App {
     this.r.mode = mode;
     this.r.resize();
     this.r.fit();
+    if (!this.town) this.town = new TownOverlay($('#mapwrap'), w, (id) => this.select({ kind: 'citizen', id }, true));
+    else this.town.setWorld(w);
     w.onEvent = (e) => this.onEvent(e);
     this.sel = { kind: 'world' };
     this.back = [];
@@ -232,6 +236,22 @@ export class App {
     if (!throneOf(this.w)) { this.chooseRealm(); return; }
     realmDialog(this.w, tab, (a) => this.realmAct(a), () => this.renderHud());
   }
+
+  /** Walk the streets of a town: the one given, else the selected town, the selected person's, or the player's. */
+  openTown(sid?: number) {
+    if (!this.town) return;
+    if (sid === undefined) {
+      const sel = this.sel;
+      if (sel.kind === 'settlement') sid = sel.id;
+      else if (sel.kind === 'citizen') sid = this.w.cById.get(sel.id)?.home;
+      else if (sel.kind === 'faction') sid = this.w.fById.get(sel.id)?.capital;
+      if ((sid === undefined || sid < 0) && playerCitizen(this.w)) sid = playerCitizen(this.w)!.home;
+      if ((sid === undefined || sid < 0) && throneOf(this.w)) sid = throneOf(this.w)!.capital;
+    }
+    if (sid === undefined || sid < 0 || !this.town.open(sid)) { toast('Select a town (or a person) first, then press V to walk its streets.', 'dim'); return; }
+    document.body.classList.add('town-open');
+  }
+  closeTown() { this.town?.close(); document.body.classList.remove('town-open'); }
 
   findPlayer() {
     const c = playerCitizen(this.w);
@@ -418,6 +438,8 @@ export class App {
         return;
       }
       if (wb?.dataset.wact === 'moments') { this.open('moments'); return; }
+      const tb = (e.target as HTMLElement).closest('[data-sact]') as HTMLElement | null;
+      if (tb && this.sel.kind === 'settlement') { if (tb.dataset.sact === 'town') this.openTown(this.sel.id); return; }
       const fb = (e.target as HTMLElement).closest('[data-fact]') as HTMLElement | null;
       if (fb && this.sel.kind === 'faction') {
         const f = this.w.fById.get(this.sel.id);
@@ -551,6 +573,8 @@ export class App {
       if (k === ' ') { e.preventDefault(); this.setSpeed(this.speed ? 0 : this.prevSpeed); }
       else if (k >= '1' && k <= '5') this.setSpeed(+k);
       else if (k === '0') this.setSpeed(0);
+      else if (k === 'escape' && this.town?.isOpen) this.closeTown();
+      else if (k === 'v') { if (this.town?.isOpen) this.closeTown(); else this.openTown(); }
       else if (k === 'escape') { if (this.power !== 'inspect') this.setPower('inspect'); else this.select({ kind: 'world' }); this.follow = false; }
       else if (k === 'f' && this.sel.kind === 'citizen') this.follow = !this.follow;
       else if (this.gameMode === 'mortal' && (k === 'j' || k === 'b' || k === 'n' || k === 'u' || k === 'l')) this.openLife(({ j: 'work', b: 'market', n: 'people', u: 'journey', l: 'story' } as const)[k]);
@@ -843,7 +867,11 @@ export class App {
     }
     this.r.clampCam();
     const r0 = performance.now();
-    this.r.draw(t);
+    if (this.town?.isOpen) {
+      const marked = [playerCitizen(this.w)?.id, this.sel.kind === 'citizen' ? this.sel.id : undefined].filter((x): x is number => x !== undefined);
+      this.town.frame(t, marked);
+      if (!this.town.isOpen) document.body.classList.remove('town-open');
+    } else this.r.draw(t);
     if (t - this.lastTop > 200) {
       this.renderTop();
       this.r.drawMinimap($('#minimap') as HTMLCanvasElement);
