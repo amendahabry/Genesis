@@ -8,7 +8,7 @@ All numbers below were measured on this machine (Windows 11, Node via `tsx`, Edg
 | Command | What it checks |
 |---|---|
 | `npx tsc --noEmit` | Typecheck (src, tools, tests) |
-| `npm test` | 80 tests: determinism, save/load continuity, invariants, migration (v3/v4 to v5), split-day equivalence, economy, individuals, politics, history, divine powers, world codes, snapshots, municipal budgets, Mortal Mode, Ruler Mode (with army orders, peace terms and the spymaster), town plans, Director stories, settings and the music's response to the world |
+| `npm test` | 85 tests: determinism, save/load continuity, invariants, migration (v3/v4 to v5), split-day equivalence, economy, individuals, politics, history, divine powers, world codes, snapshots, municipal budgets, Mortal Mode, Ruler Mode (with army orders, peace terms and the spymaster), town plans (with streets, the land and a day's walks), Director stories, settings and the music's response to the world |
 | `npm run build` | Production bundle |
 | `npm run balance -- [years] [seeds] [aggression]` | Multi-seed long run with warnings for runaway food, saturated mood, hunger, collapse; optional rulers' temper |
 | `npm run bench -- 500,2000,5000,10000,25000 --ticks 200 --json out.json` | Scaling benchmark |
@@ -21,7 +21,7 @@ All numbers below were measured on this machine (Windows 11, Node via `tsx`, Edg
 | `node tools/profile-frames.mjs <size> <speed> <world\|town>` | CPU profile of the running app (self time per function) |
 | `node tools/mortal-test.mjs <outdir>` | Plays Mortal Mode in the real app: modes, choosing a life, work, market, people, journey, story, save/reload, death and an heir; checks each action changed the world |
 | `node tools/ruler-test.mjs <outdir>` | Plays Ruler Mode in the real app: take a throne, tax, budget, levy and building decrees (checked against the towns a season later), a spymaster who uncovers a plot and an arrest, a gift, war and envoys for peace, an ordered march, peace that cedes a town, save/reload, no war declared by the court on its own, abdication and living on |
-| `node tools/town-test.mjs <outdir>` | Walks a town in the real app: opens it from the panel, clicks a home, a person, a building and a field and checks each against the world, zoom, frame rate with the town open while the world runs, Esc and V |
+| `node tools/town-test.mjs <outdir>` | Walks a town in the real app: opens it from the panel, its hours (running, held, the morning walk, night), clicks a home, a person, a building and a field and checks each against the world, zoom, frame rate with the town open while the world runs, Esc and V |
 | `node tools/director-test.mjs <outdir>` | Plays Director Mode in the real app: captions and camera checked against the events, town cuts, hold and skip, interludes, pictures, reel and history exported as story files and checked against the world, frame rate, leaving the mode |
 | `node tools/polish-test.mjs <outdir>` | A first-time player in the real app: title screen and settings, sound on the first click, welcome screen and tour, music following the world, event sounds, frame rate with sound, every setting taking effect and surviving a reload, the menu, title screen and back |
 | `node tools/replay-test.mjs <outdir>` | Presets, world codes, starting conditions; marks a Moment, returns to it and checks the same history replays |
@@ -48,7 +48,8 @@ All numbers below were measured on this machine (Windows 11, Node via `tsx`, Edg
 | 9938eff | 3.0 Phase 5: Director Mode |
 | 4eace40 | 3.0 Phase 6: menus, onboarding, settings, sound |
 | 396c746 | 3.0 Ruler Mode depth: army orders, peace terms with towns, spymaster and plots |
-| (this commit) | Prophet founding lines read as prose ("after living through the famine") |
+| d32ca2f | Prophet founding lines read as prose ("after living through the famine") |
+| (this commit) | Town view depth: a layout that follows the land, streets, the town's hours and people walking them |
 
 ## Features by area
 
@@ -610,10 +611,64 @@ When someone founds a faith, the chronicle names the hardship behind it, taken f
 
 **Limits**: the converter knows the memory forms the simulation writes today. A new memory text starting with an unlisted verb would pass through unchanged.
 
+## Town view depth (done)
+**A layout that follows the land** (`src/sim/townplan.ts`, still read-only):
+- Each tile's roads and rivers run along fixed lines of cells: from the tile's centre to each neighbour they connect to (roads to roads and into the town's own tile; rivers to rivers and open water). `linksOf` gives these, and the view draws exactly them.
+- No lot is built on a road or a river. Only the square may sit where roads meet.
+- Lots take gentle ground before steep: a cell's place in the order is its distance plus 100 × its tile's steepness (`tileSlope`).
+  - Over the six largest towns of four seeds at 40 years, lot cells average a steepness of 0.042, against 0.056 for the same number of cells taken by distance alone, as the old layout did. That is 24% gentler.
+  - The town spreads a little: lot cells are 4.3 cells from the square on average, against 3.7.
+- A roadside bonus was tried and dropped. Near a town about 90% of cells already touch a road, so it made no measurable difference, and the layout doesn't claim to follow the roads.
+
+**Streets**:
+- A cheapest-path search runs from the well in the square over every cell not built on. A step costs 1, plus 25 × steepness, plus 6 to ford a river. Along a road it costs 0.45.
+- Each lot's door is the cheapest street cell beside it, on its front side if that is as cheap. A door may open onto the square.
+- A street is a cell on the way from a door, or from a worked field, to the square. Only those cells are drawn as streets.
+- Each person whose day takes them away from home (a field, a workshop, the market, the site…) gets a walk: the street cells from their home's door to the door, or field, of their day's place, joined where their two ways to the square meet.
+
+**The view** (`src/render/townview.ts`, `src/ui/townview.ts`):
+- The ground rises and falls with the land's height (bilinear between tile centres, water at sea level, relative to the square). Slopes facing the light are brighter. Each lot stands level at the height of its centre.
+- Rivers and roads run from tile to tile along their lines. Streets are drawn as paths, and where a street fords a river, as a plank bridge.
+- **The town's hours.** The world counts whole days (a day lasts a quarter of a second at the slowest speed), so the view keeps its own clock: a town day takes 48 seconds to watch. It opens at 07:00. A clock at the lower left shows the hour, how many people are out of doors and how many are walking, and a button holds the hours.
+  - Those with a walk leave home between 06:00 and 08:00, walk at 9 cells an hour, stay until 16:30–18:30, walk back and go in by 20:00–21:30.
+  - Those who stay at home are out of doors from 07:00–08:00 until evening.
+  - The sick stay in. The jailed stay in the stocks. Anyone without a bed in town stays where they are.
+  - Each person's times vary by a fixed hash of their id. Only today's plan decides who goes where.
+- Night darkens the town from 19:00 and lifts by 07:00. Windows are lit only in homes where someone is indoors at that hour.
+
+**A Mortal Mode bug found on the way.** The People tab listed family living in other towns and townsfolk leaving as settlers with enabled visit, gift, proposal and duel buttons, and the action then refused ("X is not in Y"). `tools/mortal-test.mjs` failed 3 runs in 18 because of it. Such people are now marked as living elsewhere or on the road, and their buttons are disabled. The test now also checks that visits are offered only to people in town, and it reports what the dialog showed when a visit fails. 15 of 15 runs pass.
+
+**Checks**:
+- `tests/townplan.test.ts`, 5 new tests (9 in all):
+  - no lot on a road, river or water; every lot has a door beside it, on a street that leads to the square;
+  - every walk starts at the home door, ends at the door or field of the day's place, steps one cell at a time and never crosses a lot;
+  - lot cells are at least 15% gentler than placing by distance alone (measured: 24%);
+  - the roads and rivers drawn are the world's;
+  - a whole day for every person in the four largest towns, in steps of 0.01 hour: out at midday where the plan puts them, indoors at night (except the jailed and those without a bed), never faster than walking pace, and on their walk's cells while walking. Drawing the town leaves the world's state hash unchanged.
+- `npm test`: 85 of 85 pass.
+- 40-year state hashes are unchanged (`e81e2471`, `d3d50f73`, `6b51f561`): the simulation was not touched.
+- `tools/town-test.mjs` has 5 new checks, all run in the real app:
+  - the town opens in the morning and its hours run;
+  - the hours can be held;
+  - at 07:30 people are on the move and further along than at 07:12;
+  - everyone out of doors is drawn and counted in the clock;
+  - at 23:00 nobody is out (78 people out at midday) and the picture is 55% as bright as at midday.
+  - On its first runs the Hold button was rebuilt with the clock text every third of a second, so a click could hit a replaced button (2 of 10 runs). Now only its text changes, and 10 of 10 runs pass.
+- Other browser tests pass: browser, replay, powers, polish, director, ruler and mortal.
+- Measured:
+  - building a plan takes 1.5–2.4 ms for towns of 48–62 people, against 0.5–0.9 ms before, because of the street search. It is rebuilt at most once a frame while a town is open;
+  - 56.9 fps with the town open at speed 3 in headless Edge.
+
+**Limits**:
+- The hours are the view's own. The simulation has no time of day, so the walk out and back is how the view shows a day of the plan, not something the world decides.
+- Everyone with a walk keeps the same hours. There are no market days, prayers or night shifts.
+- Children stay at home, since the world gives them nowhere else to be.
+- Lots on a slope stand level at their centre's height, with no terracing drawn.
+- A person's walk goes by way of where their two ways to the square meet, which isn't always the shortest way between the two doors.
+
 ## Continuation point
-GENESIS 3.0: Phases 0 to 6, Ruler Mode depth and the founding-line wording are done. Next, in order:
-1. Town view depth: people walking between places during the day; a layout that follows the land.
-2. Mode-specific first steps: a short guided first action in Mortal, Ruler and Director modes.
-3. Ruler Mode: generals and splitting armies; the spymaster's reach abroad.
-4. Find the rare director-test failure (1 in 23 runs) and make it report which check failed.
-5. The old continuation items: diff-based undo; the Web Worker, following the protocol above; removing the unused `chronicleDialog`.
+GENESIS 3.0: Phases 0 to 6, Ruler Mode depth, the founding-line wording and town view depth are done. Next, in order:
+1. Mode-specific first steps: a short guided first action in Mortal, Ruler and Director modes.
+2. Ruler Mode: generals and splitting armies; the spymaster's reach abroad.
+3. Find the rare director-test failure (1 in 23 runs) and make it report which check failed.
+4. The old continuation items: diff-based undo; the Web Worker, following the protocol above; removing the unused `chronicleDialog`.

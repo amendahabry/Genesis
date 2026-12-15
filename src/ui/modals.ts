@@ -270,7 +270,7 @@ export function helpDialog() {
   <tr><td><kbd>Shift</kbd>+<kbd>G</kbd> <kbd>O</kbd> <kbd>M</kbd> <kbd>R</kbd> <kbd>D</kbd></td><td>God · Observer · Mortal · Ruler · Director mode</td></tr>
   <tr><td>Mortal: <kbd>J</kbd> <kbd>B</kbd> <kbd>N</kbd> <kbd>U</kbd> <kbd>L</kbd></td><td>Work · Market · People · Journey · Story; <kbd>Enter</kbd> finds you on the map</td></tr>
   <tr><td>Director: <kbd>N</kbd> <kbd>K</kbd> <kbd>E</kbd></td><td>Next shot · hold this shot · the reel and story export (<kbd>Shift+D</kbd> enters Director mode)</td></tr>
-  <tr><td><kbd>V</kbd></td><td>Walk the streets of the selected town (or the selected person's, or your own); <kbd>Esc</kbd> back to the map</td></tr>
+  <tr><td><kbd>V</kbd></td><td>Walk the streets of the selected town (or the selected person's, or your own); its own clock runs the town's day, and the ⏸ Hours button holds it; <kbd>Esc</kbd> back to the map</td></tr>
   <tr><td>Ruler: <kbd>J</kbd> <kbd>B</kbd> <kbd>U</kbd> <kbd>O</kbd> <kbd>N</kbd> <kbd>I</kbd> <kbd>L</kbd></td><td>Treasury · Posts · Towns · War (army orders, peace terms) · Foreign · Court (spymaster, plots) · Reign; <kbd>Enter</kbd> shows the capital</td></tr></table>
   <h4>Ways to play</h4>
   <p>One world, several ways to take part. Switch at any time with the buttons at the top; the world does not restart.</p>

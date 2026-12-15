@@ -3,9 +3,14 @@
 // (biome, rivers, roads, the tiles being worked), every lot (homes, communal
 // houses, public buildings, the construction site, tents) and every resident at
 // their place. Clicking anything returns what it stands for.
+//
+// The ground rises and falls with the land's height. The view keeps its own
+// clock of hours (the world counts whole days): through each day people leave
+// home, walk the streets to where the plan puts them, come back in the evening
+// and go indoors at night. Only today's plan decides who goes where.
 
 import type { World } from '../sim/world';
-import { CELLS, type Lot, type TownPlan } from '../sim/townplan';
+import { CELLS, linksOf, type Figure, type Lot, type TownPlan } from '../sim/townplan';
 import { isWater, Biome, type Profession } from '../sim/types';
 import { eraOf } from '../sim/tech';
 import { BIOME_RGB } from './terrain';
@@ -13,6 +18,22 @@ import { PROF_COLOR, factionColor } from './renderer';
 import { clamp } from '../core/util';
 
 export type TownHit = { kind: 'lot'; id: string } | { kind: 'cit'; id: number } | { kind: 'field'; tile: number } | { kind: 'none' };
+/** Where a person is at an hour of the view's day, and whether they are out of doors. */
+export interface Placed { gx: number; gy: number; out: boolean; walking: boolean }
+
+const WALK_SPEED = 9; // cells an hour
+/** How dark it is at an hour: 0 by day, about 0.55 at night. */
+export function darkness(hour: number) {
+  const h = ((hour % 24) + 24) % 24;
+  if (h >= 7 && h <= 19) return 0;
+  if (h > 19 && h < 21.5) return ((h - 19) / 2.5) * 0.55;
+  if (h > 4.5 && h < 7) return ((7 - h) / 2.5) * 0.55;
+  return 0.55;
+}
+export function hourName(hour: number) {
+  const h = ((hour % 24) + 24) % 24;
+  return h < 5 ? 'Night' : h < 7 ? 'Dawn' : h < 11 ? 'Morning' : h < 14 ? 'Midday' : h < 18 ? 'Afternoon' : h < 21 ? 'Evening' : 'Night';
+}
 
 function h32(a: number, b: number) {
   let h = (a * 374761393 + b * 668265263) | 0;
@@ -30,6 +51,12 @@ export class TownView {
   hover: TownHit = { kind: 'none' };
   selected: TownHit = { kind: 'none' };
   marked = new Set<number>(); // citizens to point out (the player, the selected person)
+  hour = 8; // the view's own clock: 0–24
+  private zFix: number | null = null; // a lot stands level at one height
+  private h0 = 0; // ground height at the square
+  private glows: { x: number; y: number }[] = [];
+  private plan: TownPlan | null = null;
+  private litLots = new Set<string>(); // homes with someone indoors at this hour
   private hitFigs: { id: number; x: number; y: number; r: number }[] = [];
   private hitLots: { id: string; poly: number[]; depth: number }[] = [];
   private hitTiles: { tile: number; poly: number[] }[] = [];
@@ -40,10 +67,74 @@ export class TownView {
   }
 
   get cell() { return 34 * this.zoom; }
-  /** Screen position of a cell-grid point (gx, gy can be fractional). */
+  /** Screen position of a cell-grid point (gx, gy can be fractional), lifted to the ground's height there. */
   iso(gx: number, gy: number) {
     const hw = this.cell / 2, hh = this.cell / 4;
-    return { x: this.W / 2 + this.panX + (gx - gy) * hw, y: this.H / 2 + this.panY + (gx + gy - CELLS) * hh };
+    const z = this.zFix ?? this.ground(gx, gy);
+    return { x: this.W / 2 + this.panX + (gx - gy) * hw, y: this.H / 2 + this.panY + (gx + gy - CELLS) * hh - z };
+  }
+  /** Height of the ground above the square at a cell-grid point, in screen pixels (water lies at sea level). */
+  ground(gx: number, gy: number) {
+    const p = this.plan;
+    if (!p) return 0;
+    const T = this.w.T;
+    const u = (gx - CELLS / 2) / CELLS, v = (gy - CELLS / 2) / CELLS;
+    const x0 = Math.floor(u), y0 = Math.floor(v), fx = u - x0, fy = v - y0;
+    const h = (dx: number, dy: number) => { const x = Math.min(T.W - 1, Math.max(0, p.cx + dx)), y = Math.min(T.H - 1, Math.max(0, p.cy + dy)); return Math.max(0, T.height[T.idx(x, y)]); };
+    const hv = h(x0, y0) * (1 - fx) * (1 - fy) + h(x0 + 1, y0) * fx * (1 - fy) + h(x0, y0 + 1) * (1 - fx) * fy + h(x0 + 1, y0 + 1) * fx * fy;
+    return (hv - this.h0) * this.cell * 2.4;
+  }
+  /** Centre of a grid cell given by its index in the plan's grid. */
+  cellXY(plan: TownPlan, k: number) { const g = plan.grid; return { gx: (k % g.span) - g.off + 0.5, gy: ((k / g.span) | 0) - g.off + 0.5 }; }
+  /** Where a person stands outside a lot (along its two front edges), or in the square or site. */
+  spotAt(l: Lot, id: number) {
+    const j1 = h32(id, 1), j2 = h32(id, 2);
+    if (l.kind === 'plaza' || l.kind === 'site') return { gx: l.gx + 0.2 + j1 * (l.size - 0.4), gy: l.gy + 0.2 + j2 * (l.size - 0.4) };
+    const side = j1 < 0.5;
+    return { gx: l.gx + (side ? l.size + 0.15 : j2 * l.size), gy: l.gy + (side ? j2 * l.size : l.size + 0.15) };
+  }
+  /** Where a person spends the working day: on their land, or at the lot the plan gives them. */
+  daySpot(plan: TownPlan, p: Figure, lotById: Map<string, Lot>) {
+    if (p.tile !== undefined) {
+      const T = this.w.T;
+      return { gx: ((p.tile % T.W) - plan.cx) * CELLS + 0.4 + h32(p.id, 1) * 2.2, gy: (((p.tile / T.W) | 0) - plan.cy) * CELLS + 0.4 + h32(p.id, 2) * 2.2 };
+    }
+    const l = lotById.get(p.lot ?? '');
+    return l ? this.spotAt(l, p.id) : undefined;
+  }
+  /**
+   * A person's place at an hour of the view's day. Those with a walk leave home between 6 and 8,
+   * walk the streets at a steady pace, spend the day there, start back between 16:30 and 18:30
+   * and go in between 20 and 21:30. Those who stay at home are out of doors from 7–8 until evening.
+   * The sick stay in; the jailed stay in the stocks; those with no bed in town stay where they are.
+   */
+  placeAt(plan: TownPlan, p: Figure, hour: number, lotById: Map<string, Lot>): Placed | undefined {
+    const day = this.daySpot(plan, p, lotById);
+    if (!day) return undefined;
+    const homeLot = lotById.get(p.home ?? '');
+    const j1 = h32(p.id, 3), j2 = h32(p.id, 4);
+    const h = ((hour % 24) + 24) % 24;
+    if (p.doing === 'in the stocks' || !homeLot) return { ...day, out: true, walking: false };
+    if (p.doing === 'sick at home') return { ...day, out: false, walking: false };
+    const home = this.spotAt(homeLot, p.id);
+    const inAt = 20 + j2 * 1.5;
+    if (!p.walk) return { ...day, out: h >= 7 + j1 && h < inAt, walking: false };
+    const pts = [home, ...p.walk.map((k) => this.cellXY(plan, k)), day];
+    const seg: number[] = [0];
+    for (let i = 1; i < pts.length; i++) seg.push(seg[i - 1] + Math.hypot(pts[i].gx - pts[i - 1].gx, pts[i].gy - pts[i - 1].gy));
+    const len = seg[seg.length - 1], dur = len / WALK_SPEED;
+    const leave = 6 + j1 * 2, back = 16.5 + j2 * 2;
+    const along = (d: number) => {
+      let i = 1;
+      while (i < seg.length - 1 && seg[i] < d) i++;
+      const t = seg[i] > seg[i - 1] ? (d - seg[i - 1]) / (seg[i] - seg[i - 1]) : 0;
+      return { gx: pts[i - 1].gx + (pts[i].gx - pts[i - 1].gx) * t, gy: pts[i - 1].gy + (pts[i].gy - pts[i - 1].gy) * t };
+    };
+    if (h < leave) return { ...home, out: false, walking: false };
+    if (h < leave + dur) return { ...along((h - leave) * WALK_SPEED), out: true, walking: true };
+    if (h < back) return { ...day, out: true, walking: false };
+    if (h < back + dur) return { ...along(len - (h - back) * WALK_SPEED), out: true, walking: true };
+    return { ...home, out: h < Math.max(inAt, back + dur + 0.2), walking: false };
   }
   /** Frame the built-up town (lots), leaving the fields around it in view. */
   fit(plan: TownPlan) {
@@ -75,8 +166,11 @@ export class TownView {
     const winter = w.seasonIdx === 3;
     ctx.fillStyle = '#0b111d';
     ctx.fillRect(0, 0, this.W, this.H);
-    this.hitFigs = []; this.hitLots = []; this.hitTiles = [];
+    this.hitFigs = []; this.hitLots = []; this.hitTiles = []; this.glows = [];
     const { cx, cy, R } = plan;
+    this.plan = plan;
+    this.zFix = null;
+    this.h0 = Math.max(0, T.height[T.idx(cx, cy)]);
     const fieldAt = new Map(plan.fields.map((fd) => [fd.tile, fd]));
     // ─ ground, back to front
     const tiles: [number, number][] = [];
@@ -86,17 +180,19 @@ export class TownView {
       const tx = cx + dx, ty = cy + dy, ti = T.idx(tx, ty);
       const g0x = dx * CELLS, g0y = dy * CELLS;
       const P = [this.iso(g0x, g0y), this.iso(g0x + CELLS, g0y), this.iso(g0x + CELLS, g0y + CELLS), this.iso(g0x, g0y + CELLS)];
-      const poly = P.flatMap((p) => [p.x, p.y]);
+      const tp = P.flatMap((p) => [p.x, p.y]);
       const b = T.biome[ti];
       const water = isWater(b);
       const edge = Math.hypot(dx, dy) / (R + 0.5);
-      const fade = 1 - Math.max(0, edge - 0.75) * 2.2;
+      // light from the upper left: slopes facing it are brighter
+      const lit = water ? 1 : clamp(1 + (this.ground(g0x + CELLS, g0y) - this.ground(g0x, g0y + CELLS)) / (this.cell * 1.2), 0.75, 1.25);
+      const fade = (1 - Math.max(0, edge - 0.75) * 2.2) * lit;
       let col = BIOME_RGB[b];
       if (winter && !water && T.temp[ti] < 0.45) col = [col[0] * 0.6 + 230 * 0.4, col[1] * 0.6 + 235 * 0.4, col[2] * 0.6 + 240 * 0.4];
       ctx.fillStyle = rgb(col, (water ? 0.9 + 0.06 * Math.sin(time / 700 + tx + ty) : 0.92 + h32(tx, ty) * 0.08) * fade);
-      ctx.beginPath(); ctx.moveTo(poly[0], poly[1]); for (let k = 2; k < 8; k += 2) ctx.lineTo(poly[k], poly[k + 1]); ctx.closePath(); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(tp[0], tp[1]); for (let k = 2; k < 8; k += 2) ctx.lineTo(tp[k], tp[k + 1]); ctx.closePath(); ctx.fill();
       ctx.strokeStyle = 'rgba(0,0,0,0.08)'; ctx.lineWidth = 1; ctx.stroke();
-      this.hitTiles.push({ tile: ti, poly });
+      this.hitTiles.push({ tile: ti, poly: tp });
       const fd = fieldAt.get(ti);
       if (fd) this.drawField(fd.use, g0x, g0y, tx, ty, time, fd.workers.length);
       else if (!water && T.woodMax[ti] > 0.3 && b !== Biome.Desert) {
@@ -109,19 +205,33 @@ export class TownView {
           this.drawTree(gx, gy, b, winter);
         }
       }
-      if (T.river[ti] && !water) {
+      // the streets people walk, the river, then the road, each along the cells the plan keeps for it
+      if (!water) {
+        const L = linksOf(w, tx, ty, cx, cy);
+        const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
         const c = this.iso(g0x + 1.5, g0y + 1.5);
-        ctx.strokeStyle = 'rgba(70,140,200,0.85)'; ctx.lineWidth = Math.max(2, this.cell * 0.18);
-        ctx.beginPath(); ctx.moveTo(c.x - this.cell * 0.7, c.y - this.cell * 0.1); ctx.quadraticCurveTo(c.x, c.y + this.cell * 0.25, c.x + this.cell * 0.7, c.y - this.cell * 0.05); ctx.stroke();
-      }
-      if (T.road[ti] > 0.25 && !water) {
-        ctx.strokeStyle = `rgba(168,135,90,${clamp(T.road[ti], 0.3, 0.8)})`; ctx.lineWidth = Math.max(2, this.cell * 0.22);
-        const c = this.iso(g0x + 1.5, g0y + 1.5);
-        for (const [nx, ny] of [[1, 0], [0, 1], [-1, 0], [0, -1]]) {
-          const ni = T.idx(tx + nx, ty + ny);
-          if (!T.inb(tx + nx, ty + ny) || T.road[ni] < 0.25 && !(tx + nx === cx && ty + ny === cy)) continue;
-          const n = this.iso(g0x + 1.5 + nx * 1.5, g0y + 1.5 + ny * 1.5);
-          ctx.beginPath(); ctx.moveTo(c.x, c.y); ctx.lineTo(n.x, n.y); ctx.stroke();
+        if (L.isRiver) {
+          ctx.strokeStyle = 'rgba(70,140,200,0.85)'; ctx.lineWidth = Math.max(2, this.cell * 0.2); ctx.lineCap = 'round';
+          if (!L.river.length) { ctx.beginPath(); ctx.arc(c.x, c.y, this.cell * 0.12, 0, Math.PI * 2); ctx.stroke(); }
+          for (const d of L.river) { const n = this.iso(g0x + 1.5 + dirs[d][0] * 1.5, g0y + 1.5 + dirs[d][1] * 1.5); ctx.beginPath(); ctx.moveTo(c.x, c.y); ctx.lineTo(n.x, n.y); ctx.stroke(); }
+        }
+        if (L.isRoad) {
+          ctx.strokeStyle = `rgba(168,135,90,${clamp(T.road[ti], 0.3, 0.8)})`; ctx.lineWidth = Math.max(2, this.cell * 0.22); ctx.lineCap = 'round';
+          for (const d of L.road) { const n = this.iso(g0x + 1.5 + dirs[d][0] * 1.5, g0y + 1.5 + dirs[d][1] * 1.5); ctx.beginPath(); ctx.moveTo(c.x, c.y); ctx.lineTo(n.x, n.y); ctx.stroke(); }
+        }
+        ctx.lineCap = 'butt';
+        // streets in use; where one fords the river, a plank bridge
+        const g = plan.grid;
+        for (let ly = 0; ly < CELLS; ly++) for (let lx = 0; lx < CELLS; lx++) {
+          const gx = g0x + lx, gy = g0y + ly;
+          if (gx < -g.off || gy < -g.off || gx >= g.span - g.off || gy >= g.span - g.off) continue;
+          const k = (gy + g.off) * g.span + (gx + g.off);
+          if (!g.street[k] || (g.line[k] & 1) || plan.byCell.has(`${gx},${gy}`)) continue;
+          const ford = (g.line[k] & 2) !== 0;
+          const m = ford ? 0.18 : 0.08;
+          const q = [this.iso(gx + m, gy + m), this.iso(gx + 1 - m, gy + m), this.iso(gx + 1 - m, gy + 1 - m), this.iso(gx + m, gy + 1 - m)];
+          ctx.fillStyle = ford ? '#7a5a38' : winter ? 'rgba(150,140,128,0.55)' : 'rgba(176,150,108,0.55)'; fillQuad(ctx, q);
+          if (ford) { ctx.strokeStyle = 'rgba(40,26,14,0.6)'; ctx.lineWidth = 1; poly(ctx, q); ctx.stroke(); }
         }
       }
     }
@@ -133,24 +243,17 @@ export class TownView {
     type Item = { d: number; draw: () => void };
     const items: Item[] = [];
     const lotById = new Map(plan.lots.map((l) => [l.id, l]));
-    for (const l of plan.lots) items.push({ d: l.gx + l.gy + l.size * 2 - 0.5, draw: () => this.drawLot(l, era, f?.hue ?? 0, time) });
+    for (const l of plan.lots) items.push({ d: l.gx + l.gy + l.size * 2 - 0.5, draw: () => { this.zFix = this.ground(l.gx + l.size / 2, l.gy + l.size / 2); this.drawLot(l, era, f?.hue ?? 0, time); this.zFix = null; } });
+    this.litLots.clear();
     for (const p of plan.people) {
-      let gx: number, gy: number;
-      const j1 = h32(p.id, 1), j2 = h32(p.id, 2);
-      const wob = Math.sin(time / 900 + p.id) * 0.12;
-      if (p.tile !== undefined) {
-        gx = ((p.tile % T.W) - cx) * CELLS + 0.4 + j1 * 2.2 + wob; gy = (((p.tile / T.W) | 0) - cy) * CELLS + 0.4 + j2 * 2.2;
-      } else {
-        const l = lotById.get(p.lot ?? '');
-        if (!l) continue;
-        // in front of the building: along its two front edges
-        const side = j1 < 0.5;
-        gx = l.gx + (side ? l.size + 0.15 : j2 * l.size) + wob * 0.5; gy = l.gy + (side ? j2 * l.size : l.size + 0.15);
-        if (l.kind === 'plaza' || l.kind === 'site') { gx = l.gx + 0.2 + j1 * (l.size - 0.4) + wob; gy = l.gy + 0.2 + j2 * (l.size - 0.4); }
-      }
+      const at = this.placeAt(plan, p, this.hour, lotById);
+      if (at && !at.out && p.home && (p.doing === 'sick at home' || !p.walk || Math.hypot(at.gx - this.spotAt(lotById.get(p.home)!, p.id).gx, at.gy - this.spotAt(lotById.get(p.home)!, p.id).gy) < 0.01)) this.litLots.add(p.home);
+      if (!at || !at.out) continue; // indoors
+      const wob = at.walking ? 0 : Math.sin(time / 900 + p.id) * 0.12;
+      const gx = at.gx + wob * (p.tile !== undefined ? 1 : 0.5), gy = at.gy;
       const c = w.cById.get(p.id);
       if (!c) continue;
-      items.push({ d: gx + gy, draw: () => this.drawPerson(gx, gy, c.prof, p.id, c.sex, w.ageOf(c), time) });
+      items.push({ d: gx + gy, draw: () => this.drawPerson(gx, gy, c.prof, p.id, c.sex, w.ageOf(c), time, at.walking) });
     }
     items.sort((a, b) => a.d - b.d);
     // name a building when it is pointed at (or always, close up)
@@ -164,6 +267,19 @@ export class TownView {
       ctx.beginPath();
       for (let k = 0; k <= 48; k++) { const a = (k / 48) * Math.PI * 2; const p = this.iso(1.5 + Math.cos(a) * r, 1.5 + Math.sin(a) * r); if (k) ctx.lineTo(p.x, p.y); else ctx.moveTo(p.x, p.y); }
       ctx.stroke();
+    }
+    // ─ night falls: the town darkens and lit windows show who is at home
+    const dark = darkness(this.hour);
+    if (dark > 0) {
+      ctx.fillStyle = `rgba(8,14,40,${dark})`; ctx.fillRect(0, 0, this.W, this.H);
+      const glowA = Math.min(1, dark * 1.8);
+      for (const g of this.glows) {
+        const r = Math.max(3, this.cell * 0.22);
+        const grd = ctx.createRadialGradient(g.x, g.y, 0, g.x, g.y, r);
+        grd.addColorStop(0, `rgba(255,205,120,${0.55 * glowA})`); grd.addColorStop(1, 'rgba(255,205,120,0)');
+        ctx.fillStyle = grd; ctx.fillRect(g.x - r, g.y - r, r * 2, r * 2);
+        ctx.fillStyle = `rgba(255,220,150,${0.9 * glowA})`; ctx.fillRect(g.x - this.cell * 0.04, g.y - this.cell * 0.05, this.cell * 0.08, this.cell * 0.1);
+      }
     }
     // ─ highlights: hovered and selected lot or tile, the homes of marked people
     const outline = (poly: number[], color: string, wdt: number) => { ctx.strokeStyle = color; ctx.lineWidth = wdt; ctx.beginPath(); ctx.moveTo(poly[0], poly[1]); for (let k = 2; k < poly.length; k += 2) ctx.lineTo(poly[k], poly[k + 1]); ctx.closePath(); ctx.stroke(); };
@@ -288,6 +404,7 @@ export class TownView {
       const dm = mix(d, c, 0.5); ctx.fillRect(dm.x - this.cell * 0.05, dm.y - H * 0.55, this.cell * 0.1, H * 0.55);
       if (H > this.cell * 0.3) { const wn = mix(c, b, 0.5); ctx.fillStyle = 'rgba(255,214,140,0.55)'; ctx.fillRect(wn.x - this.cell * 0.05, wn.y - H * 0.7, this.cell * 0.08, H * 0.22); }
     }
+    if (this.litLots.has(l.id) && (l.kind === 'keep' || l.kind === 'dwelling' || l.kind === 'house' || l.kind === 'longhouse')) { const wn = mix(c, b, 0.5); this.glows.push({ x: wn.x, y: wn.y - H * 0.6 }); }
     // roof
     const ra = up(a), rb = up(b), rc = up(c), rd = up(d);
     const peak = this.cell * 0.32 * n;
@@ -380,12 +497,12 @@ export class TownView {
     }
   }
 
-  private drawPerson(gx: number, gy: number, prof: Profession, id: number, sex: 0 | 1, age: number, time: number) {
+  private drawPerson(gx: number, gy: number, prof: Profession, id: number, sex: 0 | 1, age: number, time: number, walking = false) {
     const ctx = this.ctx;
     const p = this.iso(gx, gy);
     const k = clamp(age / 16, 0.55, 1);
     const r = Math.max(2, this.cell * 0.075) * k;
-    const bob = Math.abs(Math.sin(time / 260 + id)) * r * 0.25;
+    const bob = Math.abs(Math.sin(time / (walking ? 120 : 260) + id)) * r * (walking ? 0.45 : 0.25);
     ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.beginPath(); ctx.ellipse(p.x, p.y, r * 1.1, r * 0.45, 0, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = PROF_COLOR[prof];
     ctx.beginPath(); ctx.ellipse(p.x, p.y - r * 1.5 - bob, r * (sex ? 0.85 : 1), r * 1.5, 0, 0, Math.PI * 2); ctx.fill();
@@ -398,6 +515,7 @@ export class TownView {
 function poly(ctx: CanvasRenderingContext2D, pts: { x: number; y: number }[]) {
   ctx.beginPath(); ctx.moveTo(pts[0].x, pts[0].y); for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y); ctx.closePath();
 }
+function fillQuad(ctx: CanvasRenderingContext2D, pts: { x: number; y: number }[]) { poly(ctx, pts); ctx.fill(); }
 function mix(a: { x: number; y: number }, b: { x: number; y: number }, t: number) { return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t }; }
 function inPoly(x: number, y: number, p: number[]) {
   let inside = false;

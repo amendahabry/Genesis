@@ -438,6 +438,8 @@ body:not(.gm-ruler) .ruler-only { display: none; }
 .tv-list li { padding: 2px 0; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .tv-list .portrait { border-radius: 4px; }
 #townview .tv-legend { position: absolute; left: 12px; bottom: 12px; color: var(--text-2); background: rgba(12,17,28,.75); border: 1px solid var(--line); border-radius: 8px; padding: 4px 10px; }
+#townview .tv-clock { position: absolute; left: 12px; bottom: 44px; color: var(--text-1, #e8dfc8); background: rgba(12,17,28,.8); border: 1px solid var(--line); border-radius: 8px; padding: 4px 6px 4px 10px; display: flex; gap: 6px; align-items: center; }
+#townview .tv-clock button { padding: 1px 8px; }
 body.town-open #minimap, body.town-open #modelegend, body.town-open #lifehud { display: none !important; }
 @media (max-width: 1100px) { #townview .tv-info { width: 260px; } #townview .tv-head { max-width: calc(100% - 300px); left: 12px; transform: none; } }
 #townview .tv-head { left: 12px; transform: none; max-width: calc(100% - 370px); }
@@ -447,7 +449,7 @@ body.gm-director #mapwrap::before, body.gm-director #mapwrap::after { content: '
 body.gm-director #mapwrap::before { top: 0; }
 body.gm-director #mapwrap::after { bottom: 0; }
 body.gm-director #minimap, body.gm-director #modelegend, body.gm-director #maptip { display: none !important; }
-body.gm-director #townview .tv-head, body.gm-director #townview .tv-info, body.gm-director #townview .tv-legend { display: none; }
+body.gm-director #townview .tv-head, body.gm-director #townview .tv-info, body.gm-director #townview .tv-legend, body.gm-director #townview .tv-clock { display: none; }
 body.gm-director.town-open #lifehud { display: block !important; }
 #lifehud.dir { top: calc(5.5% + 10px); width: 268px; z-index: 7; }
 #lifehud.dir .lh-top { display: flex; gap: 10px; align-items: center; }

@@ -127,13 +127,16 @@ const TAB: Record<LifeTab, (w: World, c: Citizen, P: PlayerLife) => string> = {
     const rows = list.map(({ c: o, mine, theirs, kin }) => {
       const bar = canMarry(w, c, o);
       const talked = (P.lastTalk[o.id] ?? -1e9) >= w.tick;
-      return `<tr><td>${portrait(w, o, 24)} ${citLink(w, o.id)}<div class="muted small">${kin ? `<b>${kin}</b> · ` : ''}${PROF_LABEL[o.prof]}, ${age(w, o)}${o.spouse >= 0 ? ' · married' : ''}</div></td>
+      // family elsewhere and townsfolk setting out as settlers are listed, but cannot be met today
+      const away = o.home !== c.home || o.migration !== undefined;
+      const where = o.migration !== undefined ? 'on the road with settlers' : `lives in ${esc(w.sById.get(o.home)?.name ?? 'the wilds')}`;
+      return `<tr class="${away ? 'away' : ''}"><td>${portrait(w, o, 24)} ${citLink(w, o.id)}<div class="muted small">${kin ? `<b>${kin}</b> · ` : ''}${PROF_LABEL[o.prof]}, ${age(w, o)}${o.spouse >= 0 ? ' · married' : ''}${away ? ` · ${where}` : ''}</div></td>
         <td class="right ${theirs > 30 ? 'pos' : theirs < -30 ? 'neg' : ''}" title="What they think of ${esc(c.name)}">${Math.round(theirs)}</td>
         <td class="right muted" title="What ${esc(c.name)} thinks of them">${Math.round(mine)}</td>
-        <td class="right nowrap">${A({ k: 'talk', who: o.id }, '💬', talked)}${o.prof !== 'child' ? A({ k: 'gift', who: o.id }, '🎁') : ''}${!bar ? A({ k: 'propose', who: o.id }, '💍') : ''}${o.prof !== 'child' && !kin ? A({ k: 'duel', who: o.id }, '⚔', false, 'danger') : ''}</td></tr>`;
+        <td class="right nowrap">${A({ k: 'talk', who: o.id }, '💬', talked || away)}${o.prof !== 'child' ? A({ k: 'gift', who: o.id }, '🎁', away) : ''}${!bar ? A({ k: 'propose', who: o.id }, '💍', away) : ''}${o.prof !== 'child' && !kin ? A({ k: 'duel', who: o.id }, '⚔', away, 'danger') : ''}</td></tr>`;
     }).join('');
     return `<table class="tbl life people"><tr><th>Person</th><th class="right">Of you</th><th class="right">You</th><th class="right">💬 visit · 🎁 gift · 💍 propose · ⚔ duel</th></tr>${rows}</table>
-      <p class="muted small">One visit a day per person. Opinions move with temperament, faith, class and shared history; a proposal is accepted only by someone who thinks well of you. A duel can kill either side, and outside honour cultures it is murder before the law.</p>`;
+      <p class="muted small">One visit a day per person; only those in town can be met. Opinions move with temperament, faith, class and shared history; a proposal is accepted only by someone who thinks well of you. A duel can kill either side, and outside honour cultures it is murder before the law.</p>`;
   },
   politics(w, c) {
     const p = politicalStanding(w, c);

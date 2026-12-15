@@ -11,6 +11,11 @@
 // same plan. Lots are allocated outward from the square in a stable order (public
 // buildings in the order they were built, households by age), so a growing town
 // keeps most of its streets.
+//
+// The layout follows the land. Lots keep off the lines that the world's roads
+// and rivers run along and prefer gentle ground to steep. Streets are the cheapest ways from the square to every door and worked
+// field, where climbing and fording cost more and the roads cost less, and each
+// person's walk from home to where the plan puts them follows those streets.
 
 import type { World } from './world';
 import { BUILDINGS } from './economy';
@@ -21,6 +26,7 @@ export const CELLS = 3; // building cells along one world tile
 export type LotKind = 'plaza' | 'keep' | 'building' | 'site' | 'longhouse' | 'house' | 'dwelling' | 'tents';
 export interface Lot {
   id: string; kind: LotKind; gx: number; gy: number; size: number;
+  door?: number; // grid index of the street cell in front of it (none if walled in)
   type?: BuildingType; built?: number; progress?: number; // public buildings and the site
   household?: number; estate?: number; cap?: number; // homes
   residents: number[]; // who sleeps here
@@ -28,13 +34,64 @@ export interface Lot {
 }
 export type FieldUse = 'farm' | 'fish' | 'wood' | 'hunt' | 'mine';
 export interface Field { tile: number; tx: number; ty: number; use: FieldUse; workers: number[] }
-export interface Figure { id: number; lot?: string; tile?: number; doing: string; home?: string }
+export interface Figure {
+  id: number; lot?: string; tile?: number; doing: string; home?: string;
+  /** Grid cells walked from the home's door to where they spend the day (absent if they stay at home). */
+  walk?: number[];
+}
+/** The cell grid around the town: what runs along each cell and the street network. */
+export interface TownGrid {
+  off: number; span: number; // cell (gx, gy) is index (gy + off) * span + (gx + off)
+  line: Uint8Array; // 0 open land, 1 road, 2 river, 3 a road over a river (a bridge), 255 water or off the map
+  slope: Float32Array; // steepness of the cell's tile
+  dist: Float32Array; // walking cost from the square (Infinity if unreachable)
+  prev: Int32Array; // next cell towards the square (-1 at the square)
+  street: Uint8Array; // 1 on a street someone uses
+}
 export interface Household { key: number; members: number[]; estate: number }
 export interface TownPlan {
   sid: number; tick: number; cx: number; cy: number; R: number;
   lots: Lot[]; fields: Field[]; people: Figure[]; away: { id: number; why: string }[];
   households: Household[]; housing: { people: number; capacity: number; tents: number };
   byCell: Map<string, string>; // "gx,gy" -> lot id
+  grid: TownGrid;
+}
+
+const LINK: [number, number, number, number][] = [[1, 0, 2, 1], [-1, 0, 0, 1], [0, 1, 1, 2], [0, -1, 1, 0]]; // direction, and the cell of the tile it leaves by
+const flat = (h: number) => Math.max(0, h); // water lies flat at sea level
+/** Roads run between road tiles (and into the town's own tile); rivers between river tiles and into open water. */
+export function linksOf(w: World, tx: number, ty: number, cx: number, cy: number) {
+  const T = w.T, i = T.idx(tx, ty);
+  const out = { road: [] as number[], river: [] as number[], isRoad: false, isRiver: false };
+  if (isWater(T.biome[i])) return out;
+  out.isRoad = T.road[i] > 0.25;
+  out.isRiver = !!T.river[i];
+  LINK.forEach(([dx, dy], k) => {
+    const nx = tx + dx, ny = ty + dy;
+    if (!T.inb(nx, ny)) return;
+    const n = T.idx(nx, ny), nw = isWater(T.biome[n]);
+    if (out.isRoad && !nw && (T.road[n] > 0.25 || (nx === cx && ny === cy))) out.road.push(k);
+    if (out.isRiver && (nw || T.river[n])) out.river.push(k);
+  });
+  return out;
+}
+/** Steepness of a tile: the larger height change across it. */
+export function tileSlope(w: World, tx: number, ty: number) {
+  const T = w.T;
+  const h = (x: number, y: number) => flat(T.height[T.idx(Math.min(T.W - 1, Math.max(0, x)), Math.min(T.H - 1, Math.max(0, y)))]);
+  return Math.max(Math.abs(h(tx + 1, ty) - h(tx - 1, ty)), Math.abs(h(tx, ty + 1) - h(tx, ty - 1))) / 2;
+}
+
+/** The cells walked from one grid cell to another along the streets (both ends included). */
+export function routeBetween(g: TownGrid, a: number, b: number): number[] {
+  const up = (i: number) => { const p: number[] = []; for (let k = i, n = 0; k >= 0 && n < 4000; k = g.prev[k], n++) p.push(k); return p; };
+  const pa = up(a), pb = up(b);
+  const at = new Map(pa.map((c, k) => [c, k]));
+  for (let m = 0; m < pb.length; m++) {
+    const k = at.get(pb[m]);
+    if (k !== undefined) return [...pa.slice(0, k + 1), ...pb.slice(0, m).reverse()];
+  }
+  return [...pa, ...pb.reverse()]; // unreachable: no shared street
 }
 
 const FIELD_OF: Partial<Record<Profession, FieldUse>> = { farmer: 'farm', fisher: 'fish', woodcutter: 'wood', hunter: 'hunt', miner: 'mine' };
@@ -83,26 +140,57 @@ export function townPlan(w: World, s: Settlement): TownPlan {
     const tx = cx + Math.floor(gx / CELLS), ty = cy + Math.floor(gy / CELLS);
     return T.inb(tx, ty) && !isWater(T.biome[T.idx(tx, ty)]);
   };
-  // cells outward from the square, ties broken by a fixed hash of the town
-  const cells: [number, number, number][] = [];
+  // the grid: what runs along each cell, and how steep its tile is
   const rc = R * CELLS;
   const c0 = CELLS / 2;
+  const off = rc, span = 2 * rc + CELLS, NC = span * span;
+  const gi = (gx: number, gy: number) => (gx < -off || gy < -off || gx >= span - off || gy >= span - off ? -1 : (gy + off) * span + (gx + off));
+  const line = new Uint8Array(NC).fill(255), slope = new Float32Array(NC);
+  for (let ty = -R; ty <= R; ty++) for (let tx = -R; tx <= R; tx++) {
+    const wx = cx + tx, wy = cy + ty;
+    if (!T.inb(wx, wy) || isWater(T.biome[T.idx(wx, wy)])) continue;
+    const L = linksOf(w, wx, wy, cx, cy), sl = tileSlope(w, wx, wy);
+    for (let ly = 0; ly < CELLS; ly++) for (let lx = 0; lx < CELLS; lx++) {
+      const k = gi(tx * CELLS + lx, ty * CELLS + ly);
+      if (k < 0) continue;
+      line[k] = 0; slope[k] = sl;
+    }
+    const mark = (links: number[], on: boolean, bit: number) => {
+      if (!on) return;
+      const k = gi(tx * CELLS + 1, ty * CELLS + 1);
+      if (k >= 0) line[k] |= bit;
+      for (const d of links) { const [, , lx, ly] = LINK[d]; const e = gi(tx * CELLS + lx, ty * CELLS + ly); if (e >= 0) line[e] |= bit; }
+    };
+    mark(L.road, L.isRoad, 1);
+    mark(L.river, L.isRiver, 2);
+  }
+  const lineAt = (gx: number, gy: number) => { const k = gi(gx, gy); return k < 0 ? 255 : line[k]; };
+  // cells outward from the square, gentle ground before steep, ties broken by a fixed hash of the town
+  const cells: [number, number, number][] = [];
   for (let gy = -rc; gy < rc + CELLS; gy++) for (let gx = -rc; gx < rc + CELLS; gx++) {
     const d = Math.hypot(gx + 0.5 - c0, gy + 0.5 - c0);
-    if (d <= rc && landCell(gx, gy)) cells.push([gx, gy, d + h32(s.id * 31 + gx, gy) * 0.35]);
+    if (d > rc || !landCell(gx, gy)) continue;
+    const k = gi(gx, gy);
+    const cost = d + slope[k] * 100 + h32(s.id * 31 + gx, gy) * 0.35;
+    cells.push([gx, gy, cost]);
   }
   cells.sort((a, b) => a[2] - b[2]);
   const used = new Map<string, string>();
   const lots: Lot[] = [];
-  const free = (gx: number, gy: number, n: number) => {
-    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (used.has(`${gx + x},${gy + y}`) || !landCell(gx + x, gy + y)) return false;
+  // nothing is built on a road or a river; the square may sit where the roads meet
+  const free = (gx: number, gy: number, n: number, onRoad = false) => {
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+      if (used.has(`${gx + x},${gy + y}`) || !landCell(gx + x, gy + y)) return false;
+      const v = lineAt(gx + x, gy + y);
+      if (v === 255 || (v & 2) || ((v & 1) && !onRoad)) return false;
+    }
     return true;
   };
   let cursor = 0;
   const place = (lot: Omit<Lot, 'gx' | 'gy'>, from = 0): Lot | undefined => {
     for (let i = Math.max(from, 0); i < cells.length; i++) {
       const [gx, gy] = cells[i];
-      if (!free(gx, gy, lot.size)) continue;
+      if (!free(gx, gy, lot.size, lot.kind === 'plaza')) continue;
       const L = { ...lot, gx, gy } as Lot;
       for (let y = 0; y < lot.size; y++) for (let x = 0; x < lot.size; x++) used.set(`${gx + x},${gy + y}`, L.id);
       lots.push(L);
@@ -159,6 +247,51 @@ export function townPlan(w: World, s: Settlement): TownPlan {
     const L = place({ id: `t${i / 4}`, kind: 'tents', size: 1, residents: overflow.slice(i, i + 4), present: [] }, cursor);
     if (L) { tents++; for (const id of L.residents) lotOf.set(id, L.id); }
   }
+  // streets: the cheapest ways out from the square, over open land, roads and fords
+  const dist = new Float32Array(NC).fill(Infinity), prev = new Int32Array(NC).fill(-1), street = new Uint8Array(NC);
+  const blocked = new Uint8Array(NC);
+  for (const [key, id] of used) if (id !== 'plaza') { const [x, y] = key.split(',').map(Number); const k = gi(x, y); if (k >= 0) blocked[k] = 1; }
+  const heap: number[] = []; // binary heap of cell indices by dist
+  const push = (k: number) => { heap.push(k); let i = heap.length - 1; while (i > 0) { const p = (i - 1) >> 1; if (dist[heap[p]] < dist[heap[i]] || (dist[heap[p]] === dist[heap[i]] && heap[p] < heap[i])) break; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p; } };
+  const pop = () => { const top = heap[0], last = heap.pop()!; if (heap.length) { heap[0] = last; let i = 0; for (;;) { const l = 2 * i + 1, r = l + 1; let m = i; for (const c of [l, r]) if (c < heap.length && (dist[heap[c]] < dist[heap[m]] || (dist[heap[c]] === dist[heap[m]] && heap[c] < heap[m]))) m = c; if (m === i) break; [heap[m], heap[i]] = [heap[i], heap[m]]; i = m; } } return top; };
+  const plazaLot = lots.find((l) => l.kind === 'plaza');
+  const well = plazaLot ? gi(plazaLot.gx + 1, plazaLot.gy + 1) : -1; // every street starts at the well in the square
+  if (well >= 0) { dist[well] = 0; push(well); }
+  const done = new Uint8Array(NC);
+  while (heap.length) {
+    const k = pop();
+    if (done[k]) continue;
+    done[k] = 1;
+    const x = (k % span) - off, y = ((k / span) | 0) - off;
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const n = gi(x + dx, y + dy);
+      if (n < 0 || done[n] || blocked[n] || line[n] === 255) continue;
+      const v = line[n];
+      const step = ((v & 1) ? 0.45 : 1) + slope[n] * 25 + ((v & 2) && !(v & 1) ? 6 : 0);
+      if (dist[k] + step < dist[n]) { dist[n] = dist[k] + step; prev[n] = k; push(n); }
+    }
+  }
+  const pave = (k: number) => { for (let i = k, n = 0; i >= 0 && n < NC; i = prev[i], n++) street[i] = 1; };
+  // each lot's door: the nearest street cell beside it, on the side facing the viewer if it is as near
+  for (const l of lots) {
+    if (l.kind === 'plaza') continue;
+    let best = -1, bc = Infinity;
+    for (let t = 0; t < l.size; t++) {
+      for (const [x, y, back] of [[l.gx + l.size, l.gy + t, 0], [l.gx + t, l.gy + l.size, 0], [l.gx - 1, l.gy + t, 0.6], [l.gx + t, l.gy - 1, 0.6]]) {
+        const k = gi(x, y);
+        if (k >= 0 && Number.isFinite(dist[k]) && dist[k] + back < bc) { bc = dist[k] + back; best = k; }
+      }
+    }
+    if (best >= 0) { l.door = best; pave(best); }
+  }
+  const doorOf = (l?: Lot) => (l?.kind === 'plaza' ? well : l?.door);
+  /** The nearest reachable cell of a worked tile: where a worker steps onto their land. */
+  const fieldEntry = (tile: number) => {
+    const tx = (tile % T.W) - cx, ty = ((tile / T.W) | 0) - cy;
+    let best = -1;
+    for (let ly = 0; ly < CELLS; ly++) for (let lx = 0; lx < CELLS; lx++) { const k = gi(tx * CELLS + lx, ty * CELLS + ly); if (k >= 0 && Number.isFinite(dist[k]) && (best < 0 || dist[k] < dist[best])) best = k; }
+    return best;
+  };
   // fields: the tiles residents work
   const fieldBy = new Map<number, Field>();
   const people: TownPlan['people'] = [];
@@ -194,9 +327,20 @@ export function townPlan(w: World, s: Settlement): TownPlan {
     else { lot = lotById.get(home ?? ''); doing = 'at home'; }
     lot ??= plaza;
     if (lot && tile === undefined) lot.present.push(c.id);
-    people.push({ id: c.id, lot: tile === undefined ? lot?.id : undefined, tile, doing, home });
+    const fig: Figure = { id: c.id, lot: tile === undefined ? lot?.id : undefined, tile, doing, home };
+    // the day's walk: out of the home's door, along the streets, to the door or the land of the day's work
+    const from = doorOf(lotById.get(home ?? ''));
+    const to = tile !== undefined ? fieldEntry(tile) : lot && lot.id !== home ? doorOf(lot) : undefined;
+    if (from !== undefined && from >= 0 && to !== undefined && to >= 0 && from !== to && c.jailUntil <= w.tick) {
+      fig.walk = routeBetween({ prev } as TownGrid, from, to);
+      for (const k of fig.walk) street[k] = 1;
+    }
+    people.push(fig);
   }
   const fields = [...fieldBy.values()].sort((a, b) => a.tile - b.tile);
   const capacity = 12 + s.buildings.filter((b) => b.type === 'house').length * 7;
-  return { sid: s.id, tick: w.tick, cx, cy, R, lots, fields, people, away, households, housing: { people: res.length, capacity, tents }, byCell: used };
+  return {
+    sid: s.id, tick: w.tick, cx, cy, R, lots, fields, people, away, households, housing: { people: res.length, capacity, tents }, byCell: used,
+    grid: { off, span, line, slope, dist, prev, street },
+  };
 }

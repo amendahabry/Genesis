@@ -5,7 +5,7 @@ import { townPlan, type TownPlan, type Lot } from '../sim/townplan';
 import { BUILDINGS } from '../sim/economy';
 import { ESTATES } from '../sim/persona';
 import { BIOME_NAMES, SEASONS, type Citizen } from '../sim/types';
-import { TownView, type TownHit } from '../render/townview';
+import { TownView, hourName, type TownHit } from '../render/townview';
 import { esc, citLink, facLink, portrait } from './dom';
 import { fmt } from '../core/util';
 
@@ -20,11 +20,17 @@ export class TownOverlay {
   private lastPlan = -1;
   private lastInfo = '';
   private drag: { x: number; y: number; px: number; py: number; moved: boolean } | null = null;
+  /** The view's hours run on their own: a day of the town takes this many seconds to watch. */
+  static DAY_SECONDS = 48;
+  hoursHeld = false;
+  private lastTime = -1;
+  private lastClock = '';
 
   constructor(host: HTMLElement, public w: World, private onCitizen: (id: number) => void) {
     this.el = document.createElement('div');
     this.el.id = 'townview';
     this.el.innerHTML = `<canvas></canvas><div class="tv-head"></div><div class="tv-info"></div>
+      <div class="tv-clock small"><span class="tv-time" title="The town view keeps its own hours; the world counts whole days. Who goes where comes from today's plan."></span><button data-tv="hold" title="Stop or start the town's hours">⏸ Hours</button></div>
       <div class="tv-legend small">Drag to look around · wheel to zoom · click a home, building, field or person · <kbd>Esc</kbd> back to the map</div>`;
     host.appendChild(this.el);
     this.view = new TownView(this.el.querySelector('canvas')!, w);
@@ -69,6 +75,7 @@ export class TownOverlay {
       if (!b) return;
       if (b.dataset.tv === 'close') this.close();
       else if (b.dataset.tv === 'fit' && this.plan) this.view.fit(this.plan);
+      else if (b.dataset.tv === 'hold') { this.hoursHeld = !this.hoursHeld; this.lastClock = ''; }
       else if (b.dataset.tv === 'lot') { this.view.selected = { kind: 'lot', id: b.dataset.id! }; this.lastInfo = ''; this.renderInfo(); }
     });
     window.addEventListener('resize', () => { if (this.isOpen) this.view.resize(); });
@@ -85,6 +92,8 @@ export class TownOverlay {
     this.plan = townPlan(this.w, s);
     this.lastPlan = this.w.tick;
     this.view.selected = { kind: 'none' };
+    this.view.hour = 7; // the morning walk to work
+    this.lastTime = -1;
     this.view.fit(this.plan);
     this.lastInfo = '';
     this.renderHead();
@@ -105,7 +114,28 @@ export class TownOverlay {
       this.renderInfo();
     }
     this.view.marked = new Set(marked);
+    if (!this.hoursHeld && this.lastTime >= 0) this.view.hour = (this.view.hour + (Math.min(250, time - this.lastTime) / 1000) * (24 / TownOverlay.DAY_SECONDS)) % 24;
+    this.lastTime = time;
+    this.renderClock();
     this.view.draw(this.plan!, time);
+  }
+
+  private renderClock() {
+    const h = this.view.hour;
+    const p = this.plan;
+    let out = 0, walking = 0;
+    if (p) {
+      const byId = new Map(p.lots.map((l) => [l.id, l]));
+      for (const f of p.people) { const at = this.view.placeAt(p, f, h, byId); if (at?.out) { out++; if (at.walking) walking++; } }
+    }
+    const hh = Math.floor(h), mm = Math.floor((h - hh) * 6) * 10;
+    // only the text changes, so the button stays put under the pointer
+    const txt = `🕓 ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')} · ${hourName(h)} · ${out} out of doors${walking ? `, ${walking} on the move` : ''}`;
+    const btn = this.hoursHeld ? '▶ Hours' : '⏸ Hours';
+    if (txt + btn === this.lastClock) return;
+    this.lastClock = txt + btn;
+    this.el.querySelector('.tv-time')!.textContent = txt;
+    this.el.querySelector('.tv-clock [data-tv="hold"]')!.textContent = btn;
   }
 
   private renderHead() {

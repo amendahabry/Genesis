@@ -64,6 +64,45 @@ try {
   check(head.includes(`${plan.people} people`) && head.includes(`${plan.households} households`), 'the header reports people and households from the plan');
   await page.screenshot({ path: `${out}/t1-town.png` });
 
+  // 1b. the town's hours: the clock runs, can be held, and moves people along the streets
+  const clock = () => page.$eval('#townview .tv-clock', (e) => e.textContent);
+  const h0 = await page.evaluate(() => window.genesis.town.view.hour);
+  await wait(1500);
+  const h1 = await page.evaluate(() => window.genesis.town.view.hour);
+  check(h0 >= 7 && h0 < 8.5 && h1 - h0 > 0.3 && h1 - h0 < 1.5, `the town opens in the morning and its hours run (${h0.toFixed(2)} → ${h1.toFixed(2)})`);
+  await page.click('#townview [data-tv="hold"]');
+  const h2 = await page.evaluate(() => window.genesis.town.view.hour);
+  await wait(800);
+  check(Math.abs((await page.evaluate(() => window.genesis.town.view.hour)) - h2) < 1e-9 && (await clock()).includes('▶ Hours'), 'the hours can be held');
+  // the morning walk: who is on the move, and where
+  const morning = await page.evaluate(async () => {
+    const t = window.genesis.town, v = t.view, p = t.plan;
+    const lot = new Map(p.lots.map((l) => [l.id, l]));
+    const snap = (h) => { v.hour = h; return new Map(p.people.map((f) => [f.id, v.placeAt(p, f, h, lot)])); };
+    const a = snap(7.2), b = snap(7.5);
+    v.hour = 7.5;
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    let walking = 0, moved = 0, out = 0;
+    for (const [id, x] of b) { if (x?.out) out++; if (x?.walking) { walking++; const y = a.get(id); if (y && Math.hypot(x.gx - y.gx, x.gy - y.gy) > 0.5) moved++; } }
+    return { walking, moved, out, drawn: v.hitFigs.length, text: document.querySelector('#townview .tv-clock').textContent };
+  });
+  check(morning.walking > 0 && morning.moved > 0, `people walk to work in the morning (${morning.walking} on the move at 07:30, ${morning.moved} of them further along than at 07:12)`);
+  check(morning.drawn === morning.out && morning.text.includes('07:30') && morning.text.includes(`${morning.out} out of doors`), `everyone out of doors is drawn and counted (${morning.drawn} drawn, clock: "${morning.text.trim()}")`);
+  await page.screenshot({ path: `${out}/t1b-morning.png` });
+  const night = await page.evaluate(async () => {
+    const t = window.genesis.town, v = t.view, p = t.plan;
+    const lot = new Map(p.lots.map((l) => [l.id, l]));
+    const bright = () => { const c = v.canvas, x = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let s = 0; for (let i = 0; i < x.length; i += 4 * 97) s += x[i] + x[i + 1] + x[i + 2]; return s; };
+    v.hour = 12; await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const day = bright(), dayOut = v.hitFigs.length;
+    v.hour = 23; await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const stay = p.people.filter((f) => f.doing === 'in the stocks' || !f.home).length;
+    return { day, night: bright(), dayOut, nightOut: v.hitFigs.length, stay, people: p.people.length, text: document.querySelector('#townview .tv-clock').textContent };
+  });
+  check(night.nightOut === night.stay && night.dayOut > night.people * 0.8 && night.night < night.day * 0.75, `by night the streets empty and the town darkens (${night.dayOut} out at midday, ${night.nightOut} at 23:00; brightness ${Math.round((night.night / night.day) * 100)}% of midday)`);
+  await page.screenshot({ path: `${out}/t1c-night.png` });
+  await page.evaluate(() => { window.genesis.town.view.hour = 12; }); // the clicks below are made at midday, with the hours held
+
   // 2. click a home: its household is listed
   const home = await page.evaluate(() => { const p = window.genesis.town.plan; const l = p.lots.find((x) => x.kind === 'dwelling' && x.residents.length) ?? p.lots.find((x) => x.residents.length); return { id: l.id, gx: l.gx + l.size / 2, gy: l.gy + l.size / 2, residents: l.residents }; });
   let pt = await pointFor(page, { kind: 'lot', id: home.id });

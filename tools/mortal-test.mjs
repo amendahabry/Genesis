@@ -87,6 +87,12 @@ try {
   await wait(200);
   // visit someone whose opinion can still move (one already at 100 cannot rise)
   const talks = await page.$$('.modal.life button[data-la*="talk"]:not([disabled])');
+  const offered = await page.evaluate(() => {
+    const w = window.genesis.w, me = w.cById.get(w.ext.player.cit);
+    const all = [...document.querySelectorAll('.modal.life button[data-la*="talk"]')].map((b) => ({ o: w.cById.get(JSON.parse(b.dataset.la).who), off: b.disabled }));
+    return { open: all.filter((x) => !x.off).length, wrong: all.filter((x) => !x.off && (x.o.home !== me.home || x.o.migration !== undefined)).length, awayShown: all.filter((x) => x.off && (x.o.home !== me.home || x.o.migration !== undefined)).length };
+  });
+  check(offered.wrong === 0, `visits are offered only to people in town (${offered.open} offered, ${offered.awayShown} listed as away)`);
   let talk = talks[0];
   for (const b of talks) {
     const op = await page.evaluate((b) => { const w = window.genesis.w; return w.cById.get(JSON.parse(b.dataset.la).who).rel.get(w.ext.player.cit) ?? 0; }, b);
@@ -98,7 +104,8 @@ try {
     const op0 = await page.evaluate((id) => window.genesis.w.cById.get(id).rel.get(window.genesis.w.ext.player.cit) ?? 0, who);
     await talk.click(); await wait(300);
     const op1 = await page.evaluate((id) => window.genesis.w.cById.get(id).rel.get(window.genesis.w.ext.player.cit) ?? 0, who);
-    check(op1 !== op0 || op0 >= 99.5, `a visit changed their opinion (${Math.round(op0)} → ${Math.round(op1)})`);
+    const seen = await page.evaluate(() => ({ open: !!document.querySelector('.modal.life'), note: document.querySelector('.modal.life .lnote')?.textContent ?? '', tab: document.querySelector('.modal.life .ltabs .on')?.textContent ?? '' }));
+    check(op1 !== op0 || op0 >= 99.5, `a visit changed their opinion (${Math.round(op0)} → ${Math.round(op1)}; dialog ${seen.open ? `open on ${seen.tab}` : 'closed'}${seen.note ? `, note "${seen.note}"` : ''})`);
     const again = await page.evaluate((id) => !!document.querySelector(`.modal.life button[data-la*='"who":${id}'][data-la*="talk"][disabled]`), who);
     check(again, 'one visit a day: the button is now disabled');
   }
