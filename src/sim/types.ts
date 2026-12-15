@@ -233,6 +233,17 @@ export interface Decree {
   heir?: number; // designated heir (monarchies and theocracies)
   lawChanged?: number; // tick the ruler last changed the law of succession or the state faith
   offers?: { from: number; kind: 'peace' | 'alliance'; t: number; ev?: number }[]; // proposals from other realms awaiting an answer
+  target?: number; // enemy settlement the armies are ordered to march on
+  stance?: 'attack' | 'defend'; // 'defend': no new campaigns, soldiers stay home
+  spymaster?: number; // citizen who keeps watch for plots
+  intel?: Intel[]; // conspiracies the spymaster has uncovered
+}
+
+/** What the spymaster knows of one plot: only what was found out, never more than is true. */
+export interface Intel {
+  plot: number; leader: number; known: number[]; found: number; seen: number;
+  strength: number; loyal: number; // the plotters' strength and the loyal soldiers', as last estimated
+  aim: 'throne' | 'secede';
 }
 
 export interface Faction {

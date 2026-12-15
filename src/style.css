@@ -401,7 +401,7 @@ body.gm-mortal #toasts { left: calc(50% + 160px); width: min(560px, calc(100% - 
 
 /* ─── Ruler Mode: the throne card and the council ────────────────────────── */
 #lifehud.realm { width: 330px; border-color: rgba(226,180,90,.7); }
-#lifehud.realm .lh-acts { grid-template-columns: repeat(7, 1fr); }
+#lifehud.realm .lh-acts { grid-template-columns: repeat(5, 1fr); }
 #lifehud.realm .lh-acts button em { font-size: 8.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 #lifehud .chip { cursor: default; }
 #lifehud button.chip { cursor: pointer; }
@@ -522,3 +522,8 @@ body.gm-director.town-open #lifehud { display: block !important; }
 .st-row output { width: 38px; text-align: right; font-variant-numeric: tabular-nums; color: var(--text-2); }
 @media (max-width: 760px) { .st-grid { grid-template-columns: 1fr; } }
 body.reduce-motion *:not(.dc-bar), body.reduce-motion *::before, body.reduce-motion *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; }
+.rterms, .rplot { border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; margin: 8px 0; background: rgba(255,255,255,.02); }
+.rterms h5, .rplot h5 { margin: 0 0 6px; font-size: 13.5px; }
+.rterms label { display: block; margin: 2px 0; }
+.rplot .bar { display: inline-block; width: 140px; margin: 0 6px; vertical-align: middle; }
+.tbl.life tr.on td { background: rgba(226,180,90,.08); }

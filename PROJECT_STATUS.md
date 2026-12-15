@@ -8,7 +8,7 @@ All numbers below were measured on this machine (Windows 11, Node via `tsx`, Edg
 | Command | What it checks |
 |---|---|
 | `npx tsc --noEmit` | Typecheck (src, tools, tests) |
-| `npm test` | 75 tests: determinism, save/load continuity, invariants, migration (v3/v4 to v5), split-day equivalence, economy, individuals, politics, history, divine powers, world codes, snapshots, municipal budgets, Mortal Mode, Ruler Mode, town plans, Director stories, settings and the music's response to the world |
+| `npm test` | 79 tests: determinism, save/load continuity, invariants, migration (v3/v4 to v5), split-day equivalence, economy, individuals, politics, history, divine powers, world codes, snapshots, municipal budgets, Mortal Mode, Ruler Mode (with army orders, peace terms and the spymaster), town plans, Director stories, settings and the music's response to the world |
 | `npm run build` | Production bundle |
 | `npm run balance -- [years] [seeds] [aggression]` | Multi-seed long run with warnings for runaway food, saturated mood, hunger, collapse; optional rulers' temper |
 | `npm run bench -- 500,2000,5000,10000,25000 --ticks 200 --json out.json` | Scaling benchmark |
@@ -20,7 +20,7 @@ All numbers below were measured on this machine (Windows 11, Node via `tsx`, Edg
 | `npx tsx tools/make-load-world.ts 5000,10000 test-output` then `node tools/load-test.mjs 5000,10000 test-output --json out.json` | Rendering and simulation under active load in the real app |
 | `node tools/profile-frames.mjs <size> <speed> <world\|town>` | CPU profile of the running app (self time per function) |
 | `node tools/mortal-test.mjs <outdir>` | Plays Mortal Mode in the real app: modes, choosing a life, work, market, people, journey, story, save/reload, death and an heir; checks each action changed the world |
-| `node tools/ruler-test.mjs <outdir>` | Plays Ruler Mode in the real app: take a throne, tax, budget, levy and building decrees (checked against the towns a season later), a gift, war and envoys for peace, save/reload, no war declared by the court on its own, abdication and living on |
+| `node tools/ruler-test.mjs <outdir>` | Plays Ruler Mode in the real app: take a throne, tax, budget, levy and building decrees (checked against the towns a season later), a spymaster who uncovers a plot and an arrest, a gift, war and envoys for peace, an ordered march, peace that cedes a town, save/reload, no war declared by the court on its own, abdication and living on |
 | `node tools/town-test.mjs <outdir>` | Walks a town in the real app: opens it from the panel, clicks a home, a person, a building and a field and checks each against the world, zoom, frame rate with the town open while the world runs, Esc and V |
 | `node tools/director-test.mjs <outdir>` | Plays Director Mode in the real app: captions and camera checked against the events, town cuts, hold and skip, interludes, pictures, reel and history exported as story files and checked against the world, frame rate, leaving the mode |
 | `node tools/polish-test.mjs <outdir>` | A first-time player in the real app: title screen and settings, sound on the first click, welcome screen and tour, music following the world, event sounds, frame rate with sound, every setting taking effect and surviving a reload, the menu, title screen and back |
@@ -46,7 +46,8 @@ All numbers below were measured on this machine (Windows 11, Node via `tsx`, Edg
 | 1f35159 | 3.0 Phase 4: Ruler Mode |
 | 6aac50b | 3.0 Phase 3: settlement view |
 | 9938eff | 3.0 Phase 5: Director Mode |
-| (this commit) | 3.0 Phase 6: menus, onboarding, settings, sound |
+| 4eace40 | 3.0 Phase 6: menus, onboarding, settings, sound |
+| (this commit) | 3.0 Ruler Mode depth: army orders, peace terms with towns, spymaster and plots |
 
 ## Features by area
 
@@ -303,11 +304,102 @@ Ruler (`Shift+R`) was added in Phase 4 and Director (`Shift+D`) in Phase 5.
 
 **Limits**:
 - The capital's treasury is the realm's purse; there is no separate state treasury or debt.
-- Armies march by themselves once war is declared: there is no choice of targets or generals.
-- Peace terms are the world's (tribute by war score); no ceding of towns.
 - The form of government cannot be changed by decree; reform and revolution still change it.
 - Offers that wait unanswered for 90 days lapse.
-- A ruler player cannot join or expose plots; they show only as lower support.
+- (Army targets, peace terms with towns and plots: see "Ruler Mode depth" below.)
+
+### Ruler Mode depth (done)
+
+Three new levers, each acting through the simulation's own machinery. All of them are gated on `World.playerRealm()`, so worlds without a ruler player are unchanged (hashes for seeds 11, 4242 and 777 at 40 years are identical to before).
+
+**Army orders** (⚔ War tab, `O`).
+- *March on a town.* `{k:'target'}` stores `decree.target`.
+  - Only a town of a realm you are at war with can be ordered.
+  - `launchCampaigns` sends every town that can reach the ordered town against it. "Can reach" means within 75 × the realm's travel range, by `World.reachable`.
+  - These towns march when their soldiers are at least 0.35 of the target's estimated defence, against 0.55 minus aggression for a target the generals choose.
+  - Armies already marching turn toward the order if they can reach it.
+  - The order lapses when the town is taken or the war ends.
+- *Hold the towns.* The defend stance stops all campaigns.
+- *Recall.* Every army on the march turns home.
+- *The player stays at court.* The levy no longer carries off the player's own ruler (found by the browser test, where a soldier-king the test had sent to war fell in battle). War can still come to the player's gates.
+- *What the tab shows.*
+  - Enemy towns, with distance and estimated defence.
+  - For each, "our best army": the force the strongest of our towns within reach would send (its best 70% of soldiers at home, the same measure as defence). It is shown green when enough to march under an order.
+  - The armies in the field.
+
+**Peace terms with towns** (the same tab).
+- *Price.* A court weighs terms in points of war score. A town is worth 15 + population/2 + 2 per building (`townPrice`).
+- *Weighing.* `weighTerms` adds:
+  - what the other court gains: coins at (amount − 20)/3, plus the towns you give;
+  - your lead.
+
+  From that it subtracts the court's own lead and the price of the towns you demand. It accepts when the sum is ≥ 0, and the war is at least a year old or something is given. A court that leads by 60 or more gives nothing away for free.
+- *Limits.* Capitals are never ceded. You either demand towns or offer them, not both at once.
+- *Cession.* `cedeTown` changes the town's allegiance:
+  - Residents change faction and remember being "handed over by treaty".
+  - Loyalty falls to 0.35 and unrest rises.
+  - Armies raised there go home to their old capital.
+  - The event is logged and kept in the town's and both realms' histories.
+- *After the treaty.* The court that cedes resents it (−12 opinion per town). Peace is made by `makePeace` without the usual tribute, and the treaty is noted in its log line.
+- *Unchanged.* The old envoy rules (with or without coins) apply exactly as before when no towns are named.
+
+**The spymaster** (🗝 Court tab, `I`).
+- *Naming.* The ruler names a spymaster from the realm's adults (not plot leaders, the jailed or soldiers in the field). Skill comes from wits, lore, leadership and renown (`spySkill`, 10–90%). A new appointment is possible every 90 days. Dismissal clears what is known.
+- *Each season* (day 0 of each 30) the spymaster watches the court:
+  - An unknown plot is found with chance skill × (0.3 + 0.04 per member), at most 85%.
+  - Its leader is named at once; each further member comes to light with chance skill × 0.5 a season.
+  - Only living, true members are ever reported, and nobody is falsely accused.
+  - Plots whose leader has died or left are dropped.
+  - The plot's strength is shown against loyal arms; plots strike at about 90%.
+  - A spymaster who dies or leaves the realm is noted, and the court goes unwatched.
+  - The spymaster also lowers the chance your spies abroad are caught.
+- *Acting on a plot* (`crushPlot`):
+  - **Arrest:** the leader is banished and the other known members are jailed for a year. Kin resent it (−20) and the plot's bloc sours (−0.05).
+  - **Execute:** the known members die. Kin resent it deeply (−45) and remember being "persecuted". The bloc sours (−0.12) and the towns grow uneasy.
+  - **Pardon:** opinion of the ruler rises among the known members. The plot ends only if this wins over its leader.
+  - Unknown members stay free, and a plot goes on while its leader does.
+
+**Tests.**
+- `tests/ruler-depth.test.ts` (4 tests):
+  - Ordered armies march only on the ordered town, where left alone they choose others; a defend stance sends none; recall turns them home; the player is never in a marching army.
+  - A narrow lead does not buy a town but a larger one does; residents switch, the court resents it, and the town stays ceded; a town offered buys a peace that is otherwise refused.
+  - A planted plot is found within 16 seasons and only its members are named; nothing is reported without a spymaster.
+  - Arrest, execution and pardon have their effects; a dead leader leaves nothing to strike at.
+  - Orders and intel survive save/load deterministically.
+- `tools/ruler-test.mjs` now also plays the Court and War tabs in the real app:
+  - names a spymaster and waits for a plot to be found;
+  - checks it names only members, then arrests them;
+  - orders a march on a chosen town;
+  - demands a town in peace terms and checks the town changed hands.
+
+**Test fixes found on the way.**
+- `ruler-test.mjs` had no `catch`. An exception partway through ended the run, and the `process.exit` in `finally` still reported "all checks passed". It now records the exception as a failure, as the other browser tests do.
+- The test takes the most secure throne on offer: the most populous realm at peace, not elective, with a young ruler, and with a neighbour worth fighting. Quick-start worlds are small at 25 years (realms of 3–85 people), and a 3-person realm once left no one to plot or to serve as spymaster.
+- It waits for a held great moment before picking a throne.
+- It waits for a busy capital to finish its current building before checking the ordered one.
+- It pauses as soon as a reloaded world is running.
+- The test's planted plot exists only between the plot day and the spymaster's day, so the test can never topple its own throne.
+
+**Results.**
+- `npm test`: 79 of 79 pass.
+- State hashes at 40 years for seeds 11, 4242 and 777 are identical to before (`888e6d1f`, `9f08318f`, `2678b7a9`).
+- Browser tests:
+  - `ruler-test`: 15 runs out of 15 pass on fresh random worlds. The march and peace-terms checks ran in 11; the other 4 worlds had no realm with a second town within reach, and the test says so in its output.
+  - `town-test`: 10 out of 10.
+  - `browser`, `powers`, `replay`, `mortal`, `director` and `polish` pass.
+- Simulation speed: the same world at 20 years, then 10 more years, three repetitions. The council ran at 2,558–3,278 days/s; a ruler with a spymaster and a march order at 2,302–3,211. The runs diverge, so this shows no measurable overhead rather than an exact comparison.
+
+**Older test fix.** `tools/town-test.mjs` (Phase 3) failed 3 runs out of 5 on random worlds:
+- It clicked a person at fractional coordinates, so the click could miss.
+- It tried only the first field, which might be off screen after zooming out.
+
+It now clicks a whole-pixel point that the view's own hit test confirms, and tries every worked field. It passes 10 runs out of 10.
+
+**Limits.**
+- No choice of generals, and armies cannot be split or merged by hand.
+- Terms trade towns or coins, not both towns and land claims. A court will not cede its capital.
+- The spymaster watches only your own court. Plots abroad are still learned only by sending spies.
+- A ruler player still cannot join a plot against another realm.
 
 ### Phase 3: settlement view (done)
 
@@ -498,9 +590,9 @@ Those with the army, migrating or travelling are listed as away. Lots keep their
 - Settings are per browser. There are no profiles, and they aren't in save files.
 
 ## Continuation point
-GENESIS 3.0: Phases 0 to 6 are done. Next, in order:
+GENESIS 3.0: Phases 0 to 6 and Ruler Mode depth are done. Next, in order:
 1. Fix the "after lived through" phrasing in `society.ts`. It changes logged text, so it needs new replay hashes.
-2. Ruler Mode depth: choosing army targets, peace terms that cede towns, a spymaster who reports plots.
-3. Town view depth: people walking between places during the day; a layout that follows the land.
-4. Mode-specific first steps: a short guided first action in Mortal, Ruler and Director modes.
+2. Town view depth: people walking between places during the day; a layout that follows the land.
+3. Mode-specific first steps: a short guided first action in Mortal, Ruler and Director modes.
+4. Ruler Mode: generals and splitting armies; the spymaster's reach abroad.
 5. The old continuation items: diff-based undo; the Web Worker, following the protocol above; removing the unused `chronicleDialog`.

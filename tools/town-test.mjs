@@ -77,8 +77,20 @@ try {
   await page.screenshot({ path: `${out}/t2-home.png` });
 
   // 3. click a person: the info and the inspector follow them
-  const fig = await page.evaluate(() => { const v = window.genesis.town.view; const r = v.canvas.getBoundingClientRect(); const f = v.hitFigs[Math.floor(v.hitFigs.length / 2)]; return { id: f.id, x: r.left + f.x, y: r.top + f.y - f.r }; });
-  await page.mouse.click(fig.x, fig.y);
+  // a whole-pixel point on a person that the view's own hit test confirms (mouse events report integer coordinates)
+  const fig = await page.evaluate(() => {
+    const v = window.genesis.town.view; const r = v.canvas.getBoundingClientRect();
+    const n = v.hitFigs.length, order = [...Array(n).keys()].sort((a, b) => Math.abs(a - n / 2) - Math.abs(b - n / 2));
+    for (const i of order) {
+      const f = v.hitFigs[i];
+      const x = Math.round(r.left + f.x) - r.left, y = Math.round(r.top + f.y - f.r) - r.top;
+      const h = v.hit(x, y);
+      if (h.kind === 'cit' && document.elementFromPoint(r.left + x, r.top + y) === v.canvas) return { id: h.id, x: r.left + x, y: r.top + y };
+    }
+    return null;
+  });
+  check(!!fig, 'a person can be pointed at');
+  if (fig) await page.mouse.click(fig.x, fig.y);
   await wait(400);
   sel = await page.evaluate(() => ({ town: window.genesis.town.view.selected, app: window.genesis.sel }));
   const pname = await page.evaluate((id) => { const c = window.genesis.w.cById.get(id); return `${c.name} ${c.surname}`; }, sel.town.id ?? -1);
@@ -102,8 +114,11 @@ try {
   await page.mouse.move(860, 500);
   await page.mouse.wheel({ deltaY: 500 }); // out, to see the fields
   await wait(200);
-  const fld = await page.evaluate(() => { const p = window.genesis.town.plan; const f = p.fields[0]; return f ? { tile: f.tile, n: f.workers.length } : null; });
-  pt = fld && await pointFor(page, { kind: 'field', tile: fld.tile });
+  // the first worked field that is on screen and not under a panel
+  const fields = await page.evaluate(() => window.genesis.town.plan.fields.map((f) => ({ tile: f.tile, n: f.workers.length })));
+  let fld = null;
+  pt = null;
+  for (const f of fields) { pt = await pointFor(page, { kind: 'field', tile: f.tile }); if (pt) { fld = f; break; } }
   if (fld && pt) {
     await page.mouse.click(pt.x, pt.y);
     await wait(300);
@@ -111,7 +126,7 @@ try {
     txt = await info(page);
     check(sel.kind === 'field' && sel.tile === fld.tile && txt.includes(`${fld.n} at work here`), `clicking a worked field lists its ${fld.n} workers`);
     await page.screenshot({ path: `${out}/t4-field.png` });
-  } else check(false, 'no worked field to click');
+  } else check(false, `no worked field to click (${fields.length} in the plan)`);
 
   // 5. zoom, then the view keeps up with the world while it runs
   const z0 = await page.evaluate(() => window.genesis.town.view.zoom);

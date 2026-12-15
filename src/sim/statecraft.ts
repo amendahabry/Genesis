@@ -299,7 +299,7 @@ export function regimeSupport(f: Faction): number {
 }
 
 // ─── plots and coups ────────────────────────────────────────────────────────
-function plotStrength(w: World, p: Plot) {
+export function plotStrength(w: World, p: Plot) {
   let s = 0;
   for (const id of p.members) {
     const c = w.cById.get(id);
@@ -308,7 +308,7 @@ function plotStrength(w: World, p: Plot) {
   }
   return s;
 }
-function loyalStrength(w: World, f: Faction) {
+export function loyalStrength(w: World, f: Faction) {
   const ruler = w.cById.get(f.ruler);
   let s = (ruler?.renown ?? 0) / 20 + regimeSupport(f) * 10;
   for (const st of f._settlements ?? []) s += (st._soldiers ?? 0) * (st.id === f.capital ? 1.5 : 0.4) * (0.5 + st.loyalty);
@@ -369,6 +369,57 @@ function advancePlot(w: World, p: Plot): boolean {
   }
   if (age > 8) return false; // the conspiracy quietly falls apart
   return true;
+}
+
+/**
+ * The ruler acts on a plot the spymaster uncovered. Only the members known are touched; if the
+ * leader is taken the plot ends, otherwise it goes on without those arrested.
+ *  arrest: the leader is banished, the others jailed for a year.
+ *  execute: the leader and the others known go to the gallows; their kin and their bloc never forget.
+ *  pardon: the plotters are forgiven; the plot ends only if that wins their leader over.
+ */
+export function crushPlot(w: World, f: Faction, p: Plot, known: number[], how: 'arrest' | 'execute' | 'pardon'): { ended: boolean; txt: string } {
+  const ruler = w.cById.get(f.ruler);
+  const lead = w.cById.get(p.leader);
+  if (!ruler || !lead) return { ended: false, txt: 'There is no one to act against.' };
+  const taken = known.filter((id) => p.members.includes(id)).map((id) => w.cById.get(id)).filter((c): c is Citizen => !!c);
+  if (how === 'pardon') {
+    for (const c of taken) adjustRel(c, ruler.id, c === lead ? 35 : 20);
+    const won = (lead.rel.get(ruler.id) ?? 0) > 10 || lead.traits.agg < 0.35;
+    const ev = w.log('politics', 3, `${fullName(ruler)} pardoned the conspiracy of ${fullName(lead)}${won ? '; the plotters laid down their plans' : ', but the plotting goes on'}.`, { fac: f.id, cit: lead.id });
+    for (const c of taken) w.hist(c, `Pardoned by ${fullName(ruler)} for plotting`, 'plot');
+    if (won) w.ext.plots.splice(w.ext.plots.indexOf(p), 1);
+    return { ended: won, txt: ev.txt };
+  }
+  const n = taken.length;
+  const ev = w.log('politics', 4, `🗡️ ${fullName(ruler)} struck at the conspiracy of ${fullName(lead)} in the ${f.name}: ${how === 'execute' ? `${n} went to the gallows` : `${fullName(lead)} was banished${n > 1 ? ` and ${n - 1} jailed` : ''}`}.`, { fac: f.id, cit: lead.id, set: lead.home });
+  w.note(`fac:${f.id}:plot`, ev);
+  const bloc = (f.blocs ?? []).find((b) => b.k === p.bloc);
+  if (bloc) bloc.mood = clamp(bloc.mood - (how === 'execute' ? 0.12 : 0.05), 0, 1);
+  for (const c of taken) {
+    w.hist(c, `${how === 'execute' ? 'Condemned' : 'Arrested'} as a conspirator against ${fullName(ruler)}`, 'plot');
+    c.notoriety = Math.min(100, c.notoriety + 25);
+    // kin remember
+    for (const k of [c.spouse, ...c.parents, ...c.children]) {
+      const kin = w.cById.get(k);
+      if (!kin || kin === ruler) continue;
+      adjustRel(kin, ruler.id, how === 'execute' ? -45 : -20);
+      if (how === 'execute') w.remember(kin, { k: 'persecuted', v: -0.7, w: 1, fac: f.id, txt: `${c.name} was executed by ${fullName(ruler)}` });
+    }
+    if (how === 'execute') {
+      if (c._s) c._s.unrest = clamp(c._s.unrest + 0.04, 0, 1);
+      w.kill(c, `executed for treason against ${fullName(ruler)}`, { byFaction: f.id, quiet: true });
+    } else if (c === lead) {
+      const s = c._s;
+      const dest = s && w.nearestSettlement(s.x, s.y, (x) => x.faction !== f.id && w.reachable(c.faction, s.x, s.y, x.x, x.y));
+      if (dest) relocate(w, c, dest, true);
+      adjustRel(c, ruler.id, -40);
+    } else { c.jailUntil = w.tick + DAYS_PER_YEAR; adjustRel(c, ruler.id, -25); }
+  }
+  p.members = p.members.filter((id) => !taken.some((c) => c.id === id));
+  const ended = taken.includes(lead) || !p.members.length;
+  if (ended) w.ext.plots.splice(w.ext.plots.indexOf(p), 1);
+  return { ended, txt: ev.txt };
 }
 
 function exposePlot(w: World, f: Faction, p: Plot, ruler: Citizen, lead: Citizen) {
@@ -627,11 +678,12 @@ function espionage(w: World) {
 }
 
 /** One spy mission of f against target. Returns what came of it. */
-export function spyOn(w: World, f: Faction, target: Faction): { caught: boolean; txt: string } {
+/** Send spies; `cunning` (a spymaster's skill, 0..1) makes them harder to catch. */
+export function spyOn(w: World, f: Faction, target: Faction, cunning = 0): { caught: boolean; txt: string } {
   const r = w.rng;
   const theirRuler = w.cById.get(target.ruler);
   const vigilance = (theirRuler?.traits.int ?? 0.5) * 0.4 + w.fxOf(target.id).stability * 0.6;
-  const caught = r.chance(clamp(0.25 + vigilance * 0.5, 0, 0.8));
+  const caught = r.chance(clamp(0.25 + vigilance * 0.5 - cunning * 0.3, 0.05, 0.8));
   const capT = w.sById.get(target.capital);
   if (caught) {
     const relT = ensureRelation(w, target, f);

@@ -300,7 +300,7 @@ export function declareWar(w: World, a: Faction, b: Faction, reason: string, cau
   }
 }
 
-export function makePeace(w: World, a: Faction, b: Faction) {
+export function makePeace(w: World, a: Faction, b: Faction, terms?: { tribute: boolean; note: string }) {
   const ra = a.relations[b.id], rb = b.relations[a.id];
   if (!ra || !rb) return;
   const winner = ra.warScore >= rb.warScore ? a : b;
@@ -309,7 +309,7 @@ export function makePeace(w: World, a: Faction, b: Faction) {
   ra.since = rb.since = w.tick;
   const wc = w.sById.get(winner.capital), lc = w.sById.get(loser.capital);
   let tribute = 0;
-  if (wc && lc && Math.abs(ra.warScore - rb.warScore) > 15) {
+  if (wc && lc && Math.abs(ra.warScore - rb.warScore) > 15 && (terms?.tribute ?? true)) {
     tribute = lc.treasury * 0.35;
     lc.treasury -= tribute;
     wc.treasury += tribute;
@@ -317,12 +317,33 @@ export function makePeace(w: World, a: Faction, b: Faction) {
     book(wc, 'tribute', tribute);
   }
   const decisive = Math.abs(ra.warScore - rb.warScore) > 15;
-  const pev = w.log('war', 4, `🕊️ Peace between the ${a.name} and the ${b.name}.${tribute > 1 ? ` The ${loser.adjective} pay ${Math.round(tribute)} coins in tribute.` : ''}`, { fac: winner.id, set: winner.capital });
+  const pev = w.log('war', 4, `🕊️ Peace between the ${a.name} and the ${b.name}.${tribute > 1 ? ` The ${loser.adjective} pay ${Math.round(tribute)} coins in tribute.` : ''}${terms?.note ? ` ${terms.note}` : ''}`, { fac: winner.id, set: winner.capital });
   closeWarRecord(w, a, b, decisive ? winner : undefined, tribute, pev, decisive ? `the ${loser.adjective} sued for peace` : 'both sides made peace, neither victorious');
   w.hist(a, `Made peace with the ${b.name}`);
   w.hist(b, `Made peace with the ${a.name}`);
   // armies go home
   for (const army of w.armies) if ((army.faction === a.id && army.enemyFaction === b.id) || (army.faction === b.id && army.enemyFaction === a.id)) army.state = 'return';
+}
+
+/** A town handed from one realm to another by treaty: its people change allegiance and remember it. */
+export function cedeTown(w: World, s: Settlement, from: Faction, to: Faction) {
+  s.faction = to.id;
+  s.conqueredAt = w.tick;
+  s.loyalty = 0.35;
+  s.unrest = Math.min(1, s.unrest + 0.15);
+  s.leader = -1;
+  for (const c of s._res ?? []) {
+    if (!w.cById.has(c.id)) continue;
+    c.faction = to.id;
+    w.remember(c, { k: 'conquered', v: -0.5, w: 0.9, fac: to.id, set: s.id, txt: `${s.name} was handed to the ${to.adjective} by treaty` });
+  }
+  // armies raised there go home to their own realm
+  for (const a of w.armies) if (a.from === s.id && a.faction === from.id && from.capital >= 0) a.from = from.capital;
+  w.territoryDirty = true;
+  w.hist(s, `Ceded by the ${from.name} to the ${to.name}`);
+  w.hist(from, `Ceded ${s.name} to the ${to.name}`);
+  w.hist(to, `Gained ${s.name} from the ${from.name} by treaty`);
+  return w.log('war', 4, `📜 By treaty, ${s.name} passes from the ${from.name} to the ${to.name}.`, { fac: to.id, set: s.id });
 }
 
 /** A proposal from another realm to the player's: it waits for an answer instead of being settled by the court. */
@@ -453,10 +474,17 @@ function killFaction(w: World, f: Faction, how: 'fell' | 'united') {
 function launchCampaigns(w: World, f: Faction) {
   const enemies = Object.entries(f.relations).filter(([, r]) => r.state === 'war').map(([id]) => w.fById.get(+id)!).filter((x) => x && alive(x));
   if (!enemies.length) return;
+  // the player's orders: hold the army home, or march on a chosen town
+  const orders = w.playerRealm() === f ? f.decree : undefined;
+  if (orders?.stance === 'defend') return;
+  const ordered = orders?.target !== undefined ? w.sById.get(orders.target) : undefined;
+  const aim = ordered && enemies.some((e) => e.id === ordered.faction) ? ordered : undefined;
   const ruler = w.cById.get(f.ruler);
   for (const s of f._settlements ?? []) {
     if (w.armies.some((a) => a.from === s.id && a.state === 'march')) continue;
-    const soldiers = (s._res ?? []).filter((c) => c.prof === 'soldier' && c.army === undefined && c.health > 0.5 && !c.trip);
+    let soldiers = (s._res ?? []).filter((c) => c.prof === 'soldier' && c.army === undefined && c.health > 0.5 && !c.trip);
+    // a player on the throne governs from court: the armies they send do not carry them off to war
+    if (orders) soldiers = soldiers.filter((c) => c.id !== f.ruler);
     // too few soldiers: a town at war raises a levy from its able-bodied adults
     if (soldiers.length < 3 && (s._pop ?? 0) >= 14) {
       const want = Math.min(6, Math.ceil((s._pop ?? 0) * (0.06 + f.culture.militarism * 0.06))) - soldiers.length;
@@ -478,12 +506,15 @@ function launchCampaigns(w: World, f: Faction) {
       const d = Math.hypot(t.x - s.x, t.y - s.y);
       if (d < bd && d < 50 * w.fxOf(f.id).travel && w.reachable(f.id, s.x, s.y, t.x, t.y)) { bd = d; target = t; }
     }
+    const byOrder = !!aim && Math.hypot(aim.x - s.x, aim.y - s.y) < 75 * w.fxOf(f.id).travel && w.reachable(f.id, s.x, s.y, aim.x, aim.y);
+    if (byOrder) target = aim;
     if (!target) continue;
     const sendN = Math.ceil(soldiers.length * 0.7);
     const party = soldiers.sort((a, b) => soldierPower(w, b) - soldierPower(w, a)).slice(0, sendN);
     const strength = party.reduce((a, c) => a + soldierPower(w, c), 0);
-    const defense = estDefense(w, target);
-    if (strength < defense * (0.55 - (ruler?.traits.agg ?? 0.5) * 0.25)) continue;
+    const defense = estDefense(w, target!);
+    // by order the generals march against longer odds, but not to certain death
+    if (strength < defense * (byOrder ? 0.35 : 0.55 - (ruler?.traits.agg ?? 0.5) * 0.25)) continue;
     const army: Army = { id: w.id(), faction: f.id, from: s.id, target: target.id, soldiers: party.map((c) => c.id), x: s.x, y: s.y, state: 'march', started: w.tick, enemyFaction: target.faction };
     for (const c of party) { c.army = army.id; setWorkTile(w, c, -1); }
     w.armies.push(army);
@@ -491,7 +522,7 @@ function launchCampaigns(w: World, f: Faction) {
   }
 }
 
-function estDefense(w: World, s: Settlement) {
+export function estDefense(w: World, s: Settlement) {
   let d = 0;
   for (const c of s._res ?? []) if (c.prof === 'soldier' && c.army === undefined) d += soldierPower(w, c);
   d += (s._adults ?? 0) * 0.15;

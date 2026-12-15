@@ -12,14 +12,14 @@
 
 import { clamp } from '../core/util';
 import type { World } from './world';
-import type { BuildingType, Citizen, Faction, PlayerLife, Settlement, SuccessionLaw } from './types';
+import type { BuildingType, Citizen, Faction, PlayerLife, Plot, Settlement, SuccessionLaw } from './types';
 import { DAYS_PER_YEAR } from './types';
 import { BUDGET_LINES, type Budget } from './budget';
 import { BUILDINGS, buildBlocked } from './economy';
 import { book } from './finance';
 import { adjustRel } from './citizens';
-import { declareWar, ensureRelation, govForm, landHunger, makePeace } from './politics';
-import { LAW_TEXT, lawOf, regimeSupport, spyOn } from './statecraft';
+import { cedeTown, declareWar, ensureRelation, estDefense, govForm, landHunger, makePeace, soldierPower } from './politics';
+import { LAW_TEXT, crushPlot, lawOf, loyalStrength, plotStrength, regimeSupport, spyOn } from './statecraft';
 import { possess, playerCitizen, type Result } from './mortal';
 
 const name = (c: { name: string; surname: string }) => `${c.name} ${c.surname}`;
@@ -161,7 +161,9 @@ export type RulerAct =
   | { k: 'budget'; b: Partial<Budget> | null }
   | { k: 'build'; set: number; type: BuildingType | null }
   | { k: 'appoint'; set: number; cit: number }
-  | { k: 'war'; fac: number } | { k: 'peace'; fac: number; tribute: boolean } | { k: 'answer'; fac: number; kind: 'peace' | 'alliance'; yes: boolean }
+  | { k: 'war'; fac: number } | { k: 'peace'; fac: number; tribute: boolean; cede?: number[]; give?: number[] } | { k: 'answer'; fac: number; kind: 'peace' | 'alliance'; yes: boolean }
+  | { k: 'target'; set: number | null } | { k: 'stance'; v: 'attack' | 'defend' } | { k: 'recall' }
+  | { k: 'spymaster'; cit: number | null } | { k: 'plot'; plot: number; how: 'arrest' | 'execute' | 'pardon' }
   | { k: 'alliance'; fac: number } | { k: 'unally'; fac: number } | { k: 'pact'; fac: number } | { k: 'embargo'; fac: number; on: boolean }
   | { k: 'gift'; fac: number; amt: number } | { k: 'spy'; fac: number }
   | { k: 'law'; law: SuccessionLaw } | { k: 'faith'; rel: number } | { k: 'heir'; cit: number | null }
@@ -275,6 +277,7 @@ function ruleIn(w: World, P: PlayerLife, f: Faction, me: Citizen, d: NonNullable
       const dur = (w.tick - r.since) / DAYS_PER_YEAR;
       let offer = 0;
       if (a.tribute && cap) offer = Math.round(cap.treasury * 0.3);
+      if (a.cede?.length || a.give?.length) return peaceTerms(w, f, o, d, offer, a.cede ?? [], a.give ?? []);
       // like any court, they will not talk peace in a war's first year unless paid, nor while far ahead
       const paid = offer > 0 && lead < 40 && offer >= 20 + Math.max(0, lead) * 3;
       const accepts = paid || ((lead < 10 || dur > 4) && dur >= 1);
@@ -394,8 +397,65 @@ function ruleIn(w: World, P: PlayerLife, f: Faction, me: Citizen, d: NonNullable
       const left = cooling(P, `spy:${o.id}`, w, 60);
       if (left) return no(`Your spies are still lying low; send them again in ${left} days.`);
       setCool(P, `spy:${o.id}`, w);
-      const r = spyOn(w, f, o);
+      const sm = spymasterOf(w, f);
+      const r = spyOn(w, f, o, sm ? spySkill(sm) : 0);
       return { ok: true, msg: r.caught ? `${r.txt} The ${o.adjective} are furious.` : r.txt };
+    }
+    case 'target': {
+      if (a.set === null) { d.target = undefined; return { ok: true, msg: 'The generals will choose their own targets again.' }; }
+      const s = w.sById.get(a.set);
+      const r = s && f.relations[s.faction];
+      if (!s || !r || r.state !== 'war') return no('You can only send the army against a town of a realm you are at war with.');
+      d.target = s.id;
+      if (d.stance === 'defend') d.stance = undefined;
+      // armies already in the field turn toward it, if they can reach it
+      let turned = 0;
+      for (const army of w.armies) if (army.faction === f.id && army.state === 'march' && army.target !== s.id && w.reachable(f.id, army.x, army.y, s.x, s.y)) {
+        army.target = s.id; army.enemyFaction = s.faction; turned++;
+      }
+      const o = w.fById.get(s.faction)!;
+      return { ok: true, msg: `Ordered the army to march on ${s.name} of the ${o.name}${turned ? `; ${turned} arm${turned > 1 ? 'ies' : 'y'} in the field turned toward it` : ''}. Towns raise their levies and march as soon as they are strong enough.` };
+    }
+    case 'stance': {
+      d.stance = a.v === 'defend' ? 'defend' : undefined;
+      return { ok: true, msg: a.v === 'defend' ? 'The army will hold the towns and march nowhere.' : 'The army may take the field again.' };
+    }
+    case 'recall': {
+      let n = 0;
+      for (const army of w.armies) if (army.faction === f.id && army.state === 'march') { army.state = 'return'; n++; }
+      if (!n) return no('No army of yours is marching.');
+      return { ok: true, msg: `Recalled ${n} arm${n > 1 ? 'ies' : 'y'} from the field.` };
+    }
+    case 'spymaster': {
+      if (a.cit === null) {
+        if (d.spymaster === undefined) return no('There is no spymaster to dismiss.');
+        const old = w.cById.get(d.spymaster);
+        d.spymaster = undefined; d.intel = [];
+        if (old) adjustRel(old, me.id, -15);
+        return { ok: true, msg: `Dismissed ${old ? name(old) : 'the spymaster'}; the watch on the court has ended.` };
+      }
+      const c = w.cById.get(a.cit);
+      if (!c || !spymasterCandidates(w, f, 99).includes(c)) return no('That person cannot serve as spymaster.');
+      const left = cooling(P, 'spymaster', w, 90);
+      if (left) return no(`A new spymaster was named lately; the court will accept another in ${left} days.`);
+      setCool(P, 'spymaster', w);
+      d.spymaster = c.id; d.intel = [];
+      adjustRel(c, me.id, 15);
+      w.hist(c, `Named spymaster by ${name(me)}`, 'career');
+      return { ok: true, msg: `Named ${name(c)} spymaster (skill ${Math.round(spySkill(c) * 100)}%). The watch begins next season.` };
+    }
+    case 'plot': {
+      const intel = d.intel?.find((x) => x.plot === a.plot);
+      const p = w.ext.plots.find((x) => x.id === a.plot && x.faction === f.id);
+      if (!intel || !p) return no('Your spymaster knows of no such plot.');
+      if (!w.cById.has(p.leader) || w.cById.get(p.leader)!.faction !== f.id) {
+        d.intel = d.intel!.filter((x) => x.plot !== a.plot);
+        return no('Its leader is dead or gone from the realm; your spymaster will report if the plotting goes on under someone else.');
+      }
+      const res = crushPlot(w, f, p, intel.known, a.how);
+      if (res.ended) d.intel = d.intel!.filter((x) => x.plot !== a.plot);
+      else intel.known = intel.known.filter((id) => p.members.includes(id));
+      return { ok: true, msg: res.txt + (res.ended ? '' : ' The plot is not over: some conspirators are still free.') };
     }
     case 'law': {
       if (!allowedLaws(f).includes(a.law)) return no(`A ${govForm(f)} cannot adopt that law.`);
@@ -457,6 +517,136 @@ function ruleIn(w: World, P: PlayerLife, f: Faction, me: Citizen, d: NonNullable
   }
 }
 
+// ─── peace terms with towns ─────────────────────────────────────────────────
+/** What a town is worth at the peace table, in points of war score. */
+export function townPrice(s: Settlement): number { return Math.round(15 + (s._pop ?? 0) * 0.5 + s.buildings.length * 2); }
+/** How a court weighs terms: what it gains, how far ahead it stands, and what it must give up. */
+export function weighTerms(w: World, f: Faction, o: Faction, offer: number, cede: Settlement[], give: Settlement[]) {
+  const r = f.relations[o.id], t = o.relations[f.id];
+  const lead = (t?.warScore ?? 0) - (r?.warScore ?? 0); // how far they are ahead
+  const dur = r ? (w.tick - r.since) / DAYS_PER_YEAR : 0;
+  const gain = (offer > 0 ? Math.max(0, offer - 20) / 3 : 0) + give.reduce((a, s) => a + townPrice(s), 0);
+  const cost = cede.reduce((a, s) => a + townPrice(s), 0);
+  const score = gain + Math.max(0, -lead) - Math.max(0, lead) - cost;
+  const accepts = score >= 0 && (dur >= 1 || gain > 0) && !(lead >= 60 && gain === 0);
+  return { lead, dur, gain, cost, score, accepts };
+}
+function peaceTerms(w: World, f: Faction, o: Faction, d: NonNullable<Faction['decree']>, offer: number, cedeIds: number[], giveIds: number[]): Result {
+  const cede = cedeIds.map((id) => w.sById.get(id)).filter((s): s is Settlement => !!s && s.faction === o.id && s.id !== o.capital);
+  const give = giveIds.map((id) => w.sById.get(id)).filter((s): s is Settlement => !!s && s.faction === f.id && s.id !== f.capital);
+  if (cede.length !== cedeIds.length) return no('You can only demand their towns, and never their capital.');
+  if (give.length !== giveIds.length) return no('You can only offer your own towns, and never your capital.');
+  if (cede.length && give.length) return no('Demand towns or offer them, not both at once.');
+  const v = weighTerms(w, f, o, offer, cede, give);
+  if (!v.accepts) {
+    w.log('politics', 2, `The ${o.name} refused the ${f.adjective} terms for peace.`, { fac: o.id, set: f.capital });
+    const why = v.dur < 1 && v.gain === 0 ? 'the war is not yet a year old' : cede.length ? `${cede.map((s) => s.name).join(' and ')} would cost them ${v.cost} points of war score, and you lead by only ${Math.max(0, Math.round(-v.lead))}` : `they lead the war by ${Math.round(v.lead)} and what you offer is worth ${Math.round(v.gain)}`;
+    return no(`The ${o.name} refused: ${why}.`);
+  }
+  const cap = w.sById.get(f.capital);
+  if (offer > 0 && cap) {
+    const oc = w.sById.get(o.capital);
+    cap.treasury -= offer; book(cap, 'tribute', -offer);
+    if (oc) { oc.treasury += offer; book(oc, 'tribute', offer); }
+  }
+  for (const s of cede) cedeTown(w, s, o, f);
+  for (const s of give) cedeTown(w, s, f, o);
+  if (cede.length) { const t = ensureRelation(w, o, f); t.opinion = clamp(t.opinion - 12 * cede.length, -100, 100); }
+  const names = (l: Settlement[]) => l.map((s) => s.name).join(' and ');
+  makePeace(w, f, o, { tribute: false, note: cede.length ? `The ${o.adjective} cede ${names(cede)}.` : `The ${f.adjective} cede ${names(give)}.` });
+  clearOffer(d, o.id, 'peace');
+  return { ok: true, msg: `Made peace with the ${o.name}: ${cede.length ? `they cede ${names(cede)}` : `you cede ${names(give)}`}${offer ? `, and you pay ${offer} coins` : ''}.` };
+}
+
+/** Enemy towns the army could be sent against, with the odds as the generals see them. */
+export function campaignTargets(w: World, f: Faction) {
+  const out: { s: Settlement; o: Faction; dist: number; defense: number; strength: number; reach: boolean }[] = [];
+  const mine = (f._settlements ?? []);
+  // the army each of our towns would send (its strongest 70% of soldiers at home, as launchCampaigns does),
+  // in the same measure as a town's defence
+  const power = new Map<number, number>();
+  for (const s of mine) {
+    const ps = (s._res ?? []).filter((c) => c.prof === 'soldier' && c.army === undefined && c.health > 0.5 && !c.trip && c.id !== f.ruler).map((c) => soldierPower(w, c)).sort((a, b) => b - a);
+    power.set(s.id, ps.length >= 3 ? ps.slice(0, Math.ceil(ps.length * 0.7)).reduce((a, b) => a + b, 0) : 0);
+  }
+  for (const k in f.relations) {
+    if (f.relations[k].state !== 'war') continue;
+    const o = w.fById.get(+k);
+    if (!o || !alive(o)) continue;
+    for (const s of o._settlements ?? []) {
+      let dist = Infinity, reach = false, strength = 0;
+      for (const m of mine) {
+        const dd = Math.hypot(s.x - m.x, s.y - m.y);
+        if (dd < dist) dist = dd;
+        if (dd < 75 * w.fxOf(f.id).travel && w.reachable(f.id, m.x, m.y, s.x, s.y)) { reach = true; strength = Math.max(strength, power.get(m.id) ?? 0); }
+      }
+      out.push({ s, o, dist, defense: estDefense(w, s), strength, reach });
+    }
+  }
+  return out.sort((a, b) => Number(b.reach) - Number(a.reach) || a.dist - b.dist);
+}
+
+// ─── the spymaster ──────────────────────────────────────────────────────────
+export function spySkill(c: Citizen): number {
+  return clamp(0.2 + c.traits.int * 0.35 + c.skills.lore / 250 + c.skills.lead / 400 + Math.min(1, c.renown / 100) * 0.15, 0.1, 0.9);
+}
+export function spymasterOf(w: World, f: Faction): Citizen | undefined {
+  const id = f.decree?.spymaster;
+  const c = id !== undefined ? w.cById.get(id) : undefined;
+  return c && c.faction === f.id ? c : undefined;
+}
+export function spymasterCandidates(w: World, f: Faction, n = 8): Citizen[] {
+  const out: Citizen[] = [];
+  for (const s of f._settlements ?? []) for (const c of s._res ?? []) {
+    if (c.prof === 'child' || c.id === f.ruler || c.jailUntil > w.tick || c.army !== undefined || w.ageOf(c) < 18) continue;
+    if (w.ext.plots.some((p) => p.faction === f.id && p.leader === c.id)) continue; // a plotter will not be offered, though one may hide among the rest
+    out.push(c);
+  }
+  return out.sort((a, b) => spySkill(b) - spySkill(a) || a.id - b.id).slice(0, n);
+}
+
+/**
+ * Each season the spymaster watches the court. A plot is found with a chance that grows with the
+ * spymaster's skill and the plot's size; once found, more of its members come to light over time.
+ * Only true members are ever reported.
+ */
+function spymasterWatch(w: World, f: Faction, P: PlayerLife) {
+  const d = f.decree!;
+  const sm = spymasterOf(w, f);
+  if (d.spymaster !== undefined && !sm) {
+    const was = w.cById.get(d.spymaster) ?? w.archive.get(d.spymaster);
+    deed(w, P, `Lost the spymaster ${was ? name(was) : ''}${w.cById.has(d.spymaster) ? ', who left the realm' : ', who died'}; the court is unwatched.`);
+    d.spymaster = undefined;
+    d.intel = [];
+    return;
+  }
+  if (!sm) return;
+  const skill = spySkill(sm);
+  const r = w.rng;
+  const live = new Set(w.ext.plots.filter((p) => p.faction === f.id).map((p) => p.id));
+  d.intel = (d.intel ?? []).filter((x) => live.has(x.plot));
+  for (const p of w.ext.plots) {
+    if (p.faction !== f.id) continue;
+    const lead = w.cById.get(p.leader);
+    if (!lead || lead.faction !== f.id) { d.intel = d.intel.filter((x) => x.plot !== p.id); continue; } // dead with its leader: nothing to report
+    let intel = d.intel.find((x) => x.plot === p.id);
+    if (!intel) {
+      if (!r.chance(clamp(skill * (0.3 + p.members.length * 0.04), 0, 0.85))) continue;
+      intel = { plot: p.id, leader: p.leader, known: [p.leader], found: w.tick, seen: w.tick, strength: 0, loyal: 0, aim: p.aim };
+      d.intel.push(intel);
+      deed(w, P, `🗝 ${name(sm)} uncovered a conspiracy against you, led by ${name(lead)}.`);
+    }
+    // more names come to light, of those still living in the realm
+    const living = (id: number) => w.cById.get(id)?.faction === f.id;
+    for (const id of p.members) if (!intel.known.includes(id) && living(id) && r.chance(skill * 0.5)) intel.known.push(id);
+    intel.known = intel.known.filter((id) => p.members.includes(id) && living(id));
+    intel.leader = p.leader;
+    intel.strength = Math.round(plotStrength(w, p as Plot) * 10) / 10;
+    intel.loyal = Math.round(loyalStrength(w, f) * 10) / 10;
+    intel.seen = w.tick;
+  }
+}
+
 function clearOffer(d: NonNullable<Faction['decree']>, from: number, kind: 'peace' | 'alliance') {
   if (d.offers) d.offers = d.offers.filter((x) => !(x.from === from && x.kind === kind));
 }
@@ -483,6 +673,12 @@ export function rulerTick(w: World) {
       const r = f.relations[o.from];
       return w.tick - o.t < 90 && !!r && (o.kind === 'peace' ? r.state === 'war' : r.state === 'peace');
     });
+    // an order to march on a town lapses once it is taken or the war is over
+    if (d?.target !== undefined) {
+      const s = w.sById.get(d.target);
+      if (!s || f.relations[s.faction]?.state !== 'war') d.target = undefined;
+    }
+    if (d && w.tick % 30 === 0) spymasterWatch(w, f, P);
     return;
   }
   // the throne is lost: find out how, from what the world recorded
