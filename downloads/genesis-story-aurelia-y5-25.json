@@ -1,0 +1,453 @@
+{
+ "format": "genesis-story",
+ "version": 1,
+ "generator": "GENESIS Director",
+ "title": "Aurelia: years 5 to 25",
+ "world": {
+  "name": "Aurelia",
+  "seed": 234298408,
+  "code": "G1.Aurelia.3vhtt4.176x110.7.0.100.100.100.100.0.0.100"
+ },
+ "source": "history",
+ "range": {
+  "from": 480,
+  "to": 2970,
+  "fromDate": "Spring, Year 5",
+  "toDate": "Winter, Year 25"
+ },
+ "fps": 30,
+ "width": 1920,
+ "height": 1080,
+ "durationInFrames": 4311,
+ "scenes": [
+  {
+   "id": "o480",
+   "kind": "opening",
+   "t": 480,
+   "date": "Spring, Year 5",
+   "category": "world",
+   "importance": 3,
+   "title": "Aurelia",
+   "lines": [
+    "160 people lived in 9 settlements, under 8 peoples."
+   ],
+   "why": [],
+   "context": [],
+   "narration": "Spring of year 5. 160 people lived in 9 settlements, under 8 peoples.",
+   "camera": {
+    "x": 88,
+    "y": 55,
+    "zoom": 0,
+    "view": "map"
+   },
+   "cast": [],
+   "events": [],
+   "seconds": 7,
+   "from": 0,
+   "durationInFrames": 210
+  },
+  {
+   "id": "e412",
+   "kind": "event",
+   "t": 510,
+   "date": "Summer, Year 5",
+   "category": "economy",
+   "importance": 4,
+   "title": "Famine · Jya League",
+   "lines": [
+    "📉 Hard times in the Jya League: output per person fell 17% in a year, with famine in Tsauabad."
+   ],
+   "why": [
+    {
+     "id": 392,
+     "t": 461,
+     "date": "Winter, Year 4",
+     "txt": "Famine grips Tsauabad. The granaries are empty."
+    }
+   ],
+   "context": [
+    "The Jya League then counted 35 people."
+   ],
+   "narration": "Summer of year 5. Hard times in the Jya League: output per person fell 17% in a year, with famine in Tsauabad. Earlier, in the winter of year 4: Famine grips Tsauabad. The granaries are empty. The Jya League then counted 35 people.",
+   "camera": {
+    "x": 120.5,
+    "y": 32.5,
+    "zoom": 9,
+    "view": "town",
+    "settlement": 139
+   },
+   "cast": [],
+   "events": [
+    412
+   ],
+   "seconds": 18.5,
+   "from": 210,
+   "durationInFrames": 555
+  },
+  {
+   "id": "e445",
+   "kind": "event",
+   "t": 600,
+   "date": "Spring, Year 6",
+   "category": "religion",
+   "importance": 4,
+   "title": "Conversion · Shaphi Tribe",
+   "lines": [
+    "The Shaphi Tribe adopted the Way of Stoultshuesteos as its faith."
+   ],
+   "why": [],
+   "context": [
+    "The Shaphi Tribe then counted 27 people."
+   ],
+   "narration": "Spring of year 6. The Shaphi Tribe adopted the Way of Stoultshuesteos as its faith. The Shaphi Tribe then counted 27 people.",
+   "camera": {
+    "x": 66.5,
+    "y": 80.5,
+    "zoom": 8,
+    "view": "map",
+    "settlement": 171
+   },
+   "cast": [],
+   "events": [
+    445
+   ],
+   "seconds": 10.5,
+   "from": 765,
+   "durationInFrames": 315
+  },
+  {
+   "id": "e470",
+   "kind": "event",
+   "t": 692,
+   "date": "Winter, Year 6",
+   "category": "religion",
+   "importance": 4,
+   "title": "A new faith · Funtsuora",
+   "lines": [
+    "🔆 Puerouia Soaiis of Funtsuora proclaimed the Children of Poaudrouun, after living through the famine in Funtsuora."
+   ],
+   "why": [],
+   "context": [
+    "The realm then counted 23 people."
+   ],
+   "narration": "Winter of year 6. Puerouia Soaiis of Funtsuora proclaimed the Children of Poaudrouun, after living through the famine in Funtsuora. The realm then counted 23 people.",
+   "camera": {
+    "x": 140.5,
+    "y": 62.5,
+    "zoom": 8,
+    "view": "town",
+    "settlement": 51
+   },
+   "cast": [
+    {
+     "id": 67,
+     "name": "Puerouia Soaiis",
+     "role": "subject",
+     "alive": false
+    }
+   ],
+   "events": [
+    470
+   ],
+   "seconds": 12,
+   "from": 1080,
+   "durationInFrames": 360
+  },
+  {
+   "id": "e524",
+   "kind": "event",
+   "t": 967,
+   "date": "Spring, Year 9",
+   "category": "politics",
+   "importance": 4,
+   "title": "Conspiracy",
+   "lines": [
+    "Conspirators led by Nyuestuean Nyuezougreis moved against Gretsaa Lietsiin.",
+    "The coup of Nyuestuean Nyuezougreis against Gretsaa Lietsiin failed."
+   ],
+   "why": [],
+   "context": [
+    "The realm then counted 23 people."
+   ],
+   "narration": "Year 9, spring. Conspirators led by Nyuestuean Nyuezougreis moved against Gretsaa Lietsiin. The coup of Nyuestuean Nyuezougreis against Gretsaa Lietsiin failed. The realm then counted 23 people.",
+   "camera": {
+    "x": 77.11179040970858,
+    "y": 50.87910538103091,
+    "zoom": 7,
+    "view": "map"
+   },
+   "cast": [
+    {
+     "id": 27,
+     "name": "Nyuestuean Nyuezougreis",
+     "role": "subject",
+     "alive": false
+    }
+   ],
+   "events": [
+    523,
+    524
+   ],
+   "seconds": 12.4,
+   "from": 1440,
+   "durationInFrames": 372
+  },
+  {
+   "id": "e567",
+   "kind": "event",
+   "t": 1107,
+   "date": "Spring, Year 10",
+   "category": "death",
+   "importance": 4,
+   "title": "Famine",
+   "lines": [
+    "Governor of Groaton Krasuo Zhuirnshaio died at 37: starvation."
+   ],
+   "why": [],
+   "context": [
+    "The realm then counted 17 people."
+   ],
+   "narration": "Spring of year 10. Governor of Groaton Krasuo Zhuirnshaio died at 37: starvation. The realm then counted 17 people.",
+   "camera": {
+    "x": 70.30297730863094,
+    "y": 32.98303223662079,
+    "zoom": 9,
+    "view": "town",
+    "settlement": 535
+   },
+   "cast": [
+    {
+     "id": 183,
+     "name": "Krasuo Zhuirnshaio",
+     "role": "subject",
+     "alive": false
+    }
+   ],
+   "events": [
+    567
+   ],
+   "seconds": 9.3,
+   "from": 1812,
+   "durationInFrames": 279
+  },
+  {
+   "id": "e600",
+   "kind": "event",
+   "t": 1261,
+   "date": "Autumn, Year 11",
+   "category": "settlement",
+   "importance": 4,
+   "title": "A new town · Stueshai Tribe",
+   "lines": [
+    "🏕️ Broaith Nyuezougreis founded Tsuendvuburg, birthplace of the Stueshai Tribe."
+   ],
+   "why": [],
+   "context": [],
+   "narration": "Year 11, autumn. Broaith Nyuezougreis founded Tsuendvuburg, birthplace of the Stueshai Tribe.",
+   "camera": {
+    "x": 96.5,
+    "y": 82.5,
+    "zoom": 11,
+    "view": "town",
+    "settlement": 599
+   },
+   "cast": [
+    {
+     "id": 504,
+     "name": "Broaith Nyuezougreis",
+     "role": "subject",
+     "alive": false
+    }
+   ],
+   "events": [
+    600
+   ],
+   "seconds": 6.6,
+   "from": 2091,
+   "durationInFrames": 198
+  },
+  {
+   "id": "e670",
+   "kind": "event",
+   "t": 1589,
+   "date": "Spring, Year 14",
+   "category": "settlement",
+   "importance": 4,
+   "title": "A new town · Qeibou Tribe",
+   "lines": [
+    "🏕️ Jauqeiia Muekreiin founded Hevia, birthplace of the Qeibou Tribe.",
+    "Jauqeiia Muekreiin fulfilled a lifelong dream: to grow rich."
+   ],
+   "why": [],
+   "context": [],
+   "narration": "Spring of year 14. Jauqeiia Muekreiin founded Hevia, birthplace of the Qeibou Tribe. Jauqeiia Muekreiin fulfilled a lifelong dream: to grow rich.",
+   "camera": {
+    "x": 113.5,
+    "y": 37.5,
+    "zoom": 11,
+    "view": "town",
+    "settlement": 669
+   },
+   "cast": [
+    {
+     "id": 146,
+     "name": "Jauqeiia Thauxeia",
+     "role": "subject",
+     "alive": true
+    }
+   ],
+   "events": [
+    670,
+    675
+   ],
+   "seconds": 10.5,
+   "from": 2289,
+   "durationInFrames": 315
+  },
+  {
+   "id": "e745",
+   "kind": "event",
+   "t": 2010,
+   "date": "Winter, Year 17",
+   "category": "war",
+   "importance": 5,
+   "title": "War is declared",
+   "lines": [
+    "⚔️ The Poashri Tribe declared war on the Qeibou Tribe (religious zeal)."
+   ],
+   "why": [],
+   "context": [
+    "The realm then counted 32 people."
+   ],
+   "narration": "Year 17, winter. The Poashri Tribe declared war on the Qeibou Tribe (religious zeal). The realm then counted 32 people.",
+   "camera": {
+    "x": 113.5,
+    "y": 37.5,
+    "zoom": 9,
+    "view": "map",
+    "settlement": 669
+   },
+   "cast": [],
+   "events": [
+    745
+   ],
+   "seconds": 9.7,
+   "from": 2604,
+   "durationInFrames": 291
+  },
+  {
+   "id": "e813",
+   "kind": "event",
+   "t": 2445,
+   "date": "Summer, Year 21",
+   "category": "politics",
+   "importance": 5,
+   "title": "Power · Poashri Commune",
+   "lines": [
+    "⚖️ The Poashri Tribe became a republic: in hard times, merchants and commoners demanded a say. Succession: the citizens vote.",
+    "The Poashri Tribe proclaims itself the Poashri Commune.",
+    "🗳️ The Poashri Commune held an election: Voustpun Phauai won with 50% of the vote, ahead of Vioaa Tsapueus (33%). The sitting Elder was voted out after hard times."
+   ],
+   "why": [
+    {
+     "id": 739,
+     "t": 1980,
+     "date": "Autumn, Year 17",
+     "txt": "📉 Hard times in the Poashri Tribe: output per person fell 16% in a year."
+    }
+   ],
+   "context": [
+    "The Poashri Commune then counted 11 people."
+   ],
+   "narration": "Year 21, summer. The Poashri Tribe became a republic: in hard times, merchants and commoners demanded a say. Succession: the citizens vote. The Poashri Tribe proclaims itself the Poashri Commune. The Poashri Commune held an election: Voustpun Phauai won with 50% of the vote, ahead of Vioaa Tsapueus (33%). The sitting Elder was voted out after hard times. Earlier, in the autumn of year 17: Hard times in the Poashri Tribe: output per person fell 16% in a year. The Poashri Commune then counted 11 people.",
+   "camera": {
+    "x": 140.5,
+    "y": 62.5,
+    "zoom": 7,
+    "view": "town",
+    "settlement": 51
+   },
+   "cast": [
+    {
+     "id": 63,
+     "name": "Voustpun Phauai",
+     "role": "also",
+     "alive": false
+    }
+   ],
+   "events": [
+    813,
+    814,
+    815
+   ],
+   "seconds": 24,
+   "from": 2895,
+   "durationInFrames": 720
+  },
+  {
+   "id": "e873",
+   "kind": "event",
+   "t": 2877,
+   "date": "Winter, Year 24",
+   "category": "discovery",
+   "importance": 4,
+   "title": "Discovery · Fohoa Tribe",
+   "lines": [
+    "⛏️ The Fohoa Tribe discovered Mining thanks to the scholar Hoskiaus Gaigaeraeum. A first in the world!"
+   ],
+   "why": [],
+   "context": [
+    "The Fohoa Tribe then counted 56 people."
+   ],
+   "narration": "Year 24, winter. The Fohoa Tribe discovered Mining thanks to the scholar Hoskiaus Gaigaeraeum. A first in the world! The Fohoa Tribe then counted 56 people.",
+   "camera": {
+    "x": 6.5,
+    "y": 38.5,
+    "zoom": 9,
+    "view": "town",
+    "settlement": 2
+   },
+   "cast": [
+    {
+     "id": 434,
+     "name": "Hoskiaus Gaigaeraeum",
+     "role": "subject",
+     "alive": true
+    }
+   ],
+   "events": [
+    873
+   ],
+   "seconds": 12,
+   "from": 3615,
+   "durationInFrames": 360
+  },
+  {
+   "id": "c2970",
+   "kind": "closing",
+   "t": 2970,
+   "date": "Winter, Year 25",
+   "category": "world",
+   "importance": 3,
+   "title": "Aurelia, year 25",
+   "lines": [
+    "138 people lived in 7 settlements, under 6 peoples.",
+    "In 21 years their number had fallen from 160 to 138."
+   ],
+   "why": [],
+   "context": [],
+   "narration": "Winter of year 25. 138 people lived in 7 settlements, under 6 peoples. In 21 years their number had fallen from 160 to 138.",
+   "camera": {
+    "x": 88,
+    "y": 55,
+    "zoom": 0,
+    "view": "map"
+   },
+   "cast": [],
+   "events": [],
+   "seconds": 11.2,
+   "from": 3975,
+   "durationInFrames": 336
+  }
+ ]
+}

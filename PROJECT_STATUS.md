@@ -8,7 +8,7 @@ All numbers below were measured on this machine (Windows 11, Node via `tsx`, Edg
 | Command | What it checks |
 |---|---|
 | `npx tsc --noEmit` | Typecheck (src, tools, tests) |
-| `npm test` | 79 tests: determinism, save/load continuity, invariants, migration (v3/v4 to v5), split-day equivalence, economy, individuals, politics, history, divine powers, world codes, snapshots, municipal budgets, Mortal Mode, Ruler Mode (with army orders, peace terms and the spymaster), town plans, Director stories, settings and the music's response to the world |
+| `npm test` | 80 tests: determinism, save/load continuity, invariants, migration (v3/v4 to v5), split-day equivalence, economy, individuals, politics, history, divine powers, world codes, snapshots, municipal budgets, Mortal Mode, Ruler Mode (with army orders, peace terms and the spymaster), town plans, Director stories, settings and the music's response to the world |
 | `npm run build` | Production bundle |
 | `npm run balance -- [years] [seeds] [aggression]` | Multi-seed long run with warnings for runaway food, saturated mood, hunger, collapse; optional rulers' temper |
 | `npm run bench -- 500,2000,5000,10000,25000 --ticks 200 --json out.json` | Scaling benchmark |
@@ -47,7 +47,8 @@ All numbers below were measured on this machine (Windows 11, Node via `tsx`, Edg
 | 6aac50b | 3.0 Phase 3: settlement view |
 | 9938eff | 3.0 Phase 5: Director Mode |
 | 4eace40 | 3.0 Phase 6: menus, onboarding, settings, sound |
-| (this commit) | 3.0 Ruler Mode depth: army orders, peace terms with towns, spymaster and plots |
+| 396c746 | 3.0 Ruler Mode depth: army orders, peace terms with towns, spymaster and plots |
+| (this commit) | Prophet founding lines read as prose ("after living through the famine") |
 
 ## Features by area
 
@@ -515,7 +516,7 @@ Those with the army, migrating or travelling are listed as away. Lots keep their
 - The story files have not been rendered through Remotion or HyperFrames: neither is installed or a dependency. `docs/STORY_FORMAT.md` shows how the fields map to a Remotion `<Sequence>` or a HyperFrames clip, as a sketch.
 - Pictures exist only for shots filmed live. Scenes of a past span carry a camera and no picture.
 - Recorded causes are sparse (about 1 in 20 major events has one), so most scenes have no "Earlier" lines.
-- Some event texts carry the simulation's awkward phrasing, which is quoted as logged. For example, "proclaimed …, after lived through the famine" comes from `society.ts` and is left as it is.
+- Event texts are quoted as logged. (The prophet line "proclaimed …, after lived through the famine" has since been fixed; see "Founding-line wording".)
 - The director doesn't change speed by itself. It only starts the world if it was paused.
 
 ### Phase 6: menus, onboarding, settings, sound (done)
@@ -589,10 +590,30 @@ Those with the army, migrating or travelling are listed as away. Lots keep their
 - The tour stops at fixed screen elements. It doesn't teach any mode's actions; the help and the welcome screen describe them.
 - Settings are per browser. There are no profiles, and they aren't in save files.
 
+## Founding-line wording (done)
+When someone founds a faith, the chronicle names the hardship behind it, taken from that person's heaviest bad memory. Memories are written in the person's own voice ("Lived through the famine in Nyaeholt"), and the old line only lowercased the first letter, giving "proclaimed …, after lived through the famine in Nyaeholt".
+
+- `afterClause` in `src/sim/society.ts` turns the memory into a clause that follows "after":
+  - a leading past-tense verb becomes a gerund ("living through", "surviving", "mourning");
+  - a passive one gets "being" ("being robbed of the throne by …");
+  - "our" becomes "their";
+  - "Mourned X (cause)" drops the bracketed cause and becomes "mourning X";
+  - lines that begin with a name are kept as written ("Aria was killed by …").
+- Only the wording changes. The memory chosen and the event it names are the same as before.
+
+**Checks**:
+- New unit test (people.test.ts): twelve memory forms, plus every founding line of a 60-year run; `npm test` 80 of 80 pass.
+- New 40-year state hashes, because the logged text is part of the saved state: seed 11 `e81e2471`, seed 4242 `d3d50f73`, seed 777 `6b51f561` (were `888e6d1f`, `9f08318f`, `2678b7a9`).
+- The saved worlds of all three seeds were compared line by line against the previous commit. Every differing line is a founding line (16, 10 and 18 lines), and each differs only in the word after "after". The rest of the history is identical.
+- Sample lines: "proclaimed the Way of Dynaukrauun, after living through the famine in Nyaeholt"; "proclaimed the Nyaeqyun Mysteries, after mourning Yakhaea".
+- Browser tests: replay, browser, polish, powers and mortal pass. The director test failed once in 23 runs and passed the other 22. The failing check wasn't captured, so its cause is not known. This change only alters text, and the director's "proclaimed" pattern still matches.
+
+**Limits**: the converter knows the memory forms the simulation writes today. A new memory text starting with an unlisted verb would pass through unchanged.
+
 ## Continuation point
-GENESIS 3.0: Phases 0 to 6 and Ruler Mode depth are done. Next, in order:
-1. Fix the "after lived through" phrasing in `society.ts`. It changes logged text, so it needs new replay hashes.
-2. Town view depth: people walking between places during the day; a layout that follows the land.
-3. Mode-specific first steps: a short guided first action in Mortal, Ruler and Director modes.
-4. Ruler Mode: generals and splitting armies; the spymaster's reach abroad.
+GENESIS 3.0: Phases 0 to 6, Ruler Mode depth and the founding-line wording are done. Next, in order:
+1. Town view depth: people walking between places during the day; a layout that follows the land.
+2. Mode-specific first steps: a short guided first action in Mortal, Ruler and Director modes.
+3. Ruler Mode: generals and splitting armies; the spymaster's reach abroad.
+4. Find the rare director-test failure (1 in 23 runs) and make it report which check failed.
 5. The old continuation items: diff-based undo; the Web Worker, following the protocol above; removing the unused `chronicleDialog`.

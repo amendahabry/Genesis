@@ -192,6 +192,29 @@ function settle(w: World, m: Migration, idx: number, giveUp = false) {
 }
 
 // ─── religion ────────────────────────────────────────────────────────────────
+const GERUND: Record<string, string> = {
+  Lived: 'living', Endured: 'enduring', Survived: 'surviving', Fell: 'falling', Fled: 'fleeing', Saw: 'seeing',
+  Suffered: 'suffering', Began: 'beginning', Mourned: 'mourning', Witnessed: 'witnessing', Felt: 'feeling',
+  Was: 'being', Beaten: 'being beaten', Robbed: 'being robbed', Exiled: 'being exiled', Imprisoned: 'being imprisoned',
+  Dismissed: 'being dismissed', Called: 'being called', Converted: 'being converted', Never: 'never',
+};
+/**
+ * Turns a remembered line, written in a person's own voice ("Lived through the famine in Ashford"),
+ * into a clause that can follow "after" in a chronicle ("living through the famine in Ashford").
+ * Only the wording changes: the remembered event is kept as it was recorded.
+ */
+export function afterClause(txt: string): string {
+  let s = txt.replace(/ \([^)]*\)$/, '').replace(/\bour\b/g, 'their').replace(/^Our\b/, 'Their');
+  if (s.startsWith('Never managed ')) return 'never managing ' + s.slice(14);
+  if (s.startsWith('Caravan robbed ')) return 'their caravan was robbed ' + s.slice(15);
+  if (s.startsWith('Defeat at ')) return 'the defeat at ' + s.slice(10);
+  const sp = s.indexOf(' ');
+  const first = sp < 0 ? s : s.slice(0, sp);
+  if (GERUND[first]) return GERUND[first] + s.slice(first.length);
+  if (/^(The|Their|A|An)\b/.test(first)) return first.toLowerCase() + s.slice(first.length);
+  return s; // begins with a name: "Aria was killed by …"
+}
+
 export function maybeFoundReligion(w: World, c: Citizen, s: Settlement) {
   const t = c.traits;
   if (t.pie < 0.62 || t.cha < 0.45 || w.ageOf(c) < 20) return;
@@ -221,7 +244,7 @@ export function maybeFoundReligion(w: World, c: Citizen, s: Settlement) {
   c.goal = { k: 'faith', since: w.tick, progress: 0 };
   const why = c.mem.filter((m) => m.v < 0).sort((a, b) => b.w - a.w)[0];
   w.hist(c, `Received a revelation and founded ${rel.name}`, 'faith');
-  w.log('religion', 4, `🔆 ${c.name} ${c.surname} of ${s.name} proclaimed ${rel.name}${why ? `, after ${why.txt.charAt(0).toLowerCase() + why.txt.slice(1)}` : ''}.${old >= 0 ? ' A schism!' : ''}`, { cit: c.id, set: s.id, fac: c.faction });
+  w.log('religion', 4, `🔆 ${c.name} ${c.surname} of ${s.name} proclaimed ${rel.name}${why ? `, after ${afterClause(why.txt)}` : ''}.${old >= 0 ? ' A schism!' : ''}`, { cit: c.id, set: s.id, fac: c.faction });
   for (const id of [c.spouse, ...c.children]) {
     const k = w.cById.get(id);
     if (k && k.home === c.home) { k.religion = rel.id; k.faith = 0.6; }

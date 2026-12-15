@@ -64,3 +64,25 @@ test('individual state survives save and load', () => {
   }
   assert.deepEqual(w2.ext.crimeLog, w.ext.crimeLog);
 });
+
+test('a prophet\'s founding line reads as prose and keeps the remembered event', async () => {
+  const { afterClause } = await import('../src/sim/society');
+  const cases: [string, string][] = [
+    ['Lived through the famine in Ashford', 'living through the famine in Ashford'],
+    ['Survived the great flood at Ford', 'surviving the great flood at Ford'],
+    ['Fell ill with the Red Cough', 'falling ill with the Red Cough'],
+    ['Mourned Aria (fell in battle at Ford)', 'mourning Aria'],
+    ['Aria was killed by Bel Dun', 'Aria was killed by Bel Dun'],
+    ['The Varish attacked our people', 'the Varish attacked their people'],
+    ['Our uprising in Ford was crushed', 'their uprising in Ford was crushed'],
+    ['Robbed of the throne by Bel Dun', 'being robbed of the throne by Bel Dun'],
+    ['Was turned down by Aria', 'being turned down by Aria'],
+    ['Caravan robbed near Ford by Bel Dun', 'their caravan was robbed near Ford by Bel Dun'],
+    ['Defeat at Ford', 'the defeat at Ford'],
+    ['Never managed to found a town', 'never managing to found a town'],
+  ];
+  for (const [mem, want] of cases) assert.equal(afterClause(mem), want);
+  // In a real run, no founding line uses the remembered sentence's own past-tense verb after "after".
+  const lines = [...w.chronicle, ...w.events].filter((e) => /proclaimed/.test(e.txt) && /, after /.test(e.txt));
+  for (const e of lines) assert.doesNotMatch(e.txt, /, after (lived|endured|survived|fell|fled|saw|suffered|began|mourned|was |beaten|robbed|exiled|imprisoned)\b/i, e.txt);
+});
