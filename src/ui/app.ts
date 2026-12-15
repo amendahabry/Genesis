@@ -8,6 +8,9 @@ import { possess, release, act, playerCitizen, type Act } from '../sim/mortal';
 import { lifeHud, lifeDialog, chooseLifeDialog, deathDialog, type LifeTab } from './mortal';
 import { TownOverlay } from './townview';
 import { Director, directorHud, storyDialog } from './director';
+import { loadSettings, storeSettings, type Settings } from './settings';
+import { Sound } from './audio';
+import { welcomeDialog, menuDialog, settingsDialog, Tour, TOUR, type MenuItem } from './onboard';
 import { realmHud, realmDialog, chooseRealmDialog, fallDialog, REALM_KEYS, type RealmTab } from './ruler';
 import { rule, takeThrone, enterRule, throneOf, type RulerAct } from '../sim/ruler';
 import type { GameMode } from '../sim/types';
@@ -91,18 +94,36 @@ export class App {
   fallSeen = -1;
   town?: TownOverlay;
   director?: Director;
+  settings: Settings = loadSettings();
+  sound = new Sound(this.settings, () => this.w);
+  tour?: Tour;
 
   async boot() {
     this.buildStatic();
     this.bindInput();
+    // sound may only start after the player does something
+    const unlock = () => this.sound.unlock();
+    window.addEventListener('pointerdown', unlock, true);
+    window.addEventListener('keydown', unlock, true);
+    this.applySettings(this.settings, false);
+    await this.showTitle();
+  }
+
+  /** The title screen: continue, a new world, quick start, saves, settings, how to play. */
+  async showTitle() {
     const slots = await listSlots().catch(() => []);
     const auto = slots.find((s) => s.id === 'autosave');
+    const live = this.w ? `${esc(this.w.settings.name)}, Year ${this.w.year}` : '';
     const btns = $('#title-btns');
-    btns.innerHTML = `${auto ? `<button class="primary" id="t-cont">Continue · ${esc(auto.world)}, Year ${auto.year}</button>` : ''}<button class="${auto ? '' : 'primary'}" id="t-new">✦ Create a new world</button><button id="t-quick">Quick start</button>${slots.length ? '<button id="t-load">Load a saved world</button>' : ''}`;
+    const cont = live || auto ? `<button class="primary" id="t-cont">Continue · ${live || `${esc(auto!.world)}, Year ${auto!.year}`}</button>` : '';
+    btns.innerHTML = `${cont}<button class="${cont ? '' : 'primary'}" id="t-new">✦ Create a new world</button><button id="t-quick">Quick start</button>${slots.length ? '<button id="t-load">Load a saved world</button>' : ''}<div class="t-row"><button id="t-set">⚙ Settings</button><button id="t-help">❔ How to play</button></div>`;
     $('#t-new').addEventListener('click', () => newWorldDialog((s) => this.start(s), true));
     $('#t-quick').addEventListener('click', () => this.start({ name: 'Aurelia', seed: Math.floor(Math.random() * 1e9), width: 176, height: 110, tribes: 7, seaLevel: 0, fertility: 1, disasterRate: 1, plagueRate: 1 }));
-    $('#t-cont')?.addEventListener('click', () => this.loadId('autosave'));
+    $('#t-cont')?.addEventListener('click', () => { if (live) { this.hideTitle(); this.setSpeed(this.titleSpeed); } else this.loadId('autosave'); });
     $('#t-load')?.addEventListener('click', () => this.openSaves());
+    $('#t-set').addEventListener('click', () => this.openSettings());
+    $('#t-help').addEventListener('click', () => helpDialog());
+    $('#title-screen').classList.remove('gone');
   }
 
   hideTitle() { $('#title-screen').classList.add('gone'); }
@@ -112,6 +133,53 @@ export class App {
     const t0 = performance.now();
     this.setWorld(createWorld(s));
     toast(`✦ ${esc(s.name)} was born (seed ${s.seed}) in ${Math.round(performance.now() - t0)} ms`);
+    if (this.settings.askMode) welcomeDialog(this.w, !this.settings.toured, (m, tour) => { this.setGameMode(m); if (tour) this.startTour(); });
+    else if (!this.settings.toured) this.startTour();
+  }
+
+  // ─── settings, menu, tour ───────────────────────────────────────────────
+  applySettings(s: Settings, store = true) {
+    this.settings = s;
+    if (store) storeSettings(s);
+    this.sound.apply(s);
+    document.body.classList.toggle('reduce-motion', s.reduceMotion);
+    if (this.r) this.r.instant = s.reduceMotion;
+    const lp = document.getElementById('ly-pause') as HTMLInputElement | null;
+    if (lp) lp.checked = s.pauseOnWar;
+  }
+  openSettings() {
+    settingsDialog(this.settings, (s) => this.applySettings(s), { testSound: () => { this.sound.unlock(); this.sound.sfx('crown'); }, tour: this.w ? () => this.startTour() : undefined });
+  }
+  openMenu() {
+    if (!this.w) return;
+    menuDialog(this.w, (k: MenuItem) => {
+      if (k === 'save') this.quickSave();
+      else if (k === 'saves') this.openSaves();
+      else if (k === 'settings') this.openSettings();
+      else if (k === 'help') helpDialog();
+      else if (k === 'tour') this.startTour();
+      else if (k === 'new') newWorldDialog((s) => this.start(s), true);
+      else if (k === 'title') void this.toTitle();
+    });
+  }
+  /** The speed the world had when the player went to the title screen, restored on Continue. */
+  titleSpeed = 0;
+  async toTitle() {
+    this.titleSpeed = this.speed;
+    this.setSpeed(0);
+    this.tour?.end(true);
+    if (this.w) await this.autosave(true);
+    await this.showTitle();
+  }
+  startTour() {
+    this.tour?.end(true);
+    const was = this.speed;
+    this.setSpeed(0);
+    this.tour = new Tour(TOUR, () => {
+      this.tour = undefined;
+      if (!this.settings.toured) this.applySettings({ ...this.settings, toured: true });
+      this.setSpeed(was || this.settings.startSpeed);
+    });
   }
 
   momentDecade = 0;
@@ -136,6 +204,7 @@ export class App {
     const mode = this.r?.mode ?? 'terrain';
     this.r = new Renderer(canvas, w);
     this.r.mode = mode;
+    this.r.instant = this.settings.reduceMotion;
     this.r.resize();
     this.r.fit();
     if (!this.town) this.town = new TownOverlay($('#mapwrap'), w, (id) => this.select({ kind: 'citizen', id }, true));
@@ -149,7 +218,7 @@ export class App {
     this.feedDirty = this.insDirty = true;
     this.renderModes();
     if (!this.running) { this.running = true; requestAnimationFrame((t) => this.frame(t)); }
-    this.setSpeed(2);
+    this.setSpeed(this.settings.startSpeed);
     this.mourned = w.ext.player?.ended?.id ?? -1;
     this.fallSeen = w.ext.player?.fell?.t ?? -1;
     this.setGameMode(w.ext.mode ?? 'god', true);
@@ -320,7 +389,8 @@ export class App {
       const b = (e.target as HTMLElement).closest('[data-power]') as HTMLElement | null;
       if (b) this.setPower(b.dataset.power as PowerId);
     });
-    $('#layers').innerHTML = `<label><input type="checkbox" id="ly-cit" checked> Citizens</label><label><input type="checkbox" id="ly-lab" checked> Labels</label><label><input type="checkbox" id="ly-rt" checked> Trade routes</label><label><input type="checkbox" id="ly-wx" checked> Weather</label><label><input type="checkbox" id="ly-pause"> Pause on wars</label>`;
+    $('#layers').innerHTML = `<label><input type="checkbox" id="ly-cit" checked> Citizens</label><label><input type="checkbox" id="ly-lab" checked> Labels</label><label><input type="checkbox" id="ly-rt" checked> Trade routes</label><label><input type="checkbox" id="ly-wx" checked> Weather</label><label><input type="checkbox" id="ly-pause"${this.settings.pauseOnWar ? ' checked' : ''}> Pause on wars</label>`;
+    $('#ly-pause').addEventListener('change', (e) => this.applySettings({ ...this.settings, pauseOnWar: (e.target as HTMLInputElement).checked }));
     $('#feedfilters').innerHTML = FEED_FILTERS.map((f) => `<button data-ff="${f.id}" class="${f.id === 'all' ? 'on' : ''}">${f.label}</button>`).join('');
     $('#feedfilters').addEventListener('click', (e) => {
       const b = (e.target as HTMLElement).closest('[data-ff]') as HTMLElement | null;
@@ -402,7 +472,7 @@ export class App {
   bindInput() {
     const canvas = $('#map') as HTMLCanvasElement;
     window.addEventListener('resize', () => this.r?.resize());
-    document.querySelectorAll('[data-speed]').forEach((b) => b.addEventListener('click', () => this.setSpeed(+(b as HTMLElement).dataset.speed!)));
+    document.querySelectorAll('[data-speed]').forEach((b) => b.addEventListener('click', () => { this.setSpeed(+(b as HTMLElement).dataset.speed!); this.sound.sfx('click'); }));
     $('#modes').addEventListener('click', (e) => {
       const b = (e.target as HTMLElement).closest('[data-mode]') as HTMLElement | null;
       if (b) this.setMode(b.dataset.mode as MapMode);
@@ -415,7 +485,7 @@ export class App {
     });
     $('#gamemodes').addEventListener('click', (e) => {
       const b = (e.target as HTMLElement).closest('[data-gm]') as HTMLElement | null;
-      if (b && this.w) this.setGameMode(b.dataset.gm as GameMode);
+      if (b && this.w) { this.setGameMode(b.dataset.gm as GameMode); this.sound.sfx('click'); }
     });
     $('#lifehud').addEventListener('click', (e) => {
       const r = (e.target as HTMLElement).closest('[data-realm]') as HTMLElement | null;
@@ -582,6 +652,7 @@ export class App {
     window.addEventListener('keydown', (e) => {
       if ((e.target as HTMLElement).closest('input,select,textarea')) return;
       if (!this.w) return;
+      if (!document.getElementById('title-screen')!.classList.contains('gone')) return; // the title screen covers the world
       if (e.ctrlKey && e.key.toLowerCase() === 's') { e.preventDefault(); this.quickSave(); return; }
       if (e.ctrlKey && e.key.toLowerCase() === 'z') { e.preventDefault(); if (!modalOpen() && this.gameMode === 'god') this.undo(); return; }
       if (e.shiftKey && !e.ctrlKey && !e.altKey && !modalOpen()) {
@@ -596,7 +667,12 @@ export class App {
       else if (k === '0') this.setSpeed(0);
       else if (k === 'escape' && this.town?.isOpen) this.closeTown();
       else if (k === 'v') { if (this.town?.isOpen) this.closeTown(); else this.openTown(); }
-      else if (k === 'escape') { if (this.power !== 'inspect') this.setPower('inspect'); else this.select({ kind: 'world' }); this.follow = false; }
+      else if (k === 'escape') {
+        if (this.power !== 'inspect') this.setPower('inspect');
+        else if (this.sel.kind !== 'world' || this.follow) this.select({ kind: 'world' });
+        else this.openMenu(); // nothing left to cancel: the menu
+        this.follow = false;
+      }
       else if (k === 'f' && this.sel.kind === 'citizen') this.follow = !this.follow;
       else if (this.gameMode === 'mortal' && (k === 'j' || k === 'b' || k === 'n' || k === 'u' || k === 'l')) this.openLife(({ j: 'work', b: 'market', n: 'people', u: 'journey', l: 'story' } as const)[k]);
       else if (this.gameMode === 'mortal' && k === 'enter') this.findPlayer();
@@ -734,11 +810,23 @@ export class App {
   // ─── events & feed ──────────────────────────────────────────────────────
   onEvent(e: WorldEvent) {
     this.feedDirty = true;
-    if (e.imp >= 5 && this.gameMode !== 'director') { // the director captions what matters itself
+    this.sound.onEvent(e, this.follows());
+    if (e.imp >= 5 && this.gameMode !== 'director' && this.settings.eventToasts) { // the director captions what matters itself
       const starts = e.txt.codePointAt(0)! > 0x2000;
       toast(`${starts ? '' : CAT_ICON[e.cat] + ' '}${esc(e.txt)}`, e.cat === 'war' ? 'war' : 'major');
     }
     if (e.cat === 'war' && e.imp >= 5 && ($('#ly-pause') as HTMLInputElement)?.checked && e.txt.includes('declared war')) this.setSpeed(0);
+  }
+
+  /** People whose lesser moments still deserve a sound: bookmarks and the life you live. */
+  private followSet?: { t: number; set: Set<number> };
+  follows() {
+    if (this.followSet && this.followSet.t === this.w.tick) return this.followSet.set;
+    const set = new Set<number>(this.w.ext.bookmarks);
+    const p = this.w.ext.player;
+    if (p && p.cit >= 0) set.add(p.cit);
+    this.followSet = { t: this.w.tick, set };
+    return set;
   }
 
   renderFeed() {
@@ -788,6 +876,7 @@ export class App {
     if (what === 'diplo') diplomacyDialog(this.w);
     if (what === 'people') peopleDialog(this.w);
     if (what === 'help') helpDialog();
+    if (what === 'menu') this.openMenu();
     if (what === 'save') this.openSaves();
     if (what === 'moments') momentsDialog(this.w, {
       mark: async (name) => { await recordMoment(this.w, 'marked', name, (w) => this.snapshotJson(w)); toast(`📌 Marked: ${esc(name)}`); },
@@ -934,7 +1023,7 @@ export class App {
     const insPeriod = this.insHover ? 1500 : 500;
     if (this.insDirty && !this.insPress && t - this.lastIns > insPeriod && !window.getSelection()?.toString()) this.renderInspector();
     this.renderMs = this.renderMs * 0.9 + (performance.now() - r0) * 0.1;
-    if (t - this.lastAuto > 180000) { this.lastAuto = t; this.autosave(true); }
+    if (this.settings.autosaveMin && t - this.lastAuto > this.settings.autosaveMin * 60000) { this.lastAuto = t; this.autosave(true); }
     // keep a moment every decade of history
     const decade = Math.floor(this.w.year / MOMENT_EVERY_YEARS);
     if (decade > this.momentDecade) {

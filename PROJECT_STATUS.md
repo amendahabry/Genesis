@@ -8,7 +8,7 @@ All numbers below were measured on this machine (Windows 11, Node via `tsx`, Edg
 | Command | What it checks |
 |---|---|
 | `npx tsc --noEmit` | Typecheck (src, tools, tests) |
-| `npm test` | 72 tests: determinism, save/load continuity, invariants, migration (v3/v4 to v5), split-day equivalence, economy, individuals, politics, history, divine powers, world codes, snapshots, municipal budgets, Mortal Mode, Ruler Mode, town plans, Director stories |
+| `npm test` | 75 tests: determinism, save/load continuity, invariants, migration (v3/v4 to v5), split-day equivalence, economy, individuals, politics, history, divine powers, world codes, snapshots, municipal budgets, Mortal Mode, Ruler Mode, town plans, Director stories, settings and the music's response to the world |
 | `npm run build` | Production bundle |
 | `npm run balance -- [years] [seeds] [aggression]` | Multi-seed long run with warnings for runaway food, saturated mood, hunger, collapse; optional rulers' temper |
 | `npm run bench -- 500,2000,5000,10000,25000 --ticks 200 --json out.json` | Scaling benchmark |
@@ -23,6 +23,7 @@ All numbers below were measured on this machine (Windows 11, Node via `tsx`, Edg
 | `node tools/ruler-test.mjs <outdir>` | Plays Ruler Mode in the real app: take a throne, tax, budget, levy and building decrees (checked against the towns a season later), a gift, war and envoys for peace, save/reload, no war declared by the court on its own, abdication and living on |
 | `node tools/town-test.mjs <outdir>` | Walks a town in the real app: opens it from the panel, clicks a home, a person, a building and a field and checks each against the world, zoom, frame rate with the town open while the world runs, Esc and V |
 | `node tools/director-test.mjs <outdir>` | Plays Director Mode in the real app: captions and camera checked against the events, town cuts, hold and skip, interludes, pictures, reel and history exported as story files and checked against the world, frame rate, leaving the mode |
+| `node tools/polish-test.mjs <outdir>` | A first-time player in the real app: title screen and settings, sound on the first click, welcome screen and tour, music following the world, event sounds, frame rate with sound, every setting taking effect and surviving a reload, the menu, title screen and back |
 | `node tools/replay-test.mjs <outdir>` | Presets, world codes, starting conditions; marks a Moment, returns to it and checks the same history replays |
 
 ## Milestones (local commits only, nothing pushed)
@@ -44,7 +45,8 @@ All numbers below were measured on this machine (Windows 11, Node via `tsx`, Edg
 | ccbb418 | 3.0 Phases 1-2: game modes (God, Observer, Mortal) and Mortal Mode |
 | 1f35159 | 3.0 Phase 4: Ruler Mode |
 | 6aac50b | 3.0 Phase 3: settlement view |
-| (this commit) | 3.0 Phase 5: Director Mode |
+| 9938eff | 3.0 Phase 5: Director Mode |
+| (this commit) | 3.0 Phase 6: menus, onboarding, settings, sound |
 
 ## Features by area
 
@@ -424,10 +426,81 @@ Those with the army, migrating or travelling are listed as away. Lots keep their
 - Some event texts carry the simulation's awkward phrasing, which is quoted as logged. For example, "proclaimed …, after lived through the famine" comes from `society.ts` and is left as it is.
 - The director doesn't change speed by itself. It only starts the world if it was paused.
 
+### Phase 6: menus, onboarding, settings, sound (done)
+
+**Menus.**
+- The title screen offers: Continue (the autosave, or the world left running), Create a new world, Quick start, Load, Settings, and How to play.
+- In a world, **☰** in the top bar, or **Esc** with nothing left to cancel, opens the menu: Resume, Save now, Saves and files, Settings, How to play, Take the tour, New world, Title screen.
+- Going to the title screen first autosaves and pauses. Continue returns at exactly the speed the world was left at.
+- Keys don't reach the world while the title screen covers it.
+
+**Onboarding** (`src/ui/onboard.ts`).
+- Every new world opens a welcome screen showing its people, settlements and peoples, with five ways in: god, observer, one person, ruler, director. The choice switches the game mode.
+- On a first world the screen offers a one-minute tour. It visits seven places:
+  1. the map;
+  2. time;
+  3. the game modes;
+  4. map views and powers;
+  5. the inspector;
+  6. living history;
+  7. the top bar.
+- At each stop the tour draws a ring around the element and places a note beside it, kept on screen. Arrow keys and Enter move through it, Esc skips it, and time is paused meanwhile.
+- The tour is remembered once taken or skipped, and can be taken again from the menu or Settings. The welcome screen can be turned off.
+
+**Settings** (`src/ui/settings.ts`).
+- They are kept in this browser's `localStorage` and sanitized on load: wrong types and out-of-range values fall back to defaults, and unknown keys are dropped.
+- Each one takes effect at once:
+  - volume, music and its volume, event sounds and their volume;
+  - autosave every 1, 3 or 10 minutes, or off (the frame loop's autosave reads it);
+  - starting speed for new and loaded worlds;
+  - pause when war is declared (kept in step with the map layer checkbox);
+  - pop-ups for great events;
+  - reduce motion: the renderer's `flyTo` and wheel zoom jump instead of gliding, and page animations are cut. The default follows the system's `prefers-reduced-motion`.
+  - asking how to enter each new world.
+- There is a Test sound button and Reset to defaults.
+
+**Sound** (`src/ui/audio.ts`). Everything is made with WebAudio at play time: no audio files, no services. It starts only after the player's first click or key, as browsers require.
+- **Music.** `musicMood(w)` is a pure function that reads only the world:
+  - **War:** a minor key, faster, with a drum.
+  - **Famine:** a minor key, slower.
+  - **Winter:** lower, slower and sparser.
+  - **Unease** (mood below 0.5): the dorian mode.
+  - **Peace:** a major key, its density changing with the season.
+  - The key rises two semitones with each age.
+  - The title screen has its own setting.
+  The music is pentatonic chords on detuned triangle waves with an echo, and an occasional bell melody.
+- **Event sounds.** `sfxFor(e)` gives great events (importance 4 or more) a sound: drums for a war declared, a clash for a battle, bells for peace, a toll for a death, rising bells for a crown or a discovery, a rumble for a disaster, a choir for a faith, a horn for a founding, drums for an uprising, a shimmer for divine acts. Lesser events get a sound only when they concern a bookmarked person or the person you live. Sounds are spaced at least 0.35 s apart, and 1.5 s apart for the same kind. Speed and mode buttons click.
+
+**Verified**:
+- `tests/polish.test.ts` (3 tests):
+  - Bad stored settings are made safe.
+  - The music answers the world: war is minor, faster and drummed; winter is slower and sparser; famine is minor; the Iron Age is pitched exactly two steps higher.
+  - Sounds map to events: an ordinary election is silent, and a minor death is silent unless it's someone you follow.
+- `tools/polish-test.mjs`: 28 checks in the real app on a fresh profile, no page errors; 5 runs out of 5 after the last fix. The checks follow a first-time player:
+  - the title screen and Settings, with a change stored at once;
+  - no sound before the first click, then title music;
+  - the welcome screen, and the tour: all 7 rings line up with their targets within 3 px, and every note stays on screen;
+  - time resuming after the tour, with the tour remembered;
+  - the music leaving the title mood, and great events heard;
+  - the menu on Esc;
+  - each of six settings taking effect and being stored: volume 0 brings the gain to 0.0000, reduce motion makes the camera jump, and with pop-ups off no great event made a pop-up (the check waits until at least one occurs);
+  - the title screen and back, at the same speed;
+  - settings surviving a reload, Continue offered after it, and the next world not forcing the tour.
+- **Found and fixed**: Continue used to resume a world the player had paused before leaving. It now restores the exact speed.
+- **Measured**: 58.8–59.9 fps at speed 3 with music and sounds playing, in headless Edge.
+- **Earlier tests still pass.** The existing browser tests and tools now set `askMode: false, toured: true` before the page loads, so they keep driving the app directly. All 8 browser tests and 75 unit tests pass.
+- **The simulation is unchanged**: no file under `src/sim` was touched.
+
+**Limits**:
+- The music is generative and simple: chords and bells, with no instruments or recorded sound. It changes mood only at chord boundaries (every 2.8–5 s).
+- Sounds are throttled, so at high speed most great events pass in silence (for example, 5–8 sounds for 26–68 great events over 8 years in 4 seconds).
+- The tour stops at fixed screen elements. It doesn't teach any mode's actions; the help and the welcome screen describe them.
+- Settings are per browser. There are no profiles, and they aren't in save files.
+
 ## Continuation point
-GENESIS 3.0: Phases 0 to 5 are done. Next, in order:
-1. **Phase 6**: main menu, onboarding, settings, audio.
-2. Fix the "after lived through" phrasing in `society.ts`. It changes logged text, so it needs new replay hashes.
-3. Ruler Mode depth: choosing army targets, peace terms that cede towns, a spymaster who reports plots.
-4. Town view depth: people walking between places during the day; a layout that follows the land.
+GENESIS 3.0: Phases 0 to 6 are done. Next, in order:
+1. Fix the "after lived through" phrasing in `society.ts`. It changes logged text, so it needs new replay hashes.
+2. Ruler Mode depth: choosing army targets, peace terms that cede towns, a spymaster who reports plots.
+3. Town view depth: people walking between places during the day; a layout that follows the land.
+4. Mode-specific first steps: a short guided first action in Mortal, Ruler and Director modes.
 5. The old continuation items: diff-based undo; the Web Worker, following the protocol above; removing the unused `chronicleDialog`.

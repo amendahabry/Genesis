@@ -261,13 +261,13 @@ export function helpDialog() {
   <tr><td><kbd>Space</kbd></td><td>Pause / resume</td></tr><tr><td><kbd>1</kbd>–<kbd>5</kbd></td><td>Simulation speed</td></tr>
   <tr><td><kbd>Drag</kbd> / <kbd>WASD</kbd></td><td>Pan the map (right-drag always pans)</td></tr><tr><td><kbd>Wheel</kbd> / <kbd>+</kbd> <kbd>-</kbd></td><td>Zoom</td></tr>
   <tr><td><kbd>Click</kbd></td><td>Inspect a settlement or citizen</td></tr><tr><td><kbd>F</kbd></td><td>Follow selected citizen</td></tr>
-  <tr><td><kbd>Esc</kbd></td><td>Deselect / cancel power</td></tr><tr><td><kbd>M</kbd></td><td>Cycle map modes</td></tr>
+  <tr><td><kbd>Esc</kbd></td><td>Cancel a power, deselect; with nothing to cancel, the menu (save, settings, tour, title screen)</td></tr><tr><td><kbd>M</kbd></td><td>Cycle map modes</td></tr>
   <tr><td><kbd>C</kbd> <kbd>G</kbd> <kbd>T</kbd> <kbd>R</kbd></td><td>History · Charts · Technology · Relations</td></tr>
   <tr><td><kbd>P</kbd></td><td>People: search, bookmarks, legends</td></tr>
   <tr><td><kbd>Drag</kbd> with a land power</td><td>Paint it across the map (one undo step per stroke)</td></tr>
   <tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd></td><td>Undo the last divine act (4 kept)</td></tr>
   <tr><td><kbd>Ctrl</kbd>+<kbd>S</kbd></td><td>Quick save</td></tr>
-  <tr><td><kbd>Shift</kbd>+<kbd>G</kbd> <kbd>O</kbd> <kbd>M</kbd> <kbd>R</kbd></td><td>God · Observer · Mortal · Ruler mode</td></tr>
+  <tr><td><kbd>Shift</kbd>+<kbd>G</kbd> <kbd>O</kbd> <kbd>M</kbd> <kbd>R</kbd> <kbd>D</kbd></td><td>God · Observer · Mortal · Ruler · Director mode</td></tr>
   <tr><td>Mortal: <kbd>J</kbd> <kbd>B</kbd> <kbd>N</kbd> <kbd>U</kbd> <kbd>L</kbd></td><td>Work · Market · People · Journey · Story; <kbd>Enter</kbd> finds you on the map</td></tr>
   <tr><td>Director: <kbd>N</kbd> <kbd>K</kbd> <kbd>E</kbd></td><td>Next shot · hold this shot · the reel and story export (<kbd>Shift+D</kbd> enters Director mode)</td></tr>
   <tr><td><kbd>V</kbd></td><td>Walk the streets of the selected town (or the selected person's, or your own); <kbd>Esc</kbd> back to the map</td></tr>
@@ -277,7 +277,10 @@ export function helpDialog() {
   <ul><li><b>✨ God</b>: you are not a ruler, you are the weather. The powers on the left shape the land: bless or blight soil, bring rain or drought, raise mountains, send plagues or miracles. The people will react, and remember.</li>
   <li><b>👁 Observer</b>: no powers, only watching: follow people, read the chronicle, study the charts.</li>
   <li><b>🧑 Mortal</b>: live as one person. You choose their work, learning, purchases, friendships, marriage, quarrels, politics and journeys; everything else, from hunger to wars, happens to them as to anyone. Each action follows the world's own rules (prices, open posts, laws, other people's opinions). When they die, carry on as a child or kin, or choose another life.</li>
-  <li><b>👑 Ruler</b>: take the throne of a realm. You set taxes, the tithe to the capital, the towns' spending, the size of the army and the posts for scholars and priests; order buildings, appoint governors, change the law of succession, name an heir and choose the state faith; and you decide war, peace, alliances, trade pacts, embargoes, gifts and spies. Towns obey as far as they are loyal. You rule only as long as the realm allows: elections, plots, coups, revolts, conquest and death can all end the reign, and you live on as an ordinary person if you survive it.</li></ul>
+  <li><b>👑 Ruler</b>: take the throne of a realm. You set taxes, the tithe to the capital, the towns' spending, the size of the army and the posts for scholars and priests; order buildings, appoint governors, change the law of succession, name an heir and choose the state faith; and you decide war, peace, alliances, trade pacts, embargoes, gifts and spies. Towns obey as far as they are loyal. You rule only as long as the realm allows: elections, plots, coups, revolts, conquest and death can all end the reign, and you live on as an ordinary person if you survive it.</li>
+  <li><b>🎬 Director</b>: an automatic camera finds the story as it happens, cuts to it on the map or inside a town and captions it with the world's own records. Export what it filmed, or the story of any span of years, as a story file for Remotion or HyperFrames and a narration script.</li></ul>
+  <h4>Sound and settings</h4>
+  <p>The music is made as you play from the state of the world: brighter in peace and good times, darker in war and famine, slower and sparser in winter, and higher as the ages advance. Wars, the deaths of the great, discoveries, disasters, new faiths and foundings have their own sounds. Volumes, autosave, motion and pop-ups are under <b>☰ → Settings</b>.</p>
   </div>`, 'narrow');
 }
 

@@ -21,6 +21,8 @@ const me = (page) => page.evaluate(() => {
 });
 try {
   const page = await browser.newPage();
+  // these tests drive the app directly: no welcome screen or tour
+  await page.evaluateOnNewDocument(() => localStorage.setItem('genesis.settings.v1', JSON.stringify({ askMode: false, toured: true })));
   await page.setViewport({ width: 1720, height: 1000 });
   page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });

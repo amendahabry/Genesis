@@ -58,14 +58,18 @@ export class Renderer {
     this.atmo = new Atmosphere(w);
   }
 
+  /** Reduce motion: the camera jumps instead of gliding. */
+  instant = false;
   /** Zoom smoothly around a screen point (wheel, keys). */
   smoothZoomAt(sx: number, sy: number, factor: number) {
+    if (this.instant) { this.zoomAt(sx, sy, clamp(this.cam.zoom * factor, this.minZoom(), 48) / this.cam.zoom); this.clampCam(); return; }
     const base = this.zoomTarget?.z ?? this.cam.zoom;
     this.zoomTarget = { z: clamp(base * factor, this.minZoom(), 48), sx, sy };
     this.flyTarget = null;
   }
   /** Glide the camera to a place. */
   flyTo(x: number, y: number, z?: number) {
+    if (this.instant) { this.stopCamera(); this.cam.x = x; this.cam.y = y; if (z !== undefined) this.cam.zoom = z; this.clampCam(); return; }
     this.flyTarget = { x, y, z };
     this.zoomTarget = null;
   }

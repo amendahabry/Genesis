@@ -12,6 +12,8 @@ const browser = await puppeteer.launch({ executablePath: 'C:/Program Files (x86)
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 try {
   const page = await browser.newPage();
+  // these tools drive the app directly: no welcome screen or tour
+  await page.evaluateOnNewDocument(() => localStorage.setItem('genesis.settings.v1', JSON.stringify({ askMode: false, toured: true })));
   await page.setViewport({ width: 1720, height: 1000 });
   await page.setRequestInterception(true);
   page.on('request', (req) => { const m = req.url().match(/__load-(\d+)\.json$/); if (m) req.respond({ status: 200, contentType: 'application/json', body: fs.readFileSync(`${dir}/load-${m[1]}.json`) }); else req.continue(); });

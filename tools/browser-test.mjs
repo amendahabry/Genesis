@@ -12,6 +12,8 @@ const browser = await puppeteer.launch({ executablePath: 'C:/Program Files (x86)
 const errors = [];
 try {
   const page = await browser.newPage();
+  // these tests drive the app directly: no welcome screen or tour
+  await page.evaluateOnNewDocument(() => localStorage.setItem('genesis.settings.v1', JSON.stringify({ askMode: false, toured: true })));
   await page.setViewport({ width: 1720, height: 1000 });
   page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') errors.push(`${m.type()}: ${m.text()}`); });
   page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}\n${e.stack}`));

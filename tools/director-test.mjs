@@ -46,6 +46,8 @@ const verifyStory = async (page, st, label) => {
 
 try {
   const page = await browser.newPage();
+  // these tests drive the app directly: no welcome screen or tour
+  await page.evaluateOnNewDocument(() => localStorage.setItem('genesis.settings.v1', JSON.stringify({ askMode: false, toured: true })));
   await page.setViewport({ width: 1720, height: 1000 });
   const cdp = await page.createCDPSession();
   await cdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: dl });

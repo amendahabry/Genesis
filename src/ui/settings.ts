@@ -1,0 +1,44 @@
+// ─── Player settings: kept in this browser, applied at once ─────────────────
+export interface Settings {
+  volume: number; // master, 0..1
+  music: boolean; musicVol: number;
+  sfx: boolean; sfxVol: number;
+  reduceMotion: boolean; // no camera flights or entrance animations
+  autosaveMin: number; // 0 = off
+  eventToasts: boolean; // pop-ups for great events
+  pauseOnWar: boolean;
+  startSpeed: number; // 1..3, the speed a new or loaded world starts at
+  askMode: boolean; // ask how to enter each new world
+  toured: boolean; // the guided tour was taken or skipped
+}
+
+const KEY = 'genesis.settings.v1';
+export const AUTOSAVE_CHOICES = [0, 1, 3, 10];
+
+export function defaults(): Settings {
+  const reduce = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  return {
+    volume: 0.6, music: true, musicVol: 0.5, sfx: true, sfxVol: 0.7,
+    reduceMotion: reduce, autosaveMin: 3, eventToasts: true, pauseOnWar: false, startSpeed: 2, askMode: true, toured: false,
+  };
+}
+
+/** Anything stored, made safe: unknown keys dropped, wrong types and ranges replaced by defaults. */
+export function sanitize(raw: unknown, base: Settings = defaults()): Settings {
+  const out = { ...base };
+  if (!raw || typeof raw !== 'object') return out;
+  const r = raw as Record<string, unknown>;
+  const num = (k: 'volume' | 'musicVol' | 'sfxVol') => { const v = r[k]; if (typeof v === 'number' && Number.isFinite(v)) out[k] = Math.min(1, Math.max(0, v)); };
+  num('volume'); num('musicVol'); num('sfxVol');
+  for (const k of ['music', 'sfx', 'reduceMotion', 'eventToasts', 'pauseOnWar', 'askMode', 'toured'] as const) if (typeof r[k] === 'boolean') out[k] = r[k] as boolean;
+  if (typeof r.autosaveMin === 'number' && AUTOSAVE_CHOICES.includes(r.autosaveMin)) out.autosaveMin = r.autosaveMin;
+  if (typeof r.startSpeed === 'number' && [1, 2, 3].includes(r.startSpeed)) out.startSpeed = r.startSpeed;
+  return out;
+}
+
+export function loadSettings(): Settings {
+  try { return sanitize(JSON.parse(localStorage.getItem(KEY) ?? 'null')); } catch { return defaults(); }
+}
+export function storeSettings(s: Settings) {
+  try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* private mode: settings last for this visit */ }
+}
