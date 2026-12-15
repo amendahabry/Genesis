@@ -117,7 +117,7 @@ export class App {
       const b = (e.target as HTMLElement).closest('[data-power]') as HTMLElement | null;
       if (b) this.setPower(b.dataset.power as PowerId);
     });
-    $('#layers').innerHTML = `<label><input type="checkbox" id="ly-cit" checked> Citizens</label><label><input type="checkbox" id="ly-lab" checked> Labels</label><label><input type="checkbox" id="ly-rt" checked> Trade routes</label><label><input type="checkbox" id="ly-pause"> Pause on wars</label>`;
+    $('#layers').innerHTML = `<label><input type="checkbox" id="ly-cit" checked> Citizens</label><label><input type="checkbox" id="ly-lab" checked> Labels</label><label><input type="checkbox" id="ly-rt" checked> Trade routes</label><label><input type="checkbox" id="ly-wx" checked> Weather</label><label><input type="checkbox" id="ly-pause"> Pause on wars</label>`;
     $('#feedfilters').innerHTML = FEED_FILTERS.map((f) => `<button data-ff="${f.id}" class="${f.id === 'all' ? 'on' : ''}">${f.label}</button>`).join('');
     $('#feedfilters').addEventListener('click', (e) => {
       const b = (e.target as HTMLElement).closest('[data-ff]') as HTMLElement | null;
@@ -164,6 +164,7 @@ export class App {
       this.r.showCitizens = ($('#ly-cit') as HTMLInputElement).checked;
       this.r.showLabels = ($('#ly-lab') as HTMLInputElement).checked;
       this.r.showRoutes = ($('#ly-rt') as HTMLInputElement).checked;
+      this.r.showWeather = ($('#ly-wx') as HTMLInputElement).checked;
     });
     document.querySelector('.topnav')!.addEventListener('click', (e) => {
       const b = (e.target as HTMLElement).closest('[data-open]') as HTMLElement | null;
@@ -228,6 +229,7 @@ export class App {
 
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     canvas.addEventListener('mousedown', (e) => {
+      this.r.stopCamera();
       this.drag = { x: e.clientX, y: e.clientY, cx: this.r.cam.x, cy: this.r.cam.y, moved: false, button: e.button };
     });
     window.addEventListener('mousemove', (e) => {
@@ -255,7 +257,7 @@ export class App {
     });
     canvas.addEventListener('wheel', (e) => {
       e.preventDefault();
-      this.r.zoomAt(this.mouse.x, this.mouse.y, Math.exp(-e.deltaY * 0.0015));
+      this.r.smoothZoomAt(this.mouse.x, this.mouse.y, Math.exp(-Math.max(-300, Math.min(300, e.deltaY)) * 0.0018));
     }, { passive: false });
     canvas.addEventListener('mouseleave', () => { $('#maptip').style.display = 'none'; if (this.r) this.r.brush = null; });
     const mm = $('#minimap') as HTMLCanvasElement;
@@ -292,8 +294,8 @@ export class App {
       else if (k === 'r') this.open('diplo');
       else if (k === 'p') this.open('people');
       else if (k === 'h' || k === '?') this.open('help');
-      else if (k === '+' || k === '=') this.r.zoomAt(this.r.viewW / 2, this.r.viewH / 2, 1.25);
-      else if (k === '-') this.r.zoomAt(this.r.viewW / 2, this.r.viewH / 2, 0.8);
+      else if (k === '+' || k === '=') this.r.smoothZoomAt(this.r.viewW / 2, this.r.viewH / 2, 1.35);
+      else if (k === '-') this.r.smoothZoomAt(this.r.viewW / 2, this.r.viewH / 2, 0.74);
       else if (k === 'home') this.r.fit();
     });
     window.addEventListener('keyup', (e) => this.keys.delete(e.key.toLowerCase()));
@@ -367,14 +369,15 @@ export class App {
     this.renderInspector(true);
   }
 
-  focusOn(x: number, y: number, zoom?: number) {
-    this.r.cam.x = x; this.r.cam.y = y;
-    if (zoom) this.r.cam.zoom = Math.max(this.r.cam.zoom, zoom);
-    this.r.clampCam();
+  focusOn(x: number, y: number, zoom?: number, instant = false) {
+    const z = zoom ? Math.max(this.r.cam.zoom, zoom) : undefined;
+    if (instant) { this.r.stopCamera(); this.r.cam.x = x; this.r.cam.y = y; if (z) this.r.cam.zoom = z; this.r.clampCam(); return; }
+    this.r.flyTo(x, y, z);
   }
 
   renderInspector(scrollTop = false) {
     const body = $('#ins-body');
+    if (scrollTop) { body.classList.remove('enter'); void body.offsetWidth; body.classList.add('enter'); } // animate only on a new selection
     const w = this.w;
     let html = '';
     let crumb = '';
@@ -535,6 +538,7 @@ export class App {
     if (t - this.tpsTime > 1000) { this.tps = Math.round((this.tpsCount * 1000) / (t - this.tpsTime)); this.tpsCount = 0; this.tpsTime = t; }
     // camera keys & follow
     const pan = 500 / this.r.cam.zoom * dt;
+    if (['a', 'd', 'w', 's', 'arrowleft', 'arrowright', 'arrowup', 'arrowdown'].some((k) => this.keys.has(k))) this.r.flyTarget = null;
     if (this.keys.has('a') || this.keys.has('arrowleft')) { this.r.cam.x -= pan; this.follow = false; }
     if (this.keys.has('d') || this.keys.has('arrowright')) { this.r.cam.x += pan; this.follow = false; }
     if (this.keys.has('w') || this.keys.has('arrowup')) { this.r.cam.y -= pan; this.follow = false; }

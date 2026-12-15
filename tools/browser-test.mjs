@@ -89,6 +89,8 @@ try {
 } finally {
   console.log('errors:', errors.length ? '\n' + errors.join('\n') : 'none');
   await browser.close();
-  server.kill();
+  // on Windows the shell's child (vite) survives server.kill(): end the whole tree
+  if (process.platform === 'win32') spawn('taskkill', ['/pid', String(server.pid), '/T', '/F']); else server.kill();
+  await new Promise((r) => setTimeout(r, 400));
   process.exit(0);
 }

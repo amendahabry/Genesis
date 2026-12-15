@@ -354,7 +354,7 @@ function advancePlot(w: World, p: Plot): boolean {
 function exposePlot(w: World, f: Faction, p: Plot, ruler: Citizen, lead: Citizen) {
   const n = p.members.length;
   const harsh = ruler.traits.agg - ruler.traits.kind * 0.5 + f.culture.tradition * 0.3;
-  const ev = w.log('politics', 4, `🗡️ A plot against ${fullName(ruler)} was uncovered in the ${f.name}: ${fullName(lead)} and ${n - 1} conspirator${n === 2 ? '' : 's'} ${harsh > 0.3 ? 'went to the gallows' : 'were banished'}.`, { fac: f.id, cit: lead.id, set: lead.home });
+  const ev = w.log('politics', 4, `🗡️ A plot against ${fullName(ruler)} was uncovered in the ${f.name}: ${n > 1 ? `${fullName(lead)} and ${n - 1} conspirator${n === 2 ? '' : 's'} ${harsh > 0.3 ? 'went to the gallows' : 'were banished'}` : `${fullName(lead)}, who plotted alone, ${harsh > 0.3 ? 'went to the gallows' : 'was banished'}`}.`, { fac: f.id, cit: lead.id, set: lead.home });
   w.note(`fac:${f.id}:plot`, ev);
   for (const id of p.members) {
     const c = w.cById.get(id);

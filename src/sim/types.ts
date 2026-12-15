@@ -117,6 +117,7 @@ export interface Citizen {
   _s?: Settlement;
   _dead?: boolean;
   _i?: number; // index in world.citizens
+  _rx?: number; _ry?: number; // smoothed position for drawing
 }
 
 export interface Trip {

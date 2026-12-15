@@ -672,7 +672,7 @@ export function checkRevolt(w: World, s: Settlement) {
         f.form = 'republic'; f.law = 'election'; f.nextElection = w.tick + DAYS_PER_YEAR * 8;
         renameFaction(w, f);
       }
-      w.log('politics', 5, `🔥 Revolution in ${s.name}! ${leaderCand.name} ${leaderCand.surname} overthrew ${old ? old.name : 'the old order'} and now rules the ${f.name}.`, { cit: leaderCand.id, fac: f.id, set: s.id });
+      w.log('politics', 5, `🔥 Revolution in ${s.name}! ${leaderCand.name} ${leaderCand.surname} overthrew ${old ? `${old.name} ${old.surname}` : 'the old order'} and now rules the ${f.name}.`, { cit: leaderCand.id, fac: f.id, set: s.id });
       w.hist(f, `Revolution led by ${leaderCand.name} ${leaderCand.surname}`);
       w.hist(leaderCand, `Led the revolution of ${s.name}`, 'plot');
     } else {

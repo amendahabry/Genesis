@@ -546,7 +546,7 @@ export function blankCitizen(): Citizen {
     disease: 0, immune: [], nextThink: 0,
     trip: undefined, army: undefined, migration: undefined, title: undefined, mort: undefined, expect: 0.5, lux: 0,
     fear: '', likes: '', ambition: undefined, edu: 0, rank: 0, mentor: undefined, estate: 0, crimes: 0, notoriety: 0, jailUntil: 0, dynasty: undefined,
-    _s: undefined, _dead: false, _i: 0,
+    _s: undefined, _dead: false, _i: 0, _rx: undefined, _ry: undefined,
   };
 }
 

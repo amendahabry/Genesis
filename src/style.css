@@ -201,7 +201,11 @@ button.primary { background: linear-gradient(180deg, #ecc574, #c99a3f) !importan
 /* ── modals ── */
 .modal-bg { position: fixed; inset: 0; background: rgba(3, 6, 12, 0.62); backdrop-filter: blur(3px); display: grid; place-items: center; z-index: 50; animation: fin .15s ease; }
 @keyframes fin { from { opacity: 0; } }
-.modal { background: linear-gradient(180deg, #151e31, #111827); border: 1px solid var(--line-2); border-radius: 14px; width: min(1100px, 94vw); max-height: 88vh; display: flex; flex-direction: column; box-shadow: 0 30px 80px rgba(0,0,0,.6); }
+@keyframes mpop { from { opacity: 0; transform: translateY(8px) scale(.985); } }
+#ins-body.enter { animation: pfade .18s ease; }
+@keyframes pfade { from { opacity: 0; transform: translateX(6px); } }
+@media (prefers-reduced-motion: reduce) { .modal, .modal-bg, #ins-body.enter { animation: none; } }
+.modal { animation: mpop .2s cubic-bezier(.2,.8,.3,1); background: linear-gradient(180deg, #151e31, #111827); border: 1px solid var(--line-2); border-radius: 14px; width: min(1100px, 94vw); max-height: 88vh; display: flex; flex-direction: column; box-shadow: 0 30px 80px rgba(0,0,0,.6); }
 .modal.narrow { width: min(560px, 94vw); }
 .modal.wide { width: min(980px, 96vw); }
 .modal header { display: flex; align-items: center; padding: 14px 18px; border-bottom: 1px solid var(--line); }
