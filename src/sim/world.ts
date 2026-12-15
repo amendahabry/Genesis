@@ -8,7 +8,7 @@ import {
 } from './types';
 import { Tiles, generateTerrain } from './worldgen';
 import { familyName, makeLanguage, peopleName, personName, placeName, driftLanguage } from './names';
-import { computeFx } from './tech';
+import { computeFx, TECHS } from './tech';
 import { updateCitizen } from './citizens';
 import { comingOfAge } from './persona';
 import { epithetOf } from './history';
@@ -617,7 +617,7 @@ export function createWorld(settings: WorldSettings): World {
     const s = w.foundSettlement(p.x, p.y, f, null);
     w.log('settlement', 4, `The ${f.adjective} people settled at ${s.name}.`, { set: s.id, fac: f.id });
     w.hist(f, `Settled at ${s.name}`);
-    const n = r.int(14, 24);
+    const n = Math.max(6, Math.round(r.int(14, 24) * (settings.startPop ?? 1)));
     const families = Array.from({ length: Math.ceil(n / 4) }, () => familyName(r, lang));
     const adults: Citizen[] = [];
     for (let k = 0; k < n; k++) adults.push(w.spawnAdult(s.x + r.range(-1.5, 1.5), s.y + r.range(-1.5, 1.5), f, s.id, r.pick(families)));
@@ -648,6 +648,12 @@ export function createWorld(settings: WorldSettings): World {
     for (const g of GOODS) s.price[g] = BASE_PRICE[g];
     s.stock.food = w.citizens.filter((c) => c.home === s.id).length * 20;
     for (const c of w.citizens) if (c.home === s.id) c.nextThink = w.tick + r.int(1, 4);
+    // a later start: the people already know everything of the earlier ages
+    if (settings.startEra) {
+      f.techs = TECHS.filter((t) => t.era < settings.startEra!).map((t) => t.id);
+      f._techFx = computeFx(f.techs);
+      if (f.techs.length) w.hist(f, `Began in the ${['Stone', 'Bronze', 'Iron', 'Classical', 'Medieval', 'Renaissance'][settings.startEra] ?? 'later'} Age`);
+    }
   }
   w.log('discovery', 5, `The world of ${settings.name} awakens. ${placed.length} peoples take their first steps.`);
   recordStats(w);

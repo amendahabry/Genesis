@@ -2,6 +2,8 @@ import { World, createWorld } from '../sim/world';
 import { DAYS_PER_YEAR, BIOME_NAMES, type WorldEvent, type WorldSettings, type EventCat } from '../sim/types';
 import { serializeWorld, deserializeWorld } from '../sim/serialize';
 import { applyPower, POWERS, BRUSH_POWERS, type PowerId } from '../sim/powers';
+import { encodeWorldCode } from '../sim/worldcode';
+import { momentsDialog, recordMoment, MOMENT_EVERY_YEARS } from './moments';
 
 const POWER_GROUPS = ['Observe', 'Nature', 'Terrain', 'Climate', 'Grace', 'Wrath'];
 const UNDO_DEPTH = 4;
@@ -88,8 +90,11 @@ export class App {
     toast(`✦ ${esc(s.name)} was born (seed ${s.seed}) in ${Math.round(performance.now() - t0)} ms`);
   }
 
+  momentDecade = 0;
+
   setWorld(w: World, keepUndo = false) {
     this.w = w;
+    this.momentDecade = Math.floor(w.year / MOMENT_EVERY_YEARS);
     if (!keepUndo) { this.undoStack = []; this.renderUndo(); }
     const canvas = $('#map') as HTMLCanvasElement;
     const mode = this.r?.mode ?? 'terrain';
@@ -241,6 +246,13 @@ export class App {
     ins.addEventListener('mousedown', () => (this.insPress = true));
     ins.addEventListener('mouseup', () => (this.insPress = false));
     ins.addEventListener('click', (e) => {
+      const wb = (e.target as HTMLElement).closest('[data-wact]') as HTMLElement | null;
+      if (wb?.dataset.wact === 'copycode') {
+        const code = encodeWorldCode(this.w.settings);
+        navigator.clipboard?.writeText(code).then(() => toast('World code copied'), () => toast('Select the code to copy it', 'dim'));
+        return;
+      }
+      if (wb?.dataset.wact === 'moments') { this.open('moments'); return; }
       const b = (e.target as HTMLElement).closest('[data-act]') as HTMLElement | null;
       if (!b || this.sel.kind !== 'citizen') return;
       const id = this.sel.id;
@@ -368,6 +380,7 @@ export class App {
       else if (k === 't') this.open('tech');
       else if (k === 'r') this.open('diplo');
       else if (k === 'p') this.open('people');
+      else if (k === 'y') this.open('moments');
       else if (k === 'h' || k === '?') this.open('help');
       else if (k === '+' || k === '=') this.r.smoothZoomAt(this.r.viewW / 2, this.r.viewH / 2, 1.35);
       else if (k === '-') this.r.smoothZoomAt(this.r.viewW / 2, this.r.viewH / 2, 0.74);
@@ -545,6 +558,16 @@ export class App {
     if (what === 'people') peopleDialog(this.w);
     if (what === 'help') helpDialog();
     if (what === 'save') this.openSaves();
+    if (what === 'moments') momentsDialog(this.w, {
+      mark: async (name) => { await recordMoment(this.w, 'marked', name); toast(`📌 Marked: ${esc(name)}`); },
+      restore: async (id) => {
+        const json = await loadSlot(id);
+        const w = deserializeWorld(json);
+        this.setWorld(w);
+        this.momentDecade = Math.floor(w.year / MOMENT_EVERY_YEARS);
+        toast(`🕰️ Returned to Year ${w.year}. The same history will unfold unless you intervene.`);
+      },
+    });
     if (what === 'new') newWorldDialog((s) => this.start(s), true);
   }
 
@@ -634,6 +657,12 @@ export class App {
     const insPeriod = this.insHover ? 1500 : 500;
     if (this.insDirty && !this.insPress && t - this.lastIns > insPeriod && !window.getSelection()?.toString()) this.renderInspector();
     if (t - this.lastAuto > 180000) { this.lastAuto = t; this.autosave(true); }
+    // keep a moment every decade of history
+    const decade = Math.floor(this.w.year / MOMENT_EVERY_YEARS);
+    if (decade > this.momentDecade) {
+      this.momentDecade = decade;
+      if (decade > 0) recordMoment(this.w, 'auto').catch(() => { /* storage full or unavailable: history goes on */ });
+    }
   }
 }
 

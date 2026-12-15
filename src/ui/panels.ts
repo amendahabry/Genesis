@@ -1,4 +1,5 @@
 import type { World } from '../sim/world';
+import { encodeWorldCode } from '../sim/worldcode';
 import { PROF_LABEL } from '../sim/world';
 import { type Citizen, type Settlement, type Faction, type ArchivedCitizen, GOODS, BIOME_NAMES, DAYS_PER_YEAR, type Profession } from '../sim/types';
 import { BUILDINGS, housingOf } from '../sim/economy';
@@ -58,6 +59,7 @@ export function worldPanel(w: World): string {
   ${plagues.length ? section('Epidemics', `<ul class="list">${plagues.map((p) => `<li>☠️ ${esc(p.name)} <span class="muted">· ${p.deaths} dead</span></li>`).join('')}</ul>`) : ''}
   ${rels.length ? section('Faiths', `<ul class="list">${rels.map((r) => `<li>${relName(w, r.id)} <span class="muted">· ${r.followers} followers · founded by ${citLink(w, r.founder)}</span></li>`).join('')}</ul>`) : ''}
   ${section('Notable people', `<ul class="list people">${notable.map((c) => `<li>${citLink(w, c.id)} <span class="muted">${esc(c.title ?? PROF_LABEL[c.prof])} · ${Math.floor(w.ageOf(c))}y</span></li>`).join('')}</ul>`)}
+  ${section('World code', `<code class="codebox" title="Share this code: anyone can recreate this world exactly">${esc(encodeWorldCode(w.settings))}</code><div class="actions"><button data-wact="copycode">📋 Copy code</button><button data-wact="moments">🕰️ Moments</button></div><p class="muted small">The same code and the same divine acts give the same history.</p>`)}
   <p class="hint">Click a settlement, a citizen or a faction to inspect it. Zoom in to see citizens at work.</p>`;
 }
 

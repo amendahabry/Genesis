@@ -3,10 +3,11 @@ import { DAYS_PER_YEAR, type WorldSettings, type EventCat } from '../sim/types';
 import { TECHS, ERAS, TECH_BY_ID } from '../sim/tech';
 import { factionColor } from '../render/renderer';
 import { drawChart, legend, SERIES, type Series } from './charts';
-import { esc, facLink, el, citLink as _citLink } from './dom';
+import { esc, facLink, el, citLink as _citLink, toast } from './dom';
 import { familyTree, type TreeNode } from '../sim/biography';
 import { listSlots, deleteSlot, type SaveMeta } from './storage';
 import { fmt } from '../core/util';
+import { PRESETS, decodeWorldCode } from '../sim/worldcode';
 
 export function openModal(title: string, body: string, cls = ''): HTMLElement {
   closeModal();
@@ -27,40 +28,90 @@ export function newWorldDialog(onCreate: (s: WorldSettings) => void, canCancel: 
   const seed = Math.floor(Math.random() * 1e9);
   const name = WORLD_NAMES[seed % WORLD_NAMES.length];
   const m = openModal('Create a World', `
-    <div class="form">
+    <div class="presets">${PRESETS.map((p) => `<button data-preset="${p.id}" class="${p.id === 'classic' ? 'on' : ''}" title="${esc(p.desc)}"><span>${p.icon}</span>${esc(p.name)}</button>`).join('')}</div>
+    <p class="muted small" id="nw-pdesc">${esc(PRESETS[0].desc)}</p>
+    <div class="form two">
       <label>World name<input id="nw-name" value="${name}" maxlength="24"></label>
       <label>Seed<div class="row"><input id="nw-seed" value="${seed}"><button id="nw-rand" title="Random seed">🎲</button></div></label>
       <label>Size<select id="nw-size"><option value="128x80">Small · 128×80</option><option value="176x110" selected>Medium · 176×110</option><option value="240x150">Large · 240×150</option></select></label>
-      <label>Peoples<input id="nw-tribes" type="range" min="3" max="14" value="7"><output>7</output></label>
-      <label>Oceans<input id="nw-sea" type="range" min="-0.15" max="0.15" step="0.01" value="0"><output>normal</output></label>
-      <label>Soil fertility<input id="nw-fert" type="range" min="0.6" max="1.4" step="0.05" value="1"><output>1.00</output></label>
-      <label>Natural disasters<input id="nw-dis" type="range" min="0" max="3" step="0.25" value="1"><output>1.00</output></label>
-      <label>Plague frequency<input id="nw-plague" type="range" min="0" max="3" step="0.25" value="1"><output>1.00</output></label>
+      <label>Peoples<input id="nw-tribes" type="range" min="3" max="14" value="7"><output></output></label>
+      <label>Oceans<input id="nw-sea" type="range" min="-0.15" max="0.15" step="0.01" value="0"><output></output></label>
+      <label>Climate<input id="nw-clim" type="range" min="-1" max="1" step="0.05" value="0"><output></output></label>
+      <label>Soil fertility<input id="nw-fert" type="range" min="0.6" max="1.4" step="0.05" value="1"><output></output></label>
+      <label>Rulers' temper<input id="nw-aggr" type="range" min="0" max="2" step="0.05" value="1"><output></output></label>
+      <label>Natural disasters<input id="nw-dis" type="range" min="0" max="3" step="0.25" value="1"><output></output></label>
+      <label>Plague frequency<input id="nw-plague" type="range" min="0" max="3" step="0.25" value="1"><output></output></label>
+      <label>Starting age<select id="nw-era"><option value="0">Stone Age</option><option value="1">Bronze Age</option><option value="2">Iron Age</option></select></label>
+      <label>First peoples' size<input id="nw-pop" type="range" min="0.5" max="2" step="0.1" value="1"><output></output></label>
     </div>
-    <p class="muted small">Every world is generated from its seed. Peoples, names, languages, faiths and history emerge from simulation; nothing is scripted.</p>
-    <div class="mfoot">${canCancel ? '<button data-close2>Cancel</button>' : ''}<button class="primary" id="nw-go">✦ Begin Genesis</button></div>`, 'narrow');
-  m.querySelectorAll('input[type=range]').forEach((inp) => {
+    <label class="code-in">World code <span class="muted small">paste one to recreate a shared world exactly</span><div class="row"><input id="nw-code" placeholder="G1.…" spellcheck="false"><button id="nw-usecode">Use</button></div></label>
+    <p class="muted small">Every world is generated from its seed. Peoples, names, languages, faiths and history emerge from simulation; nothing is scripted. The same code and the same choices give the same history.</p>
+    <div class="mfoot">${canCancel ? '<button data-close2>Cancel</button>' : ''}<button class="primary" id="nw-go">✦ Begin Genesis</button></div>`, 'narrow wide-form');
+  const el = (id: string) => m.querySelector('#' + id) as HTMLInputElement;
+  const label: Record<string, (v: number) => string> = {
+    'nw-tribes': (v) => String(v),
+    'nw-sea': (v) => (v < -0.05 ? 'continents' : v > 0.05 ? 'archipelago' : 'normal'),
+    'nw-clim': (v) => (v <= -0.5 ? 'ice age' : v < -0.15 ? 'cold' : v >= 0.5 ? 'hothouse' : v > 0.15 ? 'warm' : 'temperate'),
+    'nw-aggr': (v) => (v <= 0.4 ? 'peaceful' : v < 0.85 ? 'calm' : v <= 1.15 ? 'ordinary' : v < 1.6 ? 'quarrelsome' : 'warlike'),
+    'nw-pop': (v) => `×${v.toFixed(1)}`,
+  };
+  const refresh = () => m.querySelectorAll('input[type=range]').forEach((inp) => {
     const i = inp as HTMLInputElement;
-    const out = i.nextElementSibling as HTMLOutputElement;
-    const upd = () => { out.textContent = i.id === 'nw-sea' ? (+i.value < -0.05 ? 'continents' : +i.value > 0.05 ? 'archipelago' : 'normal') : i.id === 'nw-tribes' ? i.value : (+i.value).toFixed(2); };
-    i.addEventListener('input', upd); upd();
+    (i.nextElementSibling as HTMLOutputElement).textContent = (label[i.id] ?? ((v: number) => v.toFixed(2)))(+i.value);
   });
-  m.querySelector('#nw-rand')!.addEventListener('click', () => { (m.querySelector('#nw-seed') as HTMLInputElement).value = String(Math.floor(Math.random() * 1e9)); });
+  m.querySelectorAll('input[type=range]').forEach((i) => i.addEventListener('input', refresh));
+  refresh();
+  const fill = (s: Partial<WorldSettings>) => {
+    if (s.name !== undefined) el('nw-name').value = s.name;
+    if (s.seed !== undefined) el('nw-seed').value = String(s.seed);
+    if (s.width !== undefined) {
+      const v = `${s.width}x${s.height}`;
+      const sel = el('nw-size') as unknown as HTMLSelectElement;
+      if (![...sel.options].some((o) => o.value === v)) sel.add(new Option(`Custom · ${s.width}×${s.height}`, v));
+      sel.value = v;
+    }
+    const set = (id: string, v: number | undefined) => { if (v !== undefined) el(id).value = String(v); };
+    set('nw-tribes', s.tribes); set('nw-sea', s.seaLevel); set('nw-fert', s.fertility); set('nw-dis', s.disasterRate); set('nw-plague', s.plagueRate);
+    set('nw-aggr', s.aggression); set('nw-clim', s.climate); set('nw-era', s.startEra); set('nw-pop', s.startPop);
+    refresh();
+  };
+  m.querySelector('.presets')!.addEventListener('click', (e) => {
+    const b = (e.target as HTMLElement).closest('[data-preset]') as HTMLElement | null;
+    if (!b) return;
+    const p = PRESETS.find((o) => o.id === b.dataset.preset)!;
+    fill({ ...PRESETS[0].s, width: 176, height: 110, ...p.s });
+    m.querySelectorAll('[data-preset]').forEach((o) => o.classList.toggle('on', o === b));
+    m.querySelector('#nw-pdesc')!.textContent = p.desc;
+  });
+  m.querySelector('#nw-usecode')!.addEventListener('click', () => {
+    const s = decodeWorldCode(el('nw-code').value);
+    if (!s) { toast('That is not a valid world code.', 'dim'); return; }
+    fill({ aggression: 1, climate: 0, startEra: 0, startPop: 1, ...s });
+    m.querySelectorAll('[data-preset]').forEach((o) => o.classList.remove('on'));
+    m.querySelector('#nw-pdesc')!.textContent = `Recreating ${s.name} from its world code.`;
+  });
+  el('nw-rand').addEventListener('click', () => { el('nw-seed').value = String(Math.floor(Math.random() * 1e9)); });
   m.querySelector('[data-close2]')?.addEventListener('click', closeModal);
   m.querySelector('#nw-go')!.addEventListener('click', () => {
-    const v = (id: string) => (m.querySelector('#' + id) as HTMLInputElement).value;
+    const v = (id: string) => el(id).value;
     const [W, H] = v('nw-size').split('x').map(Number);
     const seedStr = v('nw-seed').trim();
     const seedNum = /^\d+$/.test(seedStr) ? +seedStr : Array.from(seedStr).reduce((a, ch) => (Math.imul(a, 31) + ch.charCodeAt(0)) >>> 0, 7);
+    const s: WorldSettings = { name: v('nw-name').trim() || 'Genesis', seed: seedNum >>> 0, width: W, height: H, tribes: +v('nw-tribes'), seaLevel: +v('nw-sea'), fertility: +v('nw-fert'), disasterRate: +v('nw-dis'), plagueRate: +v('nw-plague') };
+    // classic values stay absent so the world matches older versions exactly
+    if (+v('nw-aggr') !== 1) s.aggression = +v('nw-aggr');
+    if (+v('nw-clim') !== 0) s.climate = +v('nw-clim');
+    if (+v('nw-era') !== 0) s.startEra = +v('nw-era');
+    if (+v('nw-pop') !== 1) s.startPop = +v('nw-pop');
     closeModal();
-    onCreate({ name: v('nw-name').trim() || 'Genesis', seed: seedNum >>> 0, width: W, height: H, tribes: +v('nw-tribes'), seaLevel: +v('nw-sea'), fertility: +v('nw-fert'), disasterRate: +v('nw-dis'), plagueRate: +v('nw-plague') });
+    onCreate(s);
   });
 }
 
 // ─── save / load ────────────────────────────────────────────────────────────
 export async function saveLoadDialog(h: { save: (name: string) => Promise<void>; load: (id: string) => Promise<void>; exportFile: () => void; importFile: (f: File) => void; worldName: string }) {
   const render = async () => {
-    const slots = await listSlots();
+    const slots = (await listSlots()).filter((s) => !s.moment);
     const rows = slots.map((s: SaveMeta) => `<tr><td><b>${esc(s.name)}</b>${s.auto ? ' <span class="chip">auto</span>' : ''}<div class="muted small">${esc(s.world)} · Year ${s.year} · ${fmt(s.pop)} people</div></td>
       <td class="muted small">${new Date(s.savedAt).toLocaleString()}<br>${(s.size / 1024).toFixed(0)} KB</td>
       <td class="right"><button data-load="${s.id}">Load</button> <button class="danger" data-del="${s.id}" aria-label="Delete">🗑</button></td></tr>`).join('');

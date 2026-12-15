@@ -2,6 +2,7 @@ import { clamp } from '../core/util';
 import type { World } from './world';
 import {
   type Army, type Citizen, type Faction, type Relation, type Settlement, DAYS_PER_YEAR,
+  warlike,
 } from './types';
 import { availableTechs, computeFx, eraOf, ERAS, TECH_BY_ID } from './tech';
 import { driftLanguage, peopleName } from './names';
@@ -369,7 +370,7 @@ function diplomacy(w: World) {
           const ratio = mA / mB;
           const zeal = relig < 0 ? 1 + (relA?.tenets.zeal ?? 0) - (relA?.tenets.pacifism ?? 0) : 1;
           const hunger = (a._settlements ?? []).some((s) => s.famine > 0.2) ? 1.6 : 1;
-          const p = 0.04 * ((-rel.opinion - 15) / 50) * (0.3 + rulerA.traits.agg) * (0.4 + a.culture.militarism) * clamp(ratio - 0.7, 0, 2) * zeal * hunger;
+          const p = 0.04 * ((-rel.opinion - 15) / 50) * (0.3 + rulerA.traits.agg) * (0.4 + a.culture.militarism) * clamp(ratio - 0.7, 0, 2) * zeal * hunger * Math.pow(warlike(w.settings), 1.3);
           if (r.chance(p)) {
             const reasons: string[] = [];
             if (grudge(w, a, b) > 0.5) reasons.push(`${rulerA.name} remembers old wrongs`);
@@ -682,7 +683,7 @@ export function checkRevolt(w: World, s: Settlement) {
       const ra = ensureRelation(w, f, nf);
       ra.opinion = -50;
       const ruler = w.cById.get(f.ruler);
-      if (ruler && r.chance(0.3 + ruler.traits.agg * 0.5)) declareWar(w, f, nf, 'to crush the rebellion');
+      if (ruler && r.chance((0.3 + ruler.traits.agg * 0.5) * Math.min(1, 0.3 + warlike(w.settings)))) declareWar(w, f, nf, 'to crush the rebellion');
     }
     s.unrest = 0.05;
     s.loyalty = 0.8;

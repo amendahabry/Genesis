@@ -308,7 +308,15 @@ export interface Climate { temp: number; rain: number; tempDrift: number; volcan
 export interface WorldSettings {
   name: string; seed: number; width: number; height: number; tribes: number; seaLevel: number;
   disasterRate: number; plagueRate: number; fertility: number;
+  // starting conditions (optional: absent means the classic defaults, so older saves and seeds are unchanged)
+  aggression?: number; // 0 peaceful … 1 normal … 2 hostile: how readily rulers choose war
+  climate?: number; // -1 ice age … 0 temperate … +1 hothouse
+  startEra?: number; // 0 Stone, 1 Bronze, 2 Iron: peoples begin knowing every earlier technology
+  startPop?: number; // size of the first peoples (×)
 }
+
+/** How readily rulers choose war in this world (1 = classic). */
+export const warlike = (s: WorldSettings) => s.aggression ?? 1;
 
 /** Saved state of subsystems added after save format v3. */
 export interface WarBattle { t: number; set: number; setName: string; att: number; winner: number; lossA: number; lossD: number }

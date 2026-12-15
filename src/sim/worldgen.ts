@@ -168,7 +168,7 @@ export function generateTerrain(s: WorldSettings): Tiles {
     const i = T.idx(x, y);
     const lat = Math.abs(y / (H - 1) - 0.5) * 2;
     const h = T.height[i];
-    T.temp[i] = clamp(1.05 - lat * 1.05 - Math.max(0, h) * 0.55 + nt.fbm(x * sc * 3, y * sc * 3, 3) * 0.18, 0, 1);
+    T.temp[i] = clamp(1.05 - lat * 1.05 - Math.max(0, h) * 0.55 + nt.fbm(x * sc * 3, y * sc * 3, 3) * 0.18 + (s.climate ?? 0) * 0.2, 0, 1);
     T.moist[i] = clamp(0.5 + nm.fbm(x * sc * 5, y * sc * 5, 5) * 0.75, 0, 1);
   }
   // Moisture rises near the sea (BFS distance to water).

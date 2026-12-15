@@ -10,6 +10,7 @@ import { clamp } from '../core/util';
 import type { World } from './world';
 import {
   type Bloc, type BlocKind, type Citizen, type Dynasty, type Faction, type Plot, type Settlement, type SuccessionLaw, DAYS_PER_YEAR,
+  warlike,
 } from './types';
 import { adjustRel } from './citizens';
 import { relocate } from './society';
@@ -539,7 +540,7 @@ function pressClaims(w: World) {
     if (!hostRuler || rel.state !== 'peace' && rel.state !== 'truce') continue;
     const mine = host._pop ?? 0, theirs = target._pop ?? 0;
     const willing = (hostRuler.traits.amb + hostRuler.traits.agg) / 2 + (hostRuler.id === k.id || hostRuler.spouse === k.id || k.parents.includes(hostRuler.id) ? 0.25 : 0);
-    if (rel.state === 'peace' && mine > theirs * 0.8 && w.rng.chance(clamp((willing - 0.45) * 0.4, 0, 0.3))) {
+    if (rel.state === 'peace' && mine > theirs * 0.8 && w.rng.chance(clamp((willing - 0.45) * 0.4 * warlike(w.settings), 0, 0.3))) {
       const ev = w.log('politics', 3, `${fullName(hostRuler)} of the ${host.name} resolved to press the claim of ${fullName(k)} to the throne of the ${target.name}.`, { fac: host.id, cit: k.id });
       declareWar(w, host, target, `to press the claim of ${fullName(k)}`, [ev.id]);
       cl.pressed = ev.id;

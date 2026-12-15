@@ -1,6 +1,10 @@
 // Save slots in IndexedDB, gzip-compressed with the browser's CompressionStream.
 
-export interface SaveMeta { id: string; name: string; world: string; year: number; pop: number; savedAt: number; size: number; auto?: boolean; }
+export interface SaveMeta {
+  id: string; name: string; world: string; year: number; pop: number; savedAt: number; size: number; auto?: boolean;
+  // historical moments (snapshots on a world's timeline)
+  moment?: 'auto' | 'marked'; worldKey?: string; tick?: number; label?: string;
+}
 
 const DB = 'genesis-saves';
 function open(): Promise<IDBDatabase> {

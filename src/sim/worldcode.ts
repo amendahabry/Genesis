@@ -1,0 +1,56 @@
+// ─── World codes & presets ────────────────────────────────────────────────
+// A world code carries everything needed to regenerate a world exactly: share
+// it and someone else gets the same land, peoples and, until either of you
+// intervenes, the same history. Format (all fields required, '.'-separated):
+//   G1.<name>.<seed base36>.<W>x<H>.<tribes>.<sea×100>.<fert×100>.<dis×100>.<plague×100>.<aggr×100>.<climate×100>.<era>.<pop×100>
+
+import type { WorldSettings } from './types';
+
+const num = (v: number) => String(Math.round(v * 100));
+
+export function encodeWorldCode(s: WorldSettings): string {
+  const name = encodeURIComponent(s.name).replace(/\./g, '%2E');
+  return ['G1', name, (s.seed >>> 0).toString(36), `${s.width}x${s.height}`, s.tribes, num(s.seaLevel), num(s.fertility), num(s.disasterRate), num(s.plagueRate),
+    num(s.aggression ?? 1), num(s.climate ?? 0), s.startEra ?? 0, num(s.startPop ?? 1)].join('.');
+}
+
+const inRange = (v: number, lo: number, hi: number) => Number.isFinite(v) && v >= lo && v <= hi;
+
+/** Parse a world code; returns null (never throws) if it is not a valid code. */
+export function decodeWorldCode(code: string): WorldSettings | null {
+  const p = code.trim().split('.');
+  if (p.length !== 13 || p[0] !== 'G1') return null;
+  let name: string;
+  try { name = decodeURIComponent(p[1]).slice(0, 24); } catch { return null; }
+  const seed = parseInt(p[2], 36);
+  const [W, H] = p[3].split('x').map(Number);
+  const n = (i: number) => Number(p[i]) / 100;
+  const s: WorldSettings = {
+    name: name || 'Genesis', seed: seed >>> 0, width: W, height: H, tribes: Number(p[4]), seaLevel: n(5), fertility: n(6), disasterRate: n(7), plagueRate: n(8),
+    aggression: n(9), climate: n(10), startEra: Number(p[11]), startPop: n(12),
+  };
+  const ok = Number.isFinite(seed) && inRange(W, 64, 400) && inRange(H, 48, 300) && Number.isInteger(s.tribes) && inRange(s.tribes, 1, 30)
+    && inRange(s.seaLevel, -0.3, 0.3) && inRange(s.fertility, 0.3, 2) && inRange(s.disasterRate, 0, 5) && inRange(s.plagueRate, 0, 5)
+    && inRange(s.aggression!, 0, 3) && inRange(s.climate!, -1, 1) && Number.isInteger(s.startEra) && inRange(s.startEra!, 0, 2) && inRange(s.startPop!, 0.3, 3);
+  if (!ok) return null;
+  // classic values are stored as absent, so a code reproduces exactly the world that made it
+  if (s.aggression === 1) delete s.aggression;
+  if (s.climate === 0) delete s.climate;
+  if (s.startEra === 0) delete s.startEra;
+  if (s.startPop === 1) delete s.startPop;
+  return s;
+}
+
+export interface Preset { id: string; name: string; icon: string; desc: string; s: Partial<WorldSettings> }
+
+/** Starting scenarios. Each only sets conditions; what happens next still emerges. */
+export const PRESETS: Preset[] = [
+  { id: 'classic', name: 'Classic', icon: '✦', desc: 'Balanced lands, seven peoples, ordinary fortune.', s: { tribes: 7, seaLevel: 0, fertility: 1, disasterRate: 1, plagueRate: 1, aggression: 1, climate: 0, startEra: 0, startPop: 1 } },
+  { id: 'garden', name: 'Peaceful Garden', icon: '🕊️', desc: 'Rich soil, gentle skies, rulers slow to anger.', s: { tribes: 6, fertility: 1.25, disasterRate: 0.5, plagueRate: 0.5, aggression: 0.25, climate: 0.15 } },
+  { id: 'strife', name: 'Age of Strife', icon: '⚔️', desc: 'Many crowded peoples, thin soil, warlike rulers.', s: { tribes: 12, fertility: 0.9, aggression: 1.8, startPop: 1.2 } },
+  { id: 'archipelago', name: 'Archipelago', icon: '🏝️', desc: 'Scattered islands; seafaring and isolation.', s: { tribes: 8, seaLevel: 0.12 } },
+  { id: 'pangaea', name: 'Supercontinent', icon: '🌍', desc: 'One great landmass where every border touches.', s: { tribes: 10, seaLevel: -0.12, width: 240, height: 150 } },
+  { id: 'ice', name: 'Ice Age', icon: '❄️', desc: 'A cold world; only the south is kind.', s: { climate: -0.8, fertility: 0.9, plagueRate: 0.7 } },
+  { id: 'cradle', name: 'Cradle of Empires', icon: '🏛️', desc: 'Large peoples who begin in the Iron Age.', s: { tribes: 6, startEra: 2, startPop: 1.6, aggression: 1.2 } },
+  { id: 'harsh', name: 'Harsh World', icon: '🌋', desc: 'Poor soil, frequent disasters and plagues.', s: { fertility: 0.7, disasterRate: 2.5, plagueRate: 2 } },
+];
