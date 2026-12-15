@@ -43,6 +43,17 @@ try {
   await page.evaluate(() => { const g = window.genesis; g.r.fit(); g.setMode('political'); const f = g.w.factions.find((x) => !x.dead); g.select({ kind: 'faction', id: f.id }, true); });
   await new Promise((r) => setTimeout(r, 800));
   await page.screenshot({ path: `${out}/5-political.png` });
+  // the government section and a ruling house
+  await page.evaluate(() => { const g = window.genesis; const fs = g.w.factions.filter((x) => !x.dead).sort((a, b) => b._pop - a._pop); const f = fs.find((x) => x.form !== 'republic') ?? fs[0]; g.select({ kind: 'faction', id: f.id }, true); });
+  await new Promise((r) => setTimeout(r, 500));
+  await page.evaluate(() => document.querySelector('.sec h3')?.closest('#ins-body') && document.querySelector('#ins-body [data-dyn]')?.scrollIntoView());
+  await page.screenshot({ path: `${out}/5b-government.png` });
+  if (await page.$('#ins-body [data-dyn]')) {
+    await page.click('#ins-body [data-dyn]');
+    await new Promise((r) => setTimeout(r, 500));
+    await page.screenshot({ path: `${out}/5c-house.png` });
+    await page.keyboard.press('Escape');
+  }
   for (const [k, name] of [['g', 'charts'], ['c', 'chronicle'], ['t', 'tech'], ['r', 'diplo'], ['p', 'people']]) {
     await page.keyboard.press(k);
     await new Promise((r) => setTimeout(r, 700));

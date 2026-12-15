@@ -42,6 +42,16 @@ test('save versioning: future saves are refused, old saves are migrated', () => 
   const w = deserializeWorld(JSON.stringify(v3));
   run(w, 30);
   assert.deepEqual(checkInvariants(w).slice(0, 3), []);
+  // a v4 save: no individual or statecraft state at all
+  const v4 = JSON.parse(JSON.stringify(d));
+  v4.v = 4;
+  for (const c of v4.citizens) for (const k of ['fear', 'likes', 'ambition', 'edu', 'rank', 'estate', 'crimes', 'notoriety', 'jailUntil', 'dynasty']) delete c[k];
+  for (const s of v4.settlements) { delete s.separatism; delete s.origin; }
+  for (const k of ['crimeLog', 'dynasties', 'plots', 'claims']) delete v4.ext[k];
+  const w4 = deserializeWorld(JSON.stringify(v4));
+  run(w4, 60);
+  assert.deepEqual(checkInvariants(w4).slice(0, 3), []);
+  assert.ok(w4.citizens.filter((c) => c.prof !== 'child').every((c) => c.ambition), 'v4 adults gain dreams after thinking');
 });
 
 test('days split across frames give the same result as whole steps', () => {

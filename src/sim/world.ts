@@ -20,7 +20,7 @@ import { economyTick, book, closeLedger } from './finance';
 
 export interface VisualFx { kind: 'meteor' | 'battle' | 'found' | 'plague' | 'bless' | 'fire' | 'quake' | 'flood' | 'revolt' | 'birth' | 'drought' | 'rain'; x: number; y: number; t: number; r?: number; }
 
-export const SIM_VERSION = 4;
+export const SIM_VERSION = 5;
 
 export class World {
   settings: WorldSettings;
@@ -212,7 +212,7 @@ export class World {
     const tx = Math.round(x), ty = Math.round(y);
     const s: Settlement = Object.assign(blankSettlement(), {
       id: this.id(), name: name ?? placeName(this.rng, faction.culture.lang), x: tx + 0.5, y: ty + 0.5, tile: T.idx(tx, ty),
-      founded: this.tick, founder: founder?.id ?? -1, faction: faction.id, leader: founder?.id ?? -1,
+      founded: this.tick, founder: founder?.id ?? -1, faction: faction.id, leader: founder?.id ?? -1, origin: faction.id,
       stock: { food: 60, wood: 20, stone: 5, ore: 0, tools: 2, luxury: 0 },
       price: { ...BASE_PRICE }, treasury: 30, taxRate: 0.12, buildings: [], radius: 3, happiness: 0.6, loyalty: 0.85, unrest: 0,
       famine: 0, religion: -1, plagues: [], tradeWith: {}, desiredSoldiers: 1, desiredScholars: 0, desiredPriests: 0, hist: [],
@@ -555,7 +555,7 @@ export function blankSettlement(): Settlement {
     stock: zeroGoods(), price: { ...BASE_PRICE }, treasury: 0, taxRate: 0.1, buildings: [], building: undefined, radius: 3,
     happiness: 0.6, loyalty: 0.8, unrest: 0, famine: 0, religion: -1, plagues: [], tradeWith: {}, desiredSoldiers: 0, desiredScholars: 0,
     desiredPriests: 0, hist: [], peakPop: 0, abandoned: undefined, ruinsUntil: undefined, production: zeroGoods(), lastProduction: zeroGoods(),
-    taxToday: 0, taxAvg: 0, avgWealth: 10, failedBuild: undefined, conqueredAt: undefined, drought: false, noSite: false, tradeOpp: 0,
+    taxToday: 0, taxAvg: 0, avgWealth: 10, failedBuild: undefined, conqueredAt: undefined, separatism: 0, origin: undefined, drought: false, noSite: false, tradeOpp: 0,
     bestTiles: undefined, rain: undefined, rainT: undefined, ledger: {}, lastLedger: {},
     _res: undefined, _pop: 0, _adults: 0, _tiles: undefined, _soldiers: 0, _housing: 0, _counts: undefined, _countsT: -1, _bm: undefined, _tileD: undefined,
   };
@@ -640,6 +640,7 @@ export function createWorld(settings: WorldSettings): World {
     chief.renown = 30;
     s.leader = chief.id;
     f.ruler = chief.id;
+    f.reignHow = 'first chief of the people';
     s.founder = chief.id;
     w.hist(chief, `Led the ${f.adjective} people to ${s.name}`);
     for (const g of GOODS) s.price[g] = BASE_PRICE[g];

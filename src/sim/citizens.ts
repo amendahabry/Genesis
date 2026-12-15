@@ -9,6 +9,7 @@ import { startMigration, relocate, maybeFoundReligion, tryConvert, infect } from
 import { book } from './finance';
 import { comingOfAge, schooling, checkCareer, checkAmbition, considerHome, professionAffinity, ambitionGoalBonus, socialClass, placeAppeal, fearPush } from './persona';
 import { commitTheft, considerCrime, caravanRobbery, murderTrial } from './crime';
+import { inheritDynasty } from './statecraft';
 
 const SEASON_FARM = [0.9, 1.3, 1.25, 0.15];
 const ADULT_AGE = 14;
@@ -444,6 +445,7 @@ function maybeBirth(w: World, c: Citizen, s: Settlement, age: number) {
   if (!w.rng.chance(p)) return;
   const f = w.fById.get(s.faction)!;
   const baby = w.createCitizen({ x: c.x, y: c.y, faction: f, home: s.id, parents: [c, sp], surname: sp.sex === 1 ? sp.surname : c.surname, religion: c.religion });
+  baby.dynasty = inheritDynasty(w, c, sp);
   baby.faith = c.religion >= 0 ? 0.4 : 0;
   w.counters.births++;
   w.totals.births++;

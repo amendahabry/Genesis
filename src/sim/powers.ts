@@ -183,7 +183,7 @@ export function applyPower(w: World, id: PowerId, x: number, y: number, targetFa
         const c = w.spawnAdult(st.x + r.range(-1, 1), st.y + r.range(-1, 1), f, st.id);
         if (!chief || c.traits.cha > chief.traits.cha) chief = c;
       }
-      if (chief) { f.ruler = chief.id; st.leader = chief.id; st.founder = chief.id; chief.renown = 25; }
+      if (chief) { f.ruler = chief.id; f.reignHow = 'first chief of the people'; st.leader = chief.id; st.founder = chief.id; chief.renown = 25; }
       w.log('divine', 4, `👣 A new people, the ${pn.adjective}, appeared and settled ${st.name}.`, { set: st.id, fac: f.id });
       return `${pn.adjective} people arrive`;
     }

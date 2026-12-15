@@ -236,7 +236,7 @@ export function checkAmbition(w: World, c: Citizen, age: number) {
     case 'mastery': done = bestRank(c) >= 2; break;
     case 'found': done = w.settlements.some((s) => s.founder === c.id) || w.ruins.some((s) => s.founder === c.id); break;
     case 'family': done = c.children.length >= 4; break;
-    case 'faith': done = (c.prof === 'priest' && c.faith > 0.85) || w.religions.some((r) => r.founder === c.id); break;
+    case 'faith': done = (c.prof === 'priest' && c.faith > 0.92 && c.skills.lore > 40) || w.religions.some((r) => r.founder === c.id); break;
     case 'glory': done = c.renown > 60; break;
     case 'knowledge': done = c.skills.lore > 70; break;
     case 'love': done = c.spouse >= 0 && (c.rel.get(c.spouse) ?? 0) > 80; break;
@@ -247,7 +247,7 @@ export function checkAmbition(w: World, c: Citizen, age: number) {
     c.renown += 5;
     w.remember(c, { k: 'dream', v: 0.9, w: 1.2, txt: `Fulfilled a lifelong dream: ${AMBITION_TEXT[k]}` });
     w.hist(c, `Fulfilled a lifelong dream: ${AMBITION_TEXT[k]}`, 'ambition');
-    w.log('social', c.title ? 3 : 2, `${c.name} ${c.surname} fulfilled a lifelong dream: ${AMBITION_TEXT[k]}.`, { cit: c.id, set: c.home });
+    w.log('social', c.title ? 3 : c.renown > 40 ? 2 : 1, `${c.name} ${c.surname} fulfilled a lifelong dream: ${AMBITION_TEXT[k]}.`, { cit: c.id, set: c.home });
   } else if (age > 62 && k !== 'peace') {
     a.failed = w.tick;
     w.remember(c, { k: 'dream', v: -0.5, w: 0.9, txt: `Never managed ${AMBITION_TEXT[k]}` });

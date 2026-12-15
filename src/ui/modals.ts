@@ -271,3 +271,19 @@ export function peopleDialog(w: World) {
   setTimeout(() => q.focus(), 0);
   return m;
 }
+
+// ─── a ruling house ─────────────────────────────────────────────────────────
+export function dynastyDialog(w: World, id: number) {
+  const d = w.ext.dynasties.find((x) => x.id === id);
+  if (!d) return;
+  const yr = (t: number) => `Y${Math.floor(t / DAYS_PER_YEAR) + 1}`;
+  const reigns = d.reigns.slice().reverse().map((r) => `<tr><td>${_citLink(w, r.ruler)}</td><td>${facLink(w, r.faction)}</td><td class="muted">${yr(r.from)} – ${r.to !== undefined ? yr(r.to) : 'now'}</td><td class="muted small">${esc(r.how)}</td></tr>`).join('');
+  const living = w.citizens.filter((c) => c.dynasty === d.id).sort((a, b) => b.renown - a.renown);
+  const members = living.slice(0, 30).map((c) => `<li>${_citLink(w, c.id)} <span class="muted">${c.title ? esc(c.title) + ' · ' : ''}${Math.floor(w.ageOf(c))}y</span></li>`).join('');
+  const realms = Array.from(new Set(d.reigns.map((r) => r.faction)));
+  openModal(`House of ${esc(d.name)}`, `
+    <div class="kv"><span>Founded</span><b>${w.dateStr(d.founded)} by ${_citLink(w, d.founder)}</b><span>Prestige</span><b>${Math.round(d.prestige)}</b>
+    <span>Realms ruled</span><b>${realms.map((f) => facLink(w, f)).join(', ')}</b><span>Living members</span><b>${living.length}</b></div>
+    <section class="sec"><h3>Reigns</h3><table class="tbl reigns"><tr><th>Ruler</th><th>Realm</th><th>Reign</th><th>How</th></tr>${reigns}</table></section>
+    ${members ? `<section class="sec"><h3>Living members</h3><ul class="list people">${members}</ul></section>` : '<p class="muted">The house has died out.</p>'}`, 'wide');
+}

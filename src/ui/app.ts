@@ -6,7 +6,7 @@ import { ERAS, eraOf } from '../sim/tech';
 import { Renderer, type MapMode, factionColor, PROF_COLOR } from '../render/renderer';
 import { $, esc, toast } from './dom';
 import { worldPanel, settlementPanel, citizenPanel, factionPanel, deadPanel } from './panels';
-import { newWorldDialog, saveLoadDialog, chronicleDialog, chartsDialog, techDialog, diplomacyDialog, peopleDialog, familyTreeDialog, helpDialog, modalOpen, closeModal } from './modals';
+import { newWorldDialog, saveLoadDialog, chronicleDialog, chartsDialog, techDialog, diplomacyDialog, peopleDialog, familyTreeDialog, dynastyDialog, helpDialog, modalOpen, closeModal } from './modals';
 import { saveSlot, loadSlot, listSlots, exportFile, gunzip } from './storage';
 import { fmt } from '../core/util';
 import { PROF_LABEL } from '../sim/world';
@@ -170,8 +170,10 @@ export class App {
     });
     // entity links anywhere
     document.addEventListener('click', (e) => {
-      const a = (e.target as HTMLElement).closest('[data-cit],[data-set],[data-fac],[data-ev]') as HTMLElement | null;
+      const a = (e.target as HTMLElement).closest('[data-cit],[data-set],[data-fac],[data-ev],[data-dyn]') as HTMLElement | null;
       if (!a || !this.w) return;
+      if (a.dataset.dyn) { dynastyDialog(this.w, +a.dataset.dyn); return; }
+      if (a.closest('.modal') && !a.closest('.modal.keep')) closeModal();
       if (a.dataset.cit) this.select({ kind: 'citizen', id: +a.dataset.cit }, true);
       else if (a.dataset.set) this.select({ kind: 'settlement', id: +a.dataset.set }, true);
       else if (a.dataset.fac) this.select({ kind: 'faction', id: +a.dataset.fac }, true);

@@ -181,6 +181,7 @@ function settle(w: World, m: Migration, idx: number, giveUp = false) {
   w.hist(leader, `Founded ${s.name}`, 'found');
   if (m.independent || f.ruler === leader.id) {
     f.capital = s.id;
+    if (f.ruler !== leader.id) f.reignHow = 'founder of the realm';
     f.ruler = leader.id;
     w.log('settlement', 4, `🏕️ ${leader.name} ${leader.surname} founded ${s.name}, birthplace of the ${f.name}.`, { cit: leader.id, set: s.id, fac: f.id });
   } else {

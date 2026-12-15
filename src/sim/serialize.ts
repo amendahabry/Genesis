@@ -50,6 +50,14 @@ const MIGRATIONS: Record<number, (d: any) => void> = {
     d.territoryDirty = true; // v3 did not record radii consistently: recompute once
     for (const s of d.settlements ?? []) { s.taxAvg ??= 0; s.avgWealth ??= 10; }
   },
+  // v4 → v5: individual lives (fears, dreams, schooling, homes, crime) and statecraft (houses, laws, blocs,
+  // plots, claims, separatism). Missing citizen fields are filled by the citizen template, and people from
+  // v4 receive their fears and dreams the next time they think. Ruling houses begin with the current rulers.
+  4: (d) => {
+    for (const s of d.settlements ?? []) { s.separatism ??= 0; s.origin ??= s.faction; }
+    for (const c of d.citizens ?? []) { c.rank = 0; }
+    if (d.ext) { d.ext.crimeLog ??= []; d.ext.dynasties ??= []; d.ext.plots ??= []; d.ext.claims ??= []; }
+  },
 };
 
 export function migrateSave(d: any): any {

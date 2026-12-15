@@ -9,6 +9,7 @@ import { adjustRel } from './citizens';
 import { relocate } from './society';
 import { hasB, countB, setWorkTile } from './economy';
 import { book } from './finance';
+import { installRuler, successorByLaw, lawOf, noteClaims, statecraftTick } from './statecraft';
 
 export function ensureRelation(w: World, a: Faction, b: Faction): Relation {
   let r = a.relations[b.id];
@@ -27,7 +28,9 @@ function rankOf(f: Faction): number {
   const n = f._settlements?.length ?? 0;
   return n >= 8 ? 3 : n >= 4 ? 2 : n >= 2 ? 1 : 0;
 }
-function govForm(f: Faction): 'monarchy' | 'republic' | 'theocracy' {
+/** Form of government: fixed once established, changed only by reform or revolution (statecraft.ts). */
+export function govForm(f: Faction): 'monarchy' | 'republic' | 'theocracy' {
+  if (f.form === 'monarchy' || f.form === 'republic' || f.form === 'theocracy') return f.form;
   if (f.culture.piety > 0.72 && f.religion >= 0) return 'theocracy';
   if (f.culture.collectivism > 0.62 && f.culture.tradition < 0.4) return 'republic';
   return 'monarchy';
@@ -60,22 +63,26 @@ function updateTitles(w: World) {
       f.rulerTitle = rulerTitle(f, r.sex);
       r.title = `${f.rulerTitle} of ${f.root ?? f.name}`;
     }
+    f.form ??= govForm(f);
     // names only change on real growth (or a change of government), not every border flicker
     const rank = rankOf(f);
-    const form = govForm(f);
-    const changed = rank > (f.rank ?? 0) || rank < (f.rank ?? 0) - 1 || form !== (f.form ?? form);
-    const nn = factionName(f);
-    if (changed) { f.rank = rank; f.form = form; }
-    if (changed && nn !== f.name && f._settlements?.length) {
-      w.log('politics', 4, `The ${f.name} proclaims itself the ${nn}.`, { fac: f.id, set: f.capital });
-      w.hist(f, `Became the ${nn}`);
-      f.name = nn;
-    }
+    if (rank > (f.rank ?? 0) || rank < (f.rank ?? 0) - 1) { f.rank = rank; renameFaction(w, f); }
   }
   for (const s of w.settlements) {
     const L = w.cById.get(s.leader);
     if (L && !L.title) L.title = `Governor of ${s.name}`;
   }
+}
+
+export function renameFaction(w: World, f: Faction) {
+  const nn = factionName(f);
+  if (nn !== f.name && f._settlements?.length) {
+    w.log('politics', 4, `The ${f.name} proclaims itself the ${nn}.`, { fac: f.id, set: f.capital });
+    w.hist(f, `Became the ${nn}`);
+    f.name = nn;
+  }
+  const r = w.cById.get(f.ruler);
+  if (r) { f.rulerTitle = rulerTitle(f, r.sex); r.title = `${f.rulerTitle} of ${f.root ?? f.name}`; }
 }
 
 // ─── leaders ─────────────────────────────────────────────────────────────────
@@ -127,21 +134,26 @@ function succession(w: World, f: Faction) {
   }
   const pool = w.citizens.filter((c) => c.faction === f.id && c.home >= 0 && c.prof !== 'child' && w.ageOf(c) >= 16 && c.migration === undefined);
   if (!pool.length) return;
-  let heir: Citizen | undefined;
   const form = govForm(f);
-  if (form === 'monarchy' && f.culture.tradition > 0.35) heir = heirOf(w, prevId, pool);
+  // score once per candidate (leaderScore draws from the RNG)
+  const scores = new Map<number, number>();
+  for (const c of pool) scores.set(c.id, leaderScore(w, c) + (c.home === cap.id ? 10 : 0) + (form === 'theocracy' ? c.faith * 30 + (c.prof === 'priest' ? 25 : 0) : 0));
+  const score = (c: Citizen) => scores.get(c.id) ?? 0;
   let best: Citizen | undefined, bs = -Infinity;
-  for (const c of pool) {
-    let sc = leaderScore(w, c) + (c.home === cap.id ? 10 : 0);
-    if (form === 'theocracy') sc += c.faith * 30 + (c.prof === 'priest' ? 25 : 0);
-    if (sc > bs) { bs = sc; best = c; }
-  }
-  let ruler = heir ?? best!;
+  for (const c of pool) { const sc = score(c); if (sc > bs) { bs = sc; best = c; } }
+  const chosen = successorByLaw(w, f, prevId, pool, score);
+  const lawful = chosen?.c;
+  let how = chosen?.how ?? 'acclaimed';
+  // an heir by birth may be contested
+  const heir = lawOf(f) === 'primogeniture' ? lawful : undefined;
+  let ruler = lawful ?? best!;
   // a powerful rival may contest an heir
   if (heir && best && best !== heir && best.traits.amb > 0.7 && best.renown > heir.renown + 15 && (best.rel.get(heir.id) ?? 0) < 10) {
     const p = 0.35 + best.traits.agg * 0.3 - f.culture.tradition * 0.3;
     if (w.rng.chance(p)) {
       w.log('politics', 4, `Succession crisis! ${best.name} ${best.surname} seized power from the heir ${heir.name} in the ${f.name}.`, { cit: best.id, fac: f.id, set: cap.id });
+      how = 'seized from the rightful heir';
+      w.ext.claims.push({ claimant: heir.id, on: f.id, since: w.tick });
       w.remember(heir, { k: 'exile', v: -0.9, w: 1.2, who: best.id, txt: `Robbed of the throne by ${best.name} ${best.surname}` });
       adjustRel(heir, best.id, -80);
       heir.goal = { k: 'power', since: w.tick, progress: 0 };
@@ -149,18 +161,10 @@ function succession(w: World, f: Faction) {
       cap.unrest = Math.min(1, cap.unrest + 0.3);
     }
   }
-  f.ruler = ruler.id;
-  if (ruler.home !== cap.id) relocate(w, ruler, cap, true);
-  cap.leader = ruler.id;
-  ruler.renown += 30;
-  ruler.skills.lead = Math.min(100, ruler.skills.lead + 10);
-  f.rulerTitle = rulerTitle(f, ruler.sex);
-  ruler.title = `${f.rulerTitle} of ${f.root ?? f.name}`;
-  w.hist(ruler, `Became ${ruler.title}`, 'reign');
-  w.hist(f, `${ruler.name} ${ruler.surname} became ${f.rulerTitle}`);
-  w.remember(ruler, { k: 'promoted', v: 0.8, w: 1, fac: f.id, txt: `Took the throne of the ${f.name}` });
+  installRuler(w, f, ruler, how, cap);
   const prev = w.archive.get(prevId) ?? w.cById.get(prevId);
-  w.log('politics', 4, `${ruler.name} ${ruler.surname} becomes ${f.rulerTitle} of the ${f.name}${prev ? `, succeeding ${prev.name}` : ''}.`, { cit: ruler.id, fac: f.id, set: cap.id });
+  w.log('politics', 4, `${ruler.name} ${ruler.surname} becomes ${f.rulerTitle} of the ${f.name}${prev ? `, succeeding ${prev.name}` : ''} (${how}).`, { cit: ruler.id, fac: f.id, set: cap.id });
+  noteClaims(w, f, prevId, ruler);
 }
 
 // ─── research ────────────────────────────────────────────────────────────────
@@ -601,7 +605,7 @@ function conquer(w: World, a: Army, s: Settlement, survivors: Citizen[], fa: Fac
   const ra = ensureRelation(w, fa, fd), rd = ensureRelation(w, fd, fa);
   ra.warScore += wasCapital ? 40 : 20; rd.warScore -= wasCapital ? 40 : 20;
   w.territoryDirty = true;
-  w.log('war', 5, `🏴 ${s.name} has fallen to the ${fa.name}!${wasCapital ? ` The ${fd.adjective} capital is lost.` : ''}`, { fac: fa.id, set: s.id });
+  w.note(`set:${s.id}:conquered`, w.log('war', 5, `🏴 ${s.name} has fallen to the ${fa.name}!${wasCapital ? ` The ${fd.adjective} capital is lost.` : ''}`, { fac: fa.id, set: s.id }));
   w.hist(s, `Conquered by the ${fa.name}`);
   w.hist(fa, `Conquered ${s.name}`);
   w.hist(fd, `Lost ${s.name} to the ${fa.name}`);
@@ -636,11 +640,16 @@ export function checkRevolt(w: World, s: Settlement) {
         if (r.chance(0.5)) w.kill(old, `killed in the revolution of ${s.name}`, { killer: leaderCand });
       }
       f.ruler = leaderCand.id;
+      f.reignHow = 'by revolution';
       s.leader = leaderCand.id;
       leaderCand.title = `${rulerTitle(f, leaderCand.sex)} of ${f.root ?? f.name}`;
-      // revolutions shift culture toward the rebels
+      // revolutions shift culture toward the rebels, and may sweep away the old form of government
       f.culture.tradition = clamp(f.culture.tradition - 0.15, 0, 1);
       f.culture.collectivism = clamp(f.culture.collectivism + (leaderCand.traits.kind - 0.5) * 0.3, 0, 1);
+      if (govForm(f) !== 'republic' && f.culture.collectivism > 0.55 && leaderCand.traits.kind > 0.5) {
+        f.form = 'republic'; f.law = 'election'; f.nextElection = w.tick + DAYS_PER_YEAR * 8;
+        renameFaction(w, f);
+      }
       w.log('politics', 5, `🔥 Revolution in ${s.name}! ${leaderCand.name} ${leaderCand.surname} overthrew ${old ? old.name : 'the old order'} and now rules the ${f.name}.`, { cit: leaderCand.id, fac: f.id, set: s.id });
       w.hist(f, `Revolution led by ${leaderCand.name} ${leaderCand.surname}`);
       w.hist(leaderCand, `Led the revolution of ${s.name}`, 'plot');
@@ -684,6 +693,8 @@ export function splinterFaction(w: World, parent: Faction, leader: Citizen, s: S
   nf.culture.piety = clamp(nf.culture.piety * 0.7 + leader.traits.pie * 0.3, 0, 1);
   nf.religion = leader.religion >= 0 ? leader.religion : parent.religion;
   nf.ruler = leader.id;
+  nf.reignHow = s ? 'founder of the new state' : 'founder';
+  nf.form = parent.form === 'republic' && leader.traits.amb < 0.6 ? 'republic' : 'monarchy';
   nf._techFx = undefined;
   if (s) {
     nf.capital = s.id;
@@ -731,6 +742,7 @@ export function politicsTick(w: World) {
   armyTick(w);
   if (t % 10 === 0) diplomacy(w);
   if (t % DAYS_PER_YEAR === 0) yearly(w);
+  statecraftTick(w);
 }
 
 function yearly(w: World) {

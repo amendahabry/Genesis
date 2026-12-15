@@ -282,3 +282,10 @@ button.primary { background: linear-gradient(180deg, #ecc574, #c99a3f) !importan
 .tnode.m { border-left: 3px solid #6f9fd8; } .tnode.f { border-left: 3px solid #d88fb6; }
 .tmarry { color: #e6be5a; font-size: 16px; }
 .cols2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.blocs { margin-top: 6px; display: flex; flex-direction: column; gap: 4px; }
+.bloc { display: grid; grid-template-columns: 150px 1fr 40px; align-items: center; gap: 6px; font-size: 12px; }
+.bloc .bt { height: 6px; background: rgba(255,255,255,.06); border-radius: 3px; overflow: hidden; }
+.bloc .bt i { display: block; height: 100%; background: linear-gradient(90deg, #8a7bd8, #c7a6ff); }
+.bloc .bm { text-align: right; font-variant-numeric: tabular-nums; } .bloc .bm.neg { color: #f09a8f; } .bloc .bm.pos { color: #8fd18a; }
+.bloc .small { grid-column: 1 / -1; margin: -2px 0 2px; }
+.reigns td { padding: 3px 4px; }

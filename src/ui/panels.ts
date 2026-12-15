@@ -13,6 +13,8 @@ import { storageCap, LEDGER_LABEL, type LedgerKey } from '../sim/finance';
 import { temperament, archetype, careerTitle, socialClass, CLASSES, ESTATES, AMBITION_TEXT, type AmbitionKind } from '../sim/persona';
 import { biography, countDescendants } from '../sim/biography';
 import { inJail } from '../sim/crime';
+import { lawOf, LAW_TEXT, FORM_TEXT, dynastyOf, regimeSupport } from '../sim/statecraft';
+import { govForm } from '../sim/politics';
 
 const GOAL_TEXT: Record<string, string> = {
   survive: 'Survive the hunger', wealth: 'Grow rich', family: 'Find love and start a family', mastery: 'Master their craft',
@@ -92,6 +94,7 @@ export function settlementPanel(w: World, s: Settlement): string {
   ${bar(s.loyalty, 'Loyalty', 'blue')}
   ${bar(s.unrest, 'Unrest', 'bad')}
   ${bar(s.famine, 'Famine', 'bad')}
+  ${s.separatism > 0.05 && f.capital !== s.id ? bar(s.separatism, 'Separatism', 'bad') : ''}
   ${s.plagues.length ? `<div class="alert">☠️ ${s.plagues.map((id) => esc(w.plagues.find((p) => p.id === id)?.name ?? 'plague')).join(', ')}</div>` : ''}
   ${section('Livelihoods', profBar)}
   ${section('Market', goods + storageBar(w, s))}
@@ -157,6 +160,7 @@ export function citizenPanel(w: World, c: Citizen): string {
   <div class="goal">🎯 ${GOAL_TEXT[c.goal.k]}${goalTarget}${c.ambition ? `<div class="small muted">Lifelong: ${dreamLine(c.ambition)}</div>` : ''}</div>
   <div class="kv"><span>Character</span><b>${archetype(c)}: ${temperament(c)}</b>
   ${c.fear ? `<span>Fears · loves</span><b>${esc(c.fear)} · ${esc(c.likes)}</b>` : ''}
+  ${c.dynasty !== undefined ? `<span>House</span><b><a class="lnk" data-dyn="${c.dynasty}">House of ${esc(dynastyOf(w, c.dynasty)?.name ?? '?')}</a></b>` : ''}
   <span>Education</span><b>${EDU[c.edu] ?? 'unschooled'}${c.mentor !== undefined ? ` · taught by ${citLink(w, c.mentor)}` : ''}</b>
   <span>Wealth</span><b>${fmt(c.wealth)} coins · ${ESTATES[c.estate]}</b><span>Renown</span><b>${Math.round(c.renown)}</b>
   ${c.crimes || c.notoriety > 5 ? `<span>Record</span><b class="${c.notoriety > 30 ? 'warn' : ''}">${c.crimes} crime${c.crimes === 1 ? '' : 's'} · notoriety ${Math.round(c.notoriety)}</b>` : ''}
@@ -188,6 +192,25 @@ export function deadPanel(w: World, a: ArchivedCitizen): string {
 }
 
 // ─── faction ────────────────────────────────────────────────────────────────
+const BLOC_LABEL: Record<string, string> = { nobility: '👑 Nobility', clergy: '🕯️ Clergy', military: '🛡️ Military', merchants: '⚖️ Merchants & artisans', commoners: '🌾 Commoners' };
+function governmentSection(w: World, f: Faction): string {
+  const form = govForm(f);
+  const ruler = w.cById.get(f.ruler);
+  const house = ruler && form !== 'republic' ? dynastyOf(w, ruler.dynasty) : undefined;
+  const reign = house?.reigns.slice().reverse().find((r) => r.ruler === f.ruler && r.faction === f.id && r.to === undefined);
+  const kv = `<div class="kv"><span>Government</span><b>${FORM_TEXT[form]}</b><span>Succession</span><b>${LAW_TEXT[lawOf(f)]}</b>
+    ${house ? `<span>Ruling house</span><b><a class="lnk" data-dyn="${house.id}">House of ${esc(house.name)}</a> <span class="muted">· ${house.reigns.length} reign${house.reigns.length === 1 ? '' : 's'}</span></b>` : ''}
+    ${reign ? `<span>Came to power</span><b>${esc(reign.how)}, ${w.dateStr(reign.from)}</b>` : ''}
+    ${form === 'republic' && f.nextElection !== undefined ? `<span>Next election</span><b>${w.dateStr(f.nextElection)}</b>` : ''}
+    ${f.blocs?.length ? `<span>Support for the regime</span><b>${Math.round(regimeSupport(f) * 100)}%</b>` : ''}</div>`;
+  const blocs = (f.blocs ?? []).map((b) => `<div class="bloc"><span class="bk">${BLOC_LABEL[b.k] ?? b.k}</span><span class="bt"><i style="width:${Math.round(b.power * 100)}%"></i></span><span class="bm ${b.mood < 0.45 ? 'neg' : b.mood > 0.62 ? 'pos' : ''}" title="contentment">${Math.round(b.mood * 100)}%</span>${b.grievance ? `<div class="small warn">aggrieved: ${esc(b.grievance)}</div>` : ''}</div>`).join('');
+  const plots = w.ext.plots.filter((p) => p.faction === f.id).map((p) => `<li>🗡️ ${citLink(w, p.leader)} <span class="muted">plots for the throne with ${p.members.length - 1} others, since ${w.dateStr(p.since)}</span></li>`);
+  const claims = w.ext.claims.filter((c) => c.on === f.id && w.cById.has(c.claimant)).map((c) => `<li>👑 ${citLink(w, c.claimant)} <span class="muted">claims this throne${c.pressed !== undefined ? ' and is pressing it by war' : ''}</span></li>`);
+  const intrigue = plots.length || claims.length ? `<div class="small muted" style="margin-top:6px">Seen only by the gods:</div><ul class="list">${plots.join('')}${claims.join('')}</ul>` : '';
+  return section('Government', kv + (blocs ? `<div class="blocs"><div class="small muted">Power blocs: share of power, contentment</div>${blocs}</div>` : '') + intrigue);
+}
+
+
 export function factionPanel(w: World, f: Faction): string {
   const ruler = w.cById.get(f.ruler);
   const sets = (f._settlements ?? []).slice().sort((a, b) => (b._pop ?? 0) - (a._pop ?? 0));
@@ -214,6 +237,7 @@ export function factionPanel(w: World, f: Faction): string {
   </div>
   <div class="kv"><span>State faith</span><b>${relName(w, f.religion)}</b><span>Land hunger</span><b>${Math.round(landHunger(w, f) * 100)}%</b>
   <span>Economy</span><b>${f.econ ? (f.econ.state === 'recession' ? '<span class="warn">📉 recession</span>' : f.econ.state === 'boom' ? '📈 booming' : 'steady') : '—'} ${f.econ?.gdp.length ? sparkline(f.econ.gdp, factionColor(f.hue, 60)) : ''}</b></div>
+  ${governmentSection(w, f)}
   ${section('Culture', bar(c.collectivism, 'Collectivism', 'trait') + bar(c.militarism, 'Militarism', 'bad') + bar(c.tradition, 'Tradition', 'gold') + bar(c.piety, 'Piety', 'trait') + bar(c.openness, 'Openness', 'blue'))}
   ${section('Knowledge', `${t ? `<div class="research">Researching ${t.icon} <b>${t.name}</b>${bar(f.research.progress / t.cost, '', 'blue', `${Math.round((f.research.progress / t.cost) * 100)}%`)}</div>` : ''}
     <div class="chips">${f.techs.map((id) => `<span class="chip" title="${esc(TECH_BY_ID[id].desc)}">${TECH_BY_ID[id].icon} ${TECH_BY_ID[id].name}</span>`).join('') || '<span class="muted">No discoveries yet</span>'}</div>`)}
