@@ -43,3 +43,15 @@ test('save versioning: future saves are refused, old saves are migrated', () => 
   run(w, 30);
   assert.deepEqual(checkInvariants(w).slice(0, 3), []);
 });
+
+test('days split across frames give the same result as whole steps', () => {
+  const a = smallWorld(31), b = smallWorld(31);
+  run(a, 240);
+  let days = 0;
+  let calls = 0;
+  while (days < 240) { days += b.advance(240 - days, 0.01, 7); calls++; } // 7-citizen batches force mid-day splits
+  assert.ok(calls > 400, `days were split (${calls} calls)`);
+  b.finishTick();
+  assert.equal(b.tick, a.tick);
+  assert.equal(stateHash(a), stateHash(b));
+});

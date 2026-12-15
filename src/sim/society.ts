@@ -60,7 +60,7 @@ export function startMigration(w: World, leader: Citizen, s: Settlement) {
   const maxAdults = r.int(4, Math.max(5, Math.min(16, Math.floor(pop * 0.25))));
   const adults = (s._res ?? []).filter((c) =>
     c !== leader && c.prof !== 'child' && c.prof !== 'elder' && c.army === undefined && !c.trip && c.migration === undefined && c.id !== f.ruler && c.id !== s.leader &&
-    ((c.rel[leader.id] ?? 0) > 15 || (c.happy < 0.42 && c.traits.cur > 0.45) || c.id === leader.spouse));
+    ((c.rel.get(leader.id) ?? 0) > 15 || (c.happy < 0.42 && c.traits.cur > 0.45) || c.id === leader.spouse));
   r.shuffle(adults);
   const chosen = new Set<Citizen>([leader]);
   for (const a of adults) {
@@ -298,9 +298,9 @@ function plagueTick(w: World) {
     const pop = s._pop ?? 0;
     if (pop === 0) continue;
     const res = s._res!;
-    // spread
+    // spread (only towns that had infected residents at the start of the day)
     const inf = new Map<number, number>();
-    for (const c of res) if (c.disease) inf.set(c.disease, (inf.get(c.disease) ?? 0) + 1);
+    if (s._inf) for (const c of res) if (c.disease) inf.set(c.disease, (inf.get(c.disease) ?? 0) + 1);
     for (const [pid, n] of inf) {
       const p = w.plagues.find((x) => x.id === pid);
       if (!p || p.ended) continue;
@@ -337,7 +337,7 @@ function plagueTick(w: World) {
   for (const p of w.plagues) {
     if (p.ended) continue;
     let n = infectedBy.get(p.id) ?? 0;
-    if (n === 0) for (const c of w.citizens) if (c.disease === p.id) n++;
+    if (n === 0) n = w._infected.get(p.id) ?? 0; // carried by travellers and settlers
     p.peak = Math.max(p.peak, n);
     if (n === 0 && w.tick - p.started > 5) {
       p.ended = w.tick;

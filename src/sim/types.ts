@@ -87,7 +87,7 @@ export interface Citizen {
   spouse: number; // -1
   parents: number[];
   children: number[];
-  rel: Record<number, number>; // opinion -100..100 of other citizens
+  rel: Map<number, number>; // opinion -100..100 of other citizens (saved as [id, value] pairs in insertion order)
   goal: Goal;
   mem: Memory[];
   hist: LifeEvent[];

@@ -9,6 +9,8 @@ import { startMigration, relocate, maybeFoundReligion, tryConvert, infect } from
 
 const SEASON_FARM = [0.9, 1.3, 1.25, 0.15];
 const ADULT_AGE = 14;
+/** Fertility is evaluated every BIRTH_CHECK days (staggered by id) with a matching probability. */
+const BIRTH_CHECK = 5;
 
 export function updateCitizen(w: World, c: Citizen) {
   const age = w.ageOf(c);
@@ -76,7 +78,7 @@ export function updateCitizen(w: World, c: Citizen) {
   if (c.trip) tripUpdate(w, c);
 
   // ── family ──
-  if (s && c.sex === 0 && c.spouse >= 0 && age >= 16 && age <= 44) maybeBirth(w, c, s, age);
+  if (s && c.sex === 0 && c.spouse >= 0 && age >= 16 && age <= 44 && (w.tick + c.id) % BIRTH_CHECK === 0) maybeBirth(w, c, s, age);
 
   // ── social life ──
   if (s && c.prof !== 'child' && c.migration === undefined && w.rng.chance(0.05 + c.traits.soc * 0.12)) socialize(w, c, s);
@@ -415,7 +417,7 @@ function maybeBirth(w: World, c: Citizen, s: Settlement, age: number) {
   const crowd = (s._pop ?? 1) / housingOf(w, s);
   // land pressure: a town that outgrows its fields has fewer children
   const landCrowd = (s._pop ?? 1) / Math.max(8, (s._tiles?.length ?? 8) * 0.75);
-  const p = (0.46 / DAYS_PER_YEAR) * clamp(1.5 - landCrowd, 0.08, 1) * clamp(1 - living * 0.08, 0.15, 1) * clamp(2.1 - crowd, 0.12, 1) * (1 - s.famine * 0.8) * (age > 37 ? 0.45 : 1);
+  const p = (0.46 * BIRTH_CHECK / DAYS_PER_YEAR) * clamp(1.5 - landCrowd, 0.08, 1) * clamp(1 - living * 0.08, 0.15, 1) * clamp(2.1 - crowd, 0.12, 1) * (1 - s.famine * 0.8) * (age > 37 ? 0.45 : 1);
   if (!w.rng.chance(p)) return;
   const f = w.fById.get(s.faction)!;
   const baby = w.createCitizen({ x: c.x, y: c.y, faction: f, home: s.id, parents: [c, sp], surname: sp.sex === 1 ? sp.surname : c.surname, religion: c.religion });
@@ -432,26 +434,34 @@ function maybeBirth(w: World, c: Citizen, s: Settlement, age: number) {
 }
 
 // ─── social life ─────────────────────────────────────────────────────────────
-function opinionOf(c: Citizen, id: number) { return c.rel[id] ?? 0; }
+function opinionOf(c: Citizen, id: number) { return c.rel.get(id) ?? 0; }
 
 export function adjustRel(c: Citizen, id: number, delta: number) {
-  const v = clamp((c.rel[id] ?? 0) + delta, -100, 100);
-  c.rel[id] = v;
+  c.rel.set(id, clamp((c.rel.get(id) ?? 0) + delta, -100, 100));
+}
+
+export function relCount(c: Citizen) { return c.rel.size; }
+
+/** The k-th acquaintance id in insertion order. */
+function relAt(c: Citizen, k: number): number {
+  let i = 0;
+  for (const key of c.rel.keys()) if (i++ === k) return key;
+  return -1;
 }
 
 export function pruneRel(c: Citizen) {
-  const keys = Object.keys(c.rel);
-  if (keys.length > 16) {
+  let n = relCount(c);
+  while (n > 16) {
     // forget the least significant acquaintance (never family)
-    let worst = '', wv = Infinity;
-    for (const k of keys) {
-      const id2 = +k;
+    let worst = -1, wv = Infinity;
+    for (const [id2, v] of c.rel) {
       if (id2 === c.spouse || c.children.includes(id2) || c.parents.includes(id2)) continue;
-      const a = Math.abs(c.rel[id2]);
-      if (a < wv) { wv = a; worst = k; }
+      const a = Math.abs(v);
+      if (a < wv) { wv = a; worst = id2; }
     }
-    if (worst) delete c.rel[+worst];
-    if (keys.length > 17) pruneRel(c);
+    if (worst < 0) break;
+    c.rel.delete(worst);
+    n--;
   }
 }
 
@@ -472,8 +482,8 @@ function socialize(w: World, c: Citizen, s: Settlement) {
   // Prefer existing acquaintances half of the time.
   let o: Citizen | undefined;
   if (r.chance(0.5)) {
-    const known = Object.keys(c.rel);
-    if (known.length) o = w.cById.get(+r.pick(known));
+    const n = relCount(c);
+    if (n) o = w.cById.get(relAt(c, Math.floor(r.next() * n)));
     if (o && o.home !== c.home) o = undefined;
   }
   if (!o) o = r.pick(res);
@@ -603,9 +613,14 @@ function think(w: World, c: Citizen, s: Settlement | undefined, age: number) {
     case 'family':
       if (c.spouse < 0) {
         // actively court someone suitable
-        const cand = s._res!.filter((o) => o.sex !== c.sex && o.spouse < 0 && o.prof !== 'child' && Math.abs(w.ageOf(o) - age) < 12);
-        if (cand.length) {
-          const o = r.pick(cand);
+        // look around town: meet a handful of people rather than survey everyone
+        const res = s._res!;
+        let o: Citizen | undefined;
+        for (let k = 0; k < 10 && res.length; k++) {
+          const q = res[Math.floor(r.next() * res.length)];
+          if (q.sex !== c.sex && q.spouse < 0 && q.prof !== 'child' && Math.abs(w.ageOf(q) - age) < 12) { o = q; break; }
+        }
+        if (o) {
           adjustRel(c, o.id, 8 + c.traits.cha * 8);
           adjustRel(o, c.id, 4 + c.traits.cha * 10);
         }
@@ -652,7 +667,7 @@ function updateHappiness(w: World, c: Citizen, s: Settlement | undefined) {
   for (const m of c.mem) memMood += m.v * Math.min(1, m.w);
   memMood = clamp(0.5 + memMood * 0.12, 0, 1);
   let friends = 0;
-  for (const k in c.rel) if (c.rel[k] > 40) friends++;
+  for (const v of c.rel.values()) if (v > 40) friends++;
   const faithBonus = c.religion >= 0 && c.religion === s.religion ? 0.05 + (s.buildings.some((b) => b.type === 'temple') ? 0.05 : 0) : 0;
   const f = w.fById.get(c.faction);
   const atWar = !!f?._atWar;

@@ -478,11 +478,11 @@ export class Renderer {
           ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(t.x, t.y); ctx.stroke(); ctx.setLineDash([]);
         }
         // relationships: friends (blue), rivals (red)
-        for (const k in c.rel) {
-          const o = w.cById.get(+k);
-          if (!o || Math.abs(c.rel[k]) < 40) continue;
+        for (const [k, v] of c.rel) {
+          const o = w.cById.get(k);
+          if (!o || Math.abs(v) < 40) continue;
           const q = this.toScreen(o.x, o.y);
-          ctx.strokeStyle = c.rel[k] > 0 ? 'rgba(120,190,255,0.55)' : 'rgba(255,100,100,0.55)';
+          ctx.strokeStyle = v > 0 ? 'rgba(120,190,255,0.55)' : 'rgba(255,100,100,0.55)';
           ctx.lineWidth = 1;
           ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(q.x, q.y); ctx.stroke();
         }

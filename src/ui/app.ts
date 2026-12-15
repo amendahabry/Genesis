@@ -500,13 +500,11 @@ export class App {
     // simulation with a per-frame time budget
     if (this.speed > 0 && !modalOpenBlocking()) {
       this.acc += dt * SPEEDS[this.speed];
-      const t0 = performance.now();
-      let n = 0;
-      while (this.acc >= 1 && performance.now() - t0 < 22) {
-        this.w.step();
-        this.acc -= 1;
-        n++;
-      }
+      // Days may be split across frames (World.advance), so rendering stays smooth
+      // however large the world is; the budget grows with the chosen speed.
+      const budget = this.speed >= 5 ? 24 : this.speed >= 4 ? 16 : 10;
+      const n = this.w.advance(Math.floor(this.acc), budget);
+      this.acc -= n;
       if (this.acc > 4) this.acc = 4; // can't keep up: run slower rather than spiral
       this.tpsCount += n;
       if (n) this.insDirty = true;

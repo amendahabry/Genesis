@@ -19,7 +19,12 @@ export const BUILDINGS: Record<BuildingType, { name: string; wood: number; stone
   aqueduct: { name: 'Aqueduct', wood: 10, stone: 100, days: 150, icon: '🚰', desc: 'Health, fewer plagues' },
 };
 
-export function hasB(s: Settlement, t: BuildingType) { return s.buildings.some((b) => b.type === t); }
+const BUILDING_BIT: Record<BuildingType, number> = { house: 1, granary: 2, workshop: 4, market: 8, temple: 16, library: 32, barracks: 64, walls: 128, aqueduct: 256 };
+export function buildingMask(s: Settlement) { let m = 0; for (const b of s.buildings) m |= BUILDING_BIT[b.type]; return m; }
+/** Does the settlement have this building? Uses the per-tick bitmask when available. */
+export function hasB(s: Settlement, t: BuildingType) {
+  return s._bm !== undefined ? (s._bm & BUILDING_BIT[t]) !== 0 : s.buildings.some((b) => b.type === t);
+}
 export function countB(s: Settlement, t: BuildingType) { let n = 0; for (const b of s.buildings) if (b.type === t) n++; return n; }
 
 export function housingOf(_w: World, s: Settlement) { return 12 + countB(s, 'house') * 7; }
@@ -59,11 +64,13 @@ export function chooseWorkTile(w: World, s: Settlement, prof: Profession, curren
   const T = w.T;
   const workers = w.workers;
   let best = -1, bv = 0.02;
-  for (const t of tiles) {
+  const D = s._tileD;
+  for (let k = 0; k < tiles.length; k++) {
+    const t = tiles[k];
     const v0 = tileOutputValue(w, t, prof);
     if (v0 <= 0.02) continue;
     const occ = workers[t] - (t === current ? 1 : 0);
-    const d = Math.hypot((t % T.W) + 0.5 - s.x, ((t / T.W) | 0) + 0.5 - s.y);
+    const d = D && D.length === tiles.length ? D[k] : Math.hypot((t % T.W) + 0.5 - s.x, ((t / T.W) | 0) + 0.5 - s.y);
     const v = v0 / (1 + occ * 0.8) - d * 0.012 + (t === current ? 0.03 : 0);
     if (v > bv) { bv = v; best = t; }
   }
@@ -131,6 +138,12 @@ export function recomputeTerritory(w: World, resize = true) {
   for (let i = 0; i < T.N; i++) {
     const o = T.owner[i];
     if (o >= 0 && T.land(i)) w.sById.get(o)?._tiles!.push(i);
+  }
+  for (const s of w.settlements) {
+    const tiles = s._tiles!;
+    const D = new Float32Array(tiles.length);
+    for (let k = 0; k < tiles.length; k++) D[k] = Math.hypot((tiles[k] % T.W) + 0.5 - s.x, ((tiles[k] / T.W) | 0) + 0.5 - s.y);
+    s._tileD = D;
   }
   // border contacts between factions (used for diplomacy friction)
   const borders = new Map<string, number>();
@@ -385,6 +398,6 @@ export function findTrade(w: World, s: Settlement, c: Citizen): { dest: Settleme
 }
 
 declare module './types' {
-  interface Settlement { _counts?: Record<string, number>; _countsT?: number; }
+  interface Settlement { _counts?: Record<string, number>; _countsT?: number; _bm?: number; _tileD?: Float32Array; _inf?: number; }
   interface Faction { _atWar?: boolean; }
 }

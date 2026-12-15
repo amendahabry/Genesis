@@ -123,7 +123,7 @@ export function citizenPanel(w: World, c: Citizen): string {
   if (c.parents.length) fam.push(`<div><span class="muted">Parents</span> ${c.parents.map((id) => citLink(w, id)).join(', ')}</div>`);
   if (c.spouse >= 0) fam.push(`<div><span class="muted">Spouse</span> ${citLink(w, c.spouse)}</div>`);
   if (c.children.length) fam.push(`<div><span class="muted">Children</span> ${c.children.map((id) => citLink(w, id, w.cById.get(id)?.name ?? w.archive.get(id)?.name)).join(', ')}</div>`);
-  const rels = Object.entries(c.rel).map(([id, v]) => [+id, v] as [number, number]).filter(([id]) => w.cById.has(id) || w.archive.has(id))
+  const rels = Array.from(c.rel.entries()).filter(([id]) => w.cById.has(id) || w.archive.has(id))
     .sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).slice(0, 8);
   const relHtml = rels.map(([id, v]) => {
     const kind = id === c.spouse ? 'spouse' : c.parents.includes(id) ? 'parent' : c.children.includes(id) ? 'child' : v > 60 ? 'close friend' : v > 25 ? 'friend' : v < -55 ? 'enemy' : v < -20 ? 'rival' : 'acquaintance';

@@ -10,7 +10,7 @@ import { Tiles, generateTerrain } from './worldgen';
 import { familyName, makeLanguage, peopleName, personName, placeName, driftLanguage } from './names';
 import { computeFx } from './tech';
 import { updateCitizen } from './citizens';
-import { settlementDaily, recomputeTerritory, settlementGovern } from './economy';
+import { settlementDaily, recomputeTerritory, settlementGovern, buildingMask } from './economy';
 import { politicsTick, ensureRelation } from './politics';
 import { societyTick } from './society';
 import { environmentTick } from './environment';
@@ -50,6 +50,8 @@ export class World {
   /** Save-format version this world was loaded from (undefined for new worlds). */
   loadedFrom?: number;
   // transient
+  /** Infected citizens per plague id at the start of the tick. */
+  _infected = new Map<number, number>();
   fx: VisualFx[] = [];
   dirtyTiles = new Set<number>();
   workers = new Uint16Array(0);
@@ -157,14 +159,14 @@ export class World {
   foundSettlement(x: number, y: number, faction: Faction, founder: Citizen | null, name?: string): Settlement {
     const T = this.T;
     const tx = Math.round(x), ty = Math.round(y);
-    const s: Settlement = {
+    const s: Settlement = Object.assign(blankSettlement(), {
       id: this.id(), name: name ?? placeName(this.rng, faction.culture.lang), x: tx + 0.5, y: ty + 0.5, tile: T.idx(tx, ty),
       founded: this.tick, founder: founder?.id ?? -1, faction: faction.id, leader: founder?.id ?? -1,
       stock: { food: 60, wood: 20, stone: 5, ore: 0, tools: 2, luxury: 0 },
       price: { ...BASE_PRICE }, treasury: 30, taxRate: 0.12, buildings: [], radius: 3, happiness: 0.6, loyalty: 0.85, unrest: 0,
       famine: 0, religion: -1, plagues: [], tradeWith: {}, desiredSoldiers: 1, desiredScholars: 0, desiredPriests: 0, hist: [],
       peakPop: 0, production: zeroGoods(), lastProduction: zeroGoods(),
-    };
+    });
     this.settlements.push(s);
     this.sById.set(s.id, s);
     if (faction.capital < 0 || !this.sById.has(faction.capital)) faction.capital = s.id;
@@ -188,7 +190,7 @@ export class World {
       return clamp(m + r.gauss() * (p1 ? 0.13 : 0.18), 0, 1);
     };
     const cu = o.faction.culture;
-    const c: Citizen = {
+    const c: Citizen = Object.assign(blankCitizen(), {
       id: this.id(),
       name: personName(r, cu.lang, sex),
       surname: o.surname ?? familyName(r, cu.lang),
@@ -203,12 +205,12 @@ export class World {
       skills: { farm: 5, craft: 5, war: 5, lore: 2, trade: 3, lead: 2 },
       prof: 'child', profSince: this.tick, workTile: -1,
       health: 1, hunger: 0, happy: 0.6, wealth: 0, food: 4, renown: 0,
-      spouse: -1, parents: o.parents ? o.parents.map((p) => p.id) : [], children: [], rel: {},
+      spouse: -1, parents: o.parents ? o.parents.map((p) => p.id) : [], children: [], rel: new Map(),
       goal: { k: 'content', since: this.tick, progress: 0 }, mem: [], hist: [], disease: 0, immune: [],
       nextThink: this.tick + r.int(1, 30),
-    };
-    if (p1) { c.rel[p1.id] = 60; p1.rel[c.id] = 70; p1.children.push(c.id); }
-    if (p2) { c.rel[p2.id] = 60; p2.rel[c.id] = 70; p2.children.push(c.id); }
+    });
+    if (p1) { c.rel.set(p1.id, 60); p1.rel.set(c.id, 70); p1.children.push(c.id); }
+    if (p2) { c.rel.set(p2.id, 60); p2.rel.set(c.id, 70); p2.children.push(c.id); }
     c._i = this.citizens.length;
     this.citizens.push(c);
     this.cById.set(c.id, c);
@@ -322,8 +324,8 @@ export class World {
 
   marry(a: Citizen, b: Citizen) {
     a.spouse = b.id; b.spouse = a.id;
-    a.rel[b.id] = Math.max(a.rel[b.id] ?? 0, 70);
-    b.rel[a.id] = Math.max(b.rel[a.id] ?? 0, 70);
+    a.rel.set(b.id, Math.max(a.rel.get(b.id) ?? 0, 70));
+    b.rel.set(a.id, Math.max(b.rel.get(a.id) ?? 0, 70));
     // Wife usually takes husband's family name, unless culture/charisma says otherwise.
     const [w, h] = a.sex === 0 ? [a, b] : [b, a];
     if (this.rng.chance(0.75)) w.surname = h.surname; else h.surname = w.surname;
@@ -367,9 +369,14 @@ export class World {
   // ─── main loop ───────────────────────────────────────────────────────────
   /** Rebuild per-tick caches (residents, populations). Cheap: O(citizens). */
   indexTransient() {
-    for (const s of this.settlements) { s._res = []; s._pop = 0; s._adults = 0; s._soldiers = 0; s._counts = emptyCounts(); s._countsT = this.tick; }
+    for (const s of this.settlements) {
+      if (s._res) s._res.length = 0; else s._res = [];
+      s._pop = 0; s._adults = 0; s._soldiers = 0; s._inf = 0; s._counts = emptyCounts(); s._countsT = this.tick; s._bm = buildingMask(s);
+    }
+    this._infected.clear();
     for (const f of this.factions) {
-      f._pop = 0; f._settlements = [];
+      f._pop = 0;
+      if (f._settlements) f._settlements.length = 0; else f._settlements = [];
       f._atWar = false;
       for (const k in f.relations) if (f.relations[k].state === 'war') { f._atWar = true; break; }
     }
@@ -382,26 +389,75 @@ export class World {
         s._counts![c.prof]++;
         if (c.prof !== 'child') s._adults!++;
         if (c.prof === 'soldier' && c.army === undefined) s._soldiers!++;
+        if (c.disease) s._inf!++;
       }
+      if (c.disease) this._infected.set(c.disease, (this._infected.get(c.disease) ?? 0) + 1);
       const f = this.fById.get(c.faction);
       if (f) f._pop!++;
     }
   }
 
+  /** Advance one whole day. */
   step() {
+    if (this._cursor) { this.finishTick(); return; }
+    this.beginTick();
+    this.citizenBatch(Infinity);
+    this.endTick();
+  }
+
+  /** A day in progress: the citizens snapshot and how far through it we are. */
+  private _cursor: { list: Citizen[]; i: number } | null = null;
+  get midTick() { return this._cursor !== null; }
+
+  /**
+   * Run up to `maxTicks` days within roughly `budgetMs` of wall time. A day may be
+   * split across calls (citizens are processed in batches), so a huge world never
+   * freezes the interface; results are identical to calling step().
+   * Returns the number of days completed.
+   */
+  advance(maxTicks: number, budgetMs: number, batch = 512): number {
+    const t0 = performance.now();
+    let done = 0;
+    while (performance.now() - t0 < budgetMs) {
+      if (!this._cursor) {
+        if (done >= maxTicks) break;
+        this.beginTick();
+      }
+      if (this.citizenBatch(batch)) { this.endTick(); done++; }
+    }
+    return done;
+  }
+
+  /** Complete a day that advance() left half-done (before saving, for instance). */
+  finishTick() {
+    if (!this._cursor) return;
+    this.citizenBatch(Infinity);
+    this.endTick();
+  }
+
+  private beginTick() {
     this.tick++;
     const t = this.tick;
     this.indexTransient();
     if (this.territoryDirty || t % DAYS_PER_SEASON === 0) recomputeTerritory(this);
-
-    // 2. environment
     environmentTick(this);
+    // citizens iterate over a snapshot: deaths and births mutate the live array
+    this._cursor = { list: this.citizens.slice(), i: 0 };
+  }
 
-    // 3. citizens (iterate over a snapshot: deaths/births mutate the array)
-    const list = this.citizens.slice();
-    for (const c of list) if (!c._dead) updateCitizen(this, c);
+  /** Update up to n citizens of the current day. Returns true when all are done. */
+  private citizenBatch(n: number): boolean {
+    const cur = this._cursor!;
+    const end = Math.min(cur.list.length, cur.i + n);
+    for (let i = cur.i; i < end; i++) { const c = cur.list[i]; if (!c._dead) updateCitizen(this, c); }
+    cur.i = end;
+    return end >= cur.list.length;
+  }
 
-    // 4. settlements
+  private endTick() {
+    this._cursor = null;
+    const t = this.tick;
+    // settlements
     for (const s of this.settlements.slice()) {
       settlementDaily(this, s);
       if ((t + s.id) % DAYS_PER_SEASON === 0) settlementGovern(this, s);
@@ -413,6 +469,37 @@ export class World {
     // 6. stats
     if (t % DAYS_PER_SEASON === 0) recordStats(this);
   }
+}
+
+/**
+ * Every citizen object is created from this template, so all of them share one
+ * hidden class (V8 keeps property access monomorphic and fast). Loaded saves
+ * are normalised through it too, because JSON drops undefined optional fields.
+ */
+export function blankCitizen(): Citizen {
+  return {
+    id: 0, name: '', surname: '', sex: 0, born: 0, x: 0, y: 0, tx: 0, ty: 0, home: -1, faction: -1, religion: -1, faith: 0,
+    traits: { str: 0.5, int: 0.5, cha: 0.5, amb: 0.5, soc: 0.5, agg: 0.5, kind: 0.5, pie: 0.5, cur: 0.5 },
+    skills: { farm: 0, craft: 0, war: 0, lore: 0, trade: 0, lead: 0 },
+    prof: 'child', profSince: 0, workTile: -1, health: 1, hunger: 0, happy: 0.6, wealth: 0, food: 0, renown: 0,
+    spouse: -1, parents: [], children: [], rel: new Map(), goal: { k: 'content', since: 0, progress: 0 }, mem: [], hist: [],
+    disease: 0, immune: [], nextThink: 0,
+    trip: undefined, army: undefined, migration: undefined, title: undefined, mort: undefined,
+    _s: undefined, _dead: false, _i: 0,
+  };
+}
+
+/** Fixed-shape settlement template (see blankCitizen). */
+export function blankSettlement(): Settlement {
+  return {
+    id: 0, name: '', x: 0, y: 0, tile: 0, founded: 0, founder: -1, faction: -1, leader: -1,
+    stock: zeroGoods(), price: { ...BASE_PRICE }, treasury: 0, taxRate: 0.1, buildings: [], building: undefined, radius: 3,
+    happiness: 0.6, loyalty: 0.8, unrest: 0, famine: 0, religion: -1, plagues: [], tradeWith: {}, desiredSoldiers: 0, desiredScholars: 0,
+    desiredPriests: 0, hist: [], peakPop: 0, abandoned: undefined, ruinsUntil: undefined, production: zeroGoods(), lastProduction: zeroGoods(),
+    taxToday: 0, taxAvg: 0, avgWealth: 10, failedBuild: undefined, conqueredAt: undefined, drought: false, noSite: false, tradeOpp: 0,
+    bestTiles: undefined, rain: undefined, rainT: undefined,
+    _res: undefined, _pop: 0, _adults: 0, _tiles: undefined, _soldiers: 0, _housing: 0, _counts: undefined, _countsT: -1, _bm: undefined, _tileD: undefined,
+  };
 }
 
 export function emptyCounts(): Record<Profession, number> {
@@ -479,7 +566,7 @@ export function createWorld(settings: WorldSettings): World {
       if (r.chance(0.7)) {
         const a = men[k], b = women[k];
         a.spouse = b.id; b.spouse = a.id; b.surname = a.surname;
-        a.rel[b.id] = 70; b.rel[a.id] = 70;
+        a.rel.set(b.id, 70); b.rel.set(a.id, 70);
         const kids = r.int(0, 3);
         for (let q = 0; q < kids; q++) {
           const ch = w.createCitizen({ x: s.x, y: s.y, faction: f, home: s.id, parents: [a, b], surname: a.surname, born: w.tick - r.int(1, 12) * DAYS_PER_YEAR });

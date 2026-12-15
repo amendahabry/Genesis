@@ -1,5 +1,5 @@
 import { b64ToBytes, bytesToB64 } from '../core/util';
-import { World, SIM_VERSION } from './world';
+import { World, SIM_VERSION, blankCitizen, blankSettlement } from './world';
 import { Tiles } from './worldgen';
 import type { WorldSettings } from './types';
 import { recomputeTerritory } from './economy';
@@ -10,9 +10,19 @@ import { recomputeTerritory } from './economy';
 // step through MIGRATIONS; newer or unknown versions are refused explicitly.
 
 export const SAVE_FORMAT = 'genesis-world';
-const replacer = (k: string, v: unknown) => (k.startsWith('_') ? undefined : v);
+// Maps (citizen relationships) are written as [key, value] pairs to keep their order.
+const replacer = (k: string, v: unknown) => (k.startsWith('_') ? undefined : v instanceof Map ? Array.from(v) : v);
+
+/** Relationship maps: v4 stores pairs; v3 stored plain objects keyed by id. */
+function toRelMap(r: unknown): Map<number, number> {
+  if (Array.isArray(r)) return new Map(r as [number, number][]);
+  const m = new Map<number, number>();
+  if (r && typeof r === 'object') for (const k in r) m.set(+k, (r as Record<string, number>)[k]);
+  return m;
+}
 
 export function worldData(w: World) {
+  w.finishTick(); // never save half a day
   const T = w.T;
   const tiles: Record<string, string> = {};
   for (const k of Tiles.SAVED) {
@@ -72,8 +82,8 @@ export function deserializeWorld(json: string): World {
   w.tick = d.tick;
   w.nextId = d.nextId;
   w.rng.state = d.rng >>> 0;
-  w.citizens = d.citizens;
-  w.settlements = d.settlements;
+  w.citizens = d.citizens.map((c: any) => { const o = Object.assign(blankCitizen(), c); o.rel = toRelMap(c.rel); return o; });
+  w.settlements = d.settlements.map((s: object) => Object.assign(blankSettlement(), s));
   w.ruins = d.ruins ?? [];
   w.factions = d.factions;
   w.religions = d.religions;

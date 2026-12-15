@@ -137,7 +137,7 @@ function succession(w: World, f: Faction) {
   }
   let ruler = heir ?? best!;
   // a powerful rival may contest an heir
-  if (heir && best && best !== heir && best.traits.amb > 0.7 && best.renown > heir.renown + 15 && (best.rel[heir.id] ?? 0) < 10) {
+  if (heir && best && best !== heir && best.traits.amb > 0.7 && best.renown > heir.renown + 15 && (best.rel.get(heir.id) ?? 0) < 10) {
     const p = 0.35 + best.traits.agg * 0.3 - f.culture.tradition * 0.3;
     if (w.rng.chance(p)) {
       w.log('politics', 4, `Succession crisis! ${best.name} ${best.surname} seized power from the heir ${heir.name} in the ${f.name}.`, { cit: best.id, fac: f.id, set: cap.id });
@@ -615,7 +615,7 @@ export function checkRevolt(w: World, s: Settlement) {
     .filter((c) => c.id !== f.ruler && c.id !== s.leader && c.happy < 0.5 && w.ageOf(c) > 18)
     .sort((a, b) => b.traits.amb * b.traits.cha + b.renown / 60 - (a.traits.amb * a.traits.cha + a.renown / 60))[0];
   if (!leaderCand || leaderCand.traits.amb < 0.45) return;
-  const rebels = res.filter((c) => c.happy < 0.45 || (c.rel[leaderCand.id] ?? 0) > 40);
+  const rebels = res.filter((c) => c.happy < 0.45 || (c.rel.get(leaderCand.id) ?? 0) > 40);
   const loyal = res.filter((c) => c.prof === 'soldier' && c.happy >= 0.45);
   const rebelP = rebels.length * (0.4 + leaderCand.traits.cha * 0.6) * r.range(0.7, 1.3);
   const loyalP = loyal.reduce((x, c) => x + soldierPower(w, c), 0) * 1.5 + s.loyalty * res.length * 0.2 + 1;
