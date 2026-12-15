@@ -18,6 +18,7 @@ import { socialClass } from './persona';
 import { declareWar, ensureRelation, splinterFaction, rulerTitle, renameFaction, govForm } from './politics';
 import { TECH_BY_ID, availableTechs } from './tech';
 import { book } from './finance';
+import { rulerTick } from './ruler';
 
 const alive = (f: Faction) => !f.dead;
 const fullName = (c: { name: string; surname: string }) => `${c.name} ${c.surname}`;
@@ -115,6 +116,10 @@ export function installRuler(w: World, f: Faction, ruler: Citizen, how: string, 
 export function successorByLaw(w: World, f: Faction, prevId: number, pool: Citizen[], score: (c: Citizen) => number): { c: Citizen; how: string } | undefined {
   if (!pool.length) return undefined;
   const law = lawOf(f);
+  // an heir named by the late ruler (Ruler Mode) comes first, where the law allows an heir at all
+  const named = f.decree?.heir !== undefined ? w.cById.get(f.decree.heir) : undefined;
+  if (f.decree) f.decree.heir = undefined;
+  if (named && law !== 'election' && pool.includes(named)) return { c: named, how: 'as the named heir' };
   const prev = w.cById.get(prevId) ?? w.archive.get(prevId);
   const best = () => { let b: Citizen | undefined, bs = -Infinity; for (const c of pool) { const s = score(c); if (s > bs) { bs = s; b = c; } } return b; };
   if (law === 'primogeniture' && prev) {
@@ -277,6 +282,7 @@ export function measureBlocs(w: World) {
       if (k === 'military' && !atWar.length && f.culture.militarism > 0.65) { mood -= 0.06; grievance ??= 'idle swords'; }
       if (k === 'merchants' && f.econ?.state === 'recession') { mood -= 0.15; grievance = 'the recession'; }
       if (k === 'commoners' && famine) { mood -= 0.15; grievance = 'hunger'; }
+      if ((k === 'nobility' || k === 'clergy') && f.decree?.lawChanged !== undefined && w.tick - f.decree.lawChanged < DAYS_PER_YEAR * 3) { mood -= 0.1; grievance ??= 'the ruler set aside custom'; }
       if (k === 'nobility' && ruler && ruler.renown < 40 && (w.tick - (f.reignOf === ruler.id ? (dynastyOf(w, ruler.dynasty)?.reigns.at(-1)?.from ?? 0) : 0)) < DAYS_PER_YEAR * 3) { mood -= 0.05; grievance = 'an untested ruler'; }
       blocs.push({ k, n: b.n, power: b.power / total, mood: clamp(mood, 0, 1), grievance });
     }
@@ -466,7 +472,7 @@ function separatism(w: World, f: Faction) {
     w.note(`fac:${f.id}:secession`, ev);
     w.hist(gov, `Led ${s.name} to independence`, 'plot');
     const ruler = w.cById.get(f.ruler);
-    if (ruler && w.rng.chance(0.25 + ruler.traits.agg * 0.5 + f.culture.militarism * 0.2)) declareWar(w, f, nf, 'to restore the realm', [ev.id]);
+    if (ruler && w.playerRealm() !== f && w.rng.chance(0.25 + ruler.traits.agg * 0.5 + f.culture.militarism * 0.2)) declareWar(w, f, nf, 'to restore the realm', [ev.id]);
     return; // one secession per realm per year
   }
 }
@@ -551,7 +557,7 @@ function pressClaims(w: World) {
     }
     // press the claim by war if the host is strong enough and willing
     const hostRuler = w.cById.get(host.ruler);
-    if (!hostRuler || rel.state !== 'peace' && rel.state !== 'truce') continue;
+    if (!hostRuler || rel.state !== 'peace' && rel.state !== 'truce' || host === w.playerRealm()) continue;
     const mine = host._pop ?? 0, theirs = target._pop ?? 0;
     const willing = (hostRuler.traits.amb + hostRuler.traits.agg) / 2 + (hostRuler.id === k.id || hostRuler.spouse === k.id || k.parents.includes(hostRuler.id) ? 0.25 : 0);
     if (rel.state === 'peace' && mine > theirs * 0.8 && w.rng.chance(clamp((willing - 0.45) * 0.4 * warlike(w.settings), 0, 0.3))) {
@@ -571,10 +577,12 @@ function tradeVolume(w: World, a: Faction, b: Faction) {
 
 function tradePacts(w: World) {
   const live = w.factions.filter(alive);
+  const realm = w.playerRealm();
   for (const a of live) for (const b of live) {
     if (b.id <= a.id) continue;
     const ra = a.relations[b.id], rb = b.relations[a.id];
     if (!ra || !rb) continue;
+    if (!ra.pact && (a === realm || b === realm)) continue; // the player negotiates the realm's pacts
     if (ra.pact) {
       if (ra.state === 'war' || ra.opinion < -5 || rb.opinion < -5) {
         ra.pact = rb.pact = false;
@@ -598,8 +606,9 @@ function tradePacts(w: World) {
 // ─── espionage ──────────────────────────────────────────────────────────────
 function espionage(w: World) {
   const r = w.rng;
+  const realm = w.playerRealm();
   for (const f of w.factions) {
-    if (!alive(f)) continue;
+    if (!alive(f) || f === realm) continue;
     const ruler = w.cById.get(f.ruler);
     if (!ruler) continue;
     const drive = ruler.traits.int * 0.5 + (1 - ruler.traits.kind) * 0.3 + ruler.traits.amb * 0.2;
@@ -613,34 +622,41 @@ function espionage(w: World) {
       if (sc > 20 && sc > ts) { ts = sc; target = o; }
     }
     if (!target) continue;
-    const theirRuler = w.cById.get(target.ruler);
-    const vigilance = (theirRuler?.traits.int ?? 0.5) * 0.4 + w.fxOf(target.id).stability * 0.6;
-    const caught = r.chance(clamp(0.25 + vigilance * 0.5, 0, 0.8));
-    const capT = w.sById.get(target.capital);
-    if (caught) {
-      const relT = ensureRelation(w, target, f);
-      relT.opinion = clamp(relT.opinion - 18, -100, 100);
-      relT.incidents += 2;
-      const ev = w.log('politics', 3, `🕵️ A spy of the ${f.name} was caught in ${capT?.name ?? 'the capital'} of the ${target.name}.`, { fac: target.id, set: target.capital });
-      w.note(`spy:${f.id}-${target.id}`, ev);
-      continue;
-    }
-    // what can be stolen? knowledge first, then sabotage
-    const known = new Set(f.techs);
-    const stealable = target.techs.filter((t) => !known.has(t) && availableTechs(f.techs).some((x) => x.id === t));
-    if (stealable.length) {
-      const t = TECH_BY_ID[stealable[Math.floor(r.next() * stealable.length)]];
-      f.research.tech = t.id;
-      f.research.progress += t.cost * 0.5;
-      w.log('discovery', 3, `🕵️ Spies of the ${f.name} stole the secrets of ${t.name} from the ${target.name}.`, { fac: f.id, set: f.capital });
-    } else if (capT && capT.treasury > 20) {
-      const loss = capT.treasury * 0.15;
-      capT.treasury -= loss;
-      book(capT, 'tribute', -loss);
-      capT.unrest = Math.min(1, capT.unrest + 0.05);
-      w.log('politics', 2, `🕵️ Saboteurs struck the treasury of ${capT.name}; ${Math.round(loss)} coins were lost.`, { fac: target.id, set: capT.id });
-    }
+    spyOn(w, f, target);
   }
+}
+
+/** One spy mission of f against target. Returns what came of it. */
+export function spyOn(w: World, f: Faction, target: Faction): { caught: boolean; txt: string } {
+  const r = w.rng;
+  const theirRuler = w.cById.get(target.ruler);
+  const vigilance = (theirRuler?.traits.int ?? 0.5) * 0.4 + w.fxOf(target.id).stability * 0.6;
+  const caught = r.chance(clamp(0.25 + vigilance * 0.5, 0, 0.8));
+  const capT = w.sById.get(target.capital);
+  if (caught) {
+    const relT = ensureRelation(w, target, f);
+    relT.opinion = clamp(relT.opinion - 18, -100, 100);
+    relT.incidents += 2;
+    const ev = w.log('politics', 3, `🕵️ A spy of the ${f.name} was caught in ${capT?.name ?? 'the capital'} of the ${target.name}.`, { fac: target.id, set: target.capital });
+    w.note(`spy:${f.id}-${target.id}`, ev);
+    return { caught: true, txt: ev.txt };
+  }
+  // what can be stolen? knowledge first, then sabotage
+  const known = new Set(f.techs);
+  const stealable = target.techs.filter((t) => !known.has(t) && availableTechs(f.techs).some((x) => x.id === t));
+  if (stealable.length) {
+    const t = TECH_BY_ID[stealable[Math.floor(r.next() * stealable.length)]];
+    f.research.tech = t.id;
+    f.research.progress += t.cost * 0.5;
+    return { caught: false, txt: w.log('discovery', 3, `🕵️ Spies of the ${f.name} stole the secrets of ${t.name} from the ${target.name}.`, { fac: f.id, set: f.capital }).txt };
+  } else if (capT && capT.treasury > 20) {
+    const loss = capT.treasury * 0.15;
+    capT.treasury -= loss;
+    book(capT, 'tribute', -loss);
+    capT.unrest = Math.min(1, capT.unrest + 0.05);
+    return { caught: false, txt: w.log('politics', 2, `🕵️ Saboteurs struck the treasury of ${capT.name}; ${Math.round(loss)} coins were lost.`, { fac: target.id, set: capT.id }).txt };
+  }
+  return { caught: false, txt: `The spies of the ${f.name} returned from the ${target.name} with nothing worth taking.` };
 }
 
 // ─── government reform ──────────────────────────────────────────────────────
@@ -717,4 +733,5 @@ export function statecraftTick(w: World) {
     tradePacts(w);
     for (const d of w.ext.dynasties) d.prestige *= 0.99;
   }
+  rulerTick(w);
 }

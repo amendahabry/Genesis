@@ -32,11 +32,16 @@ test('shares sum to one and respond to conditions', () => {
   assert.ok(hungry.relief > calm.relief + 0.2, 'famine did not raise relief');
 });
 
-test('a decree from the throne is followed as far as the town is loyal', () => {
+test('a decree from the throne is followed as far as the town is loyal', async () => {
   const w = run(smallWorld(103), DAYS_PER_YEAR * 10);
   const s = biggest(w);
   const f = w.fById.get(s.faction)!;
   f.decree = { budget: { schools: 1 } };
+  // a decree binds only while the player governs the realm (Ruler Mode)
+  assert.ok(townBudget(w, s, f, undefined).schools < 0.95, 'a dormant decree was obeyed');
+  const { takeThrone } = await import('../src/sim/ruler');
+  w.ext.mode = 'ruler';
+  assert.ok(takeThrone(w, f).ok);
   s.loyalty = 1;
   assert.ok(townBudget(w, s, f, undefined).schools > 0.95);
   s.loyalty = 0;

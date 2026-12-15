@@ -3,7 +3,7 @@ import { spendBudget, reserveOf } from './budget';
 import type { World } from './world';
 import { zeroGoods } from './world';
 import {
-  type BuildingType, type Citizen, type Good, type Profession, type Settlement, BASE_PRICE, DAYS_PER_SEASON, GOODS,
+  type BuildingType, type Citizen, type Faction, type Good, type Profession, type Settlement, BASE_PRICE, DAYS_PER_SEASON, GOODS,
 } from './types';
 import { professionCounts } from './citizens';
 import { book, payUpkeep, spoilRate, storageCap } from './finance';
@@ -283,6 +283,30 @@ function abandon(w: World, s: Settlement) {
   }
 }
 
+/** Trade is forbidden when either realm has declared an embargo on the other. */
+export function embargoed(w: World, a: number, b: number): boolean {
+  if (a === b) return false;
+  return !!(w.fById.get(a)?.relations[b]?.embargo || w.fById.get(b)?.relations[a]?.embargo);
+}
+
+/** Why a town cannot build this now (or undefined if it can): the same conditions its governor weighs. */
+export function buildBlocked(w: World, s: Settlement, f: Faction, type: BuildingType, ignoreCurrent = false): string | undefined {
+  const pop = s._pop ?? 0;
+  const tech = (t: string, name: string) => (f.techs.includes(t) ? undefined : `needs ${name}`);
+  if (s.building && !ignoreCurrent) return `already building a ${BUILDINGS[s.building.type].name.toLowerCase()}`;
+  switch (type) {
+    case 'house': return undefined;
+    case 'granary': return hasB(s, 'granary') ? 'has one' : pop < 15 ? 'needs 15 people' : undefined;
+    case 'workshop': return hasB(s, 'workshop') ? 'has one' : pop < 22 ? 'needs 22 people' : undefined;
+    case 'market': return hasB(s, 'market') ? 'has one' : pop < 30 ? 'needs 30 people' : tech('currency', 'currency');
+    case 'temple': return hasB(s, 'temple') ? 'has one' : s.religion < 0 ? 'the town has no faith' : pop < 20 ? 'needs 20 people' : undefined;
+    case 'library': return hasB(s, 'library') ? 'has one' : pop < 30 ? 'needs 30 people' : tech('writing', 'writing');
+    case 'barracks': return hasB(s, 'barracks') ? 'has one' : pop < 30 ? 'needs 30 people' : undefined;
+    case 'walls': return countB(s, 'walls') >= (pop > 150 ? 2 : 1) ? 'walled already' : pop < 25 ? 'needs 25 people' : tech('masonry', 'masonry');
+    case 'aqueduct': return hasB(s, 'aqueduct') ? 'has one' : pop < 80 ? 'needs 80 people' : tech('engineering', 'engineering');
+  }
+}
+
 // ─── seasonal governance ─────────────────────────────────────────────────────
 export function settlementGovern(w: World, s: Settlement) {
   const pop = s._pop ?? 0;
@@ -297,6 +321,10 @@ export function settlementGovern(w: World, s: Settlement) {
   // an overflowing treasury lowers taxes: the coins stay with the households that earned them
   const overflow = clamp((s.treasury / reserveOf(w, s) - 2) / 4, 0, 1);
   s.taxRate = clamp(0.07 + f.culture.collectivism * 0.08 + (atWar ? 0.05 : 0) + (lt ? lt.amb * 0.05 - lt.kind * 0.03 : 0) - (s.happiness < 0.35 ? 0.03 : 0) - overflow * 0.06, 0.03, 0.3);
+  // a ruler's decree (Ruler Mode): towns comply as far as they are loyal
+  const decree = w.playerRealm() === f ? f.decree : undefined;
+  const obey = clamp(0.35 + s.loyalty * 0.65, 0, 1);
+  if (decree?.tax !== undefined) s.taxRate = clamp(decree.tax * obey + s.taxRate * (1 - obey), 0.02, 0.4);
   // staffing within budget
   const wage = wageOf(w, s);
   const income = s.taxAvg ?? 0;
@@ -304,6 +332,11 @@ export function settlementGovern(w: World, s: Settlement) {
   let soldiers = pop * (0.025 + f.culture.militarism * 0.06) + (atWar ? pop * 0.07 : 0) + (lt ? lt.agg * pop * 0.02 : 0);
   let scholars = pop >= 12 ? pop * (0.01 + (f.techs.includes('writing') ? 0.02 : 0) + (lt ? lt.int * 0.02 : 0) + f.culture.openness * 0.01) : 0;
   let priests = s.religion >= 0 ? pop * (0.006 + f.culture.piety * 0.025) : 0;
+  if (decree) {
+    soldiers *= 1 + ((decree.levy ?? 1) - 1) * obey;
+    scholars *= 1 + ((decree.scholars ?? 1) - 1) * obey;
+    priests *= 1 + ((decree.priests ?? 1) - 1) * obey;
+  }
   const total = soldiers + scholars + priests;
   if (total > budgetPosts && total > 0) {
     const k = budgetPosts / total;
@@ -314,7 +347,17 @@ export function settlementGovern(w: World, s: Settlement) {
   s.desiredPriests = Math.round(priests);
   // trade opportunity estimate for would-be merchants
   s.tradeOpp = estimateTrade(w, s);
-  // construction
+  // construction: a building the throne ordered comes first, if the town can build it
+  const order = decree?.orders?.[s.id];
+  if (order && !s.building) {
+    delete decree!.orders![s.id];
+    if (!buildBlocked(w, s, f, order)) {
+      const B = BUILDINGS[order];
+      const costMult = order === 'house' ? 1 : 1 + s.buildings.length * 0.03;
+      s.building = { type: order, progress: 0, need: B.days, wood: B.wood * costMult, stone: B.stone * costMult, started: w.tick };
+      w.log('settlement', 2, `${s.name} began ${order === 'house' ? 'new houses' : order === 'walls' ? 'walls' : `${order === 'aqueduct' ? 'an' : 'a'} ${B.name.toLowerCase()}`} by order of the ${f.rulerTitle}.`, { set: s.id, fac: f.id });
+    }
+  }
   if (!s.building) {
     const crowd = pop / housingOf(w, s);
     const opts: [BuildingType, number][] = [
@@ -341,6 +384,15 @@ export function settlementGovern(w: World, s: Settlement) {
   }
   // buildings must be maintained
   payUpkeep(w, s);
+  // the tithe: a share of the season's taxes goes to the capital
+  if (decree?.tithe && s.id !== f.capital) {
+    const cap = w.sById.get(f.capital);
+    const due = Math.min(s.treasury * 0.5, (s.taxAvg ?? 0) * 30 * decree.tithe * obey);
+    if (cap && cap.faction === f.id && due > 0.5) {
+      s.treasury -= due; cap.treasury += due;
+      book(s, 'tithe', -due); book(cap, 'tithe', due);
+    }
+  }
   // the surplus is spent by the season's budget (see budget.ts): relief, works, schools, welfare, defence, festivals
   spendBudget(w, s, f, L);
   // loyalty & unrest
@@ -350,7 +402,7 @@ export function settlementGovern(w: World, s: Settlement) {
   let conquered = 0;
   if (s.conqueredAt && w.tick - s.conqueredAt < 120 * 15) conquered = 0.25;
   const relMatch = s.religion < 0 || f.religion < 0 ? 0 : s.religion === f.religion ? 0.08 : -0.12;
-  const loyTarget = clamp(0.5 + s.happiness * 0.35 - dCap * 0.006 - s.taxRate * 0.6 + fx.stability + (ruler ? ruler.traits.cha * 0.12 : -0.1) - conquered + relMatch, 0, 1);
+  const loyTarget = clamp(0.5 + s.happiness * 0.35 - dCap * 0.006 - s.taxRate * 0.6 + fx.stability + (ruler ? ruler.traits.cha * 0.12 : -0.1) - conquered + relMatch - (decree?.tithe && s.id !== f.capital ? decree.tithe * 0.4 : 0), 0, 1);
   s.loyalty = clamp(s.loyalty + (loyTarget - s.loyalty) * 0.25, 0, 1);
   s.unrest = clamp(s.unrest * 0.75 + Math.max(0, 0.42 - s.happiness) * 0.6 + Math.max(0, 0.45 - s.loyalty) * 0.5 + s.famine * 0.2 - fx.stability * 0.1, 0, 1);
   if (s.unrest > 0.45) checkRevolt(w, s);
@@ -365,7 +417,7 @@ function estimateTrade(w: World, s: Settlement): number {
     const d = Math.hypot(o.x - s.x, o.y - s.y);
     if (d > maxD || !w.reachable(s.faction, s.x, s.y, o.x, o.y)) continue;
     const fo = w.fById.get(o.faction);
-    if (fo?.relations[s.faction]?.state === 'war') continue;
+    if (fo?.relations[s.faction]?.state === 'war' || embargoed(w, s.faction, o.faction)) continue;
     for (const g of GOODS) {
       const margin = o.price[g] - s.price[g] * 1.1;
       if (margin <= 0) continue;
@@ -387,7 +439,7 @@ export function findTrade(w: World, s: Settlement, c: Citizen): { dest: Settleme
     const d = Math.hypot(o.x - s.x, o.y - s.y);
     if (d > maxD || !w.reachable(s.faction, s.x, s.y, o.x, o.y)) continue;
     const fo = w.fById.get(o.faction);
-    if (fo?.relations[s.faction]?.state === 'war') continue;
+    if (fo?.relations[s.faction]?.state === 'war' || embargoed(w, s.faction, o.faction)) continue;
     for (const g of GOODS) {
       const margin = o.price[g] - s.price[g] * 1.1 - d * 0.01;
       if (margin <= 0) continue;

@@ -60,7 +60,7 @@ export function normalise(b: Budget): Budget {
 /** The shares a town follows: the realm's decree if there is one (obeyed as far as the town is loyal). */
 export function townBudget(w: World, s: Settlement, f: Faction, L: Citizen | undefined): Budget {
   const own = governorBudget(w, s, f, L);
-  const decree = f.decree?.budget;
+  const decree = w.playerRealm() === f ? f.decree?.budget : undefined;
   if (!decree) return own;
   const k = clamp(0.35 + s.loyalty * 0.65, 0, 1); // a disloyal governor follows his own mind
   const d = normalise({ ...emptyBudget(), ...decree });

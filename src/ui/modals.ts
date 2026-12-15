@@ -267,13 +267,15 @@ export function helpDialog() {
   <tr><td><kbd>Drag</kbd> with a land power</td><td>Paint it across the map (one undo step per stroke)</td></tr>
   <tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd></td><td>Undo the last divine act (4 kept)</td></tr>
   <tr><td><kbd>Ctrl</kbd>+<kbd>S</kbd></td><td>Quick save</td></tr>
-  <tr><td><kbd>Shift</kbd>+<kbd>G</kbd> <kbd>O</kbd> <kbd>M</kbd></td><td>God · Observer · Mortal mode</td></tr>
-  <tr><td>Mortal: <kbd>J</kbd> <kbd>B</kbd> <kbd>N</kbd> <kbd>U</kbd> <kbd>L</kbd></td><td>Work · Market · People · Journey · Story; <kbd>Enter</kbd> finds you on the map</td></tr></table>
+  <tr><td><kbd>Shift</kbd>+<kbd>G</kbd> <kbd>O</kbd> <kbd>M</kbd> <kbd>R</kbd></td><td>God · Observer · Mortal · Ruler mode</td></tr>
+  <tr><td>Mortal: <kbd>J</kbd> <kbd>B</kbd> <kbd>N</kbd> <kbd>U</kbd> <kbd>L</kbd></td><td>Work · Market · People · Journey · Story; <kbd>Enter</kbd> finds you on the map</td></tr>
+  <tr><td>Ruler: <kbd>J</kbd> <kbd>B</kbd> <kbd>U</kbd> <kbd>N</kbd> <kbd>L</kbd></td><td>Treasury · Army &amp; posts · Towns · Foreign · Reign; <kbd>Enter</kbd> shows the capital</td></tr></table>
   <h4>Ways to play</h4>
   <p>One world, several ways to take part. Switch at any time with the buttons at the top; the world does not restart.</p>
   <ul><li><b>✨ God</b>: you are not a ruler, you are the weather. The powers on the left shape the land: bless or blight soil, bring rain or drought, raise mountains, send plagues or miracles. The people will react, and remember.</li>
   <li><b>👁 Observer</b>: no powers, only watching: follow people, read the chronicle, study the charts.</li>
-  <li><b>🧑 Mortal</b>: live as one person. You choose their work, learning, purchases, friendships, marriage, quarrels, politics and journeys; everything else, from hunger to wars, happens to them as to anyone. Each action follows the world's own rules (prices, open posts, laws, other people's opinions). When they die, carry on as a child or kin, or choose another life.</li></ul>
+  <li><b>🧑 Mortal</b>: live as one person. You choose their work, learning, purchases, friendships, marriage, quarrels, politics and journeys; everything else, from hunger to wars, happens to them as to anyone. Each action follows the world's own rules (prices, open posts, laws, other people's opinions). When they die, carry on as a child or kin, or choose another life.</li>
+  <li><b>👑 Ruler</b>: take the throne of a realm. You set taxes, the tithe to the capital, the towns' spending, the size of the army and the posts for scholars and priests; order buildings, appoint governors, change the law of succession, name an heir and choose the state faith; and you decide war, peace, alliances, trade pacts, embargoes, gifts and spies. Towns obey as far as they are loyal. You rule only as long as the realm allows: elections, plots, coups, revolts, conquest and death can all end the reign, and you live on as an ordinary person if you survive it.</li></ul>
   </div>`, 'narrow');
 }
 

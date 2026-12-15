@@ -8,7 +8,7 @@ All numbers below were measured on this machine (Windows 11, Node via `tsx`, Edg
 | Command | What it checks |
 |---|---|
 | `npx tsc --noEmit` | Typecheck (src, tools, tests) |
-| `npm test` | 49 tests: determinism, save/load continuity, invariants, migration (v3/v4 to v5), split-day equivalence, economy, individuals, politics, history, divine powers, world codes, snapshots, municipal budgets, Mortal Mode |
+| `npm test` | 62 tests: determinism, save/load continuity, invariants, migration (v3/v4 to v5), split-day equivalence, economy, individuals, politics, history, divine powers, world codes, snapshots, municipal budgets, Mortal Mode, Ruler Mode |
 | `npm run build` | Production bundle |
 | `npm run balance -- [years] [seeds] [aggression]` | Multi-seed long run with warnings for runaway food, saturated mood, hunger, collapse; optional rulers' temper |
 | `npm run bench -- 500,2000,5000,10000,25000 --ticks 200 --json out.json` | Scaling benchmark |
@@ -20,6 +20,7 @@ All numbers below were measured on this machine (Windows 11, Node via `tsx`, Edg
 | `npx tsx tools/make-load-world.ts 5000,10000 test-output` then `node tools/load-test.mjs 5000,10000 test-output --json out.json` | Rendering and simulation under active load in the real app |
 | `node tools/profile-frames.mjs <size> <speed> <world\|town>` | CPU profile of the running app (self time per function) |
 | `node tools/mortal-test.mjs <outdir>` | Plays Mortal Mode in the real app: modes, choosing a life, work, market, people, journey, story, save/reload, death and an heir; checks each action changed the world |
+| `node tools/ruler-test.mjs <outdir>` | Plays Ruler Mode in the real app: take a throne, tax, budget, levy and building decrees (checked against the towns a season later), a gift, war and envoys for peace, save/reload, no war declared by the court on its own, abdication and living on |
 | `node tools/replay-test.mjs <outdir>` | Presets, world codes, starting conditions; marks a Moment, returns to it and checks the same history replays |
 
 ## Milestones (local commits only, nothing pushed)
@@ -38,7 +39,8 @@ All numbers below were measured on this machine (Windows 11, Node via `tsx`, Edg
 | 58cf67f | Replayability: presets, starting conditions, world codes, moments in time |
 | 469f196 | Temper shapes relations; replay test; balance by temper; benchmarks; status |
 | 9b32523 | 3.0 Phase 0: stabilization (measured performance, faster rendering and snapshots, municipal budgets) |
-| (this commit) | 3.0 Phases 1-2: game modes (God, Observer, Mortal) and Mortal Mode |
+| ccbb418 | 3.0 Phases 1-2: game modes (God, Observer, Mortal) and Mortal Mode |
+| (this commit) | 3.0 Phase 4: Ruler Mode |
 
 ## Features by area
 
@@ -209,7 +211,7 @@ One world, switchable without restarting: buttons at the top or `Shift+G` / `Shi
 - **Observer**: powers, undo and divine actions are hidden and refused; inspection, following, history and charts remain.
 - **Mortal**: see Phase 2.
 
-Ruler and Director are not shown yet: no mode appears before it works. The budget decree hook (`Faction.decree`, followed in proportion to loyalty) is the entry point for Ruler Mode.
+Ruler (`Shift+R`) was added in Phase 4. Director is not shown yet: no mode appears before it works.
 
 ### Phase 2: Mortal Mode (done)
 
@@ -246,10 +248,65 @@ Ruler and Director are not shown yet: no mode appears before it works. The budge
 - Travel is moving house; there are no visits without moving.
 - Playing as a child means waiting for them to come of age.
 
+### Phase 4: Ruler Mode (done)
+
+**How it works.** The player takes a throne by living a realm's ruler: the same `PlayerLife` as Mortal Mode, plus `realm`. While Ruler Mode is on (`World.playerRealm()`), the throne's own deliberation stops for that realm: no wars it declares, peace it makes, alliances or pacts it signs, spies it sends, claims it presses or state faith it adopts by itself. Instead, peace and alliance proposals from other courts wait as offers for the player to accept or refuse (they lapse after 90 days). Everything else stays automatic: governors, armies (they march once war is declared), research, the economy, and other realms' decisions, including wars declared on the player. Outside Ruler Mode the council governs as before, even if the player's person holds the throne, and a dormant decree has no effect.
+
+**Decrees** (`src/sim/ruler.ts`, hooks in economy, budget, politics, statecraft). Each acts through a lever the world already had:
+
+| Area | Decree | How the world carries it out |
+|---|---|---|
+| Treasury | Tax rate (2–40%) | Each town blends it with its governor's rate by loyalty (`0.35 + 0.65 × loyalty`) when it next governs. Taxes weigh on happiness, loyalty and separatism through the existing formulas. |
+| Treasury | Tithe to the capital (0–50%) | That share of each town's seasonal taxes moves to the capital (booked as `tithe` in both ledgers); paying towns lose loyalty. The capital's treasury is the purse for gifts and tribute. |
+| Treasury | Spending shares | The municipal budget lines from Phase 0, blended by loyalty. |
+| Army and posts | Standing army, scholars, priests (relative to custom) | These scale the posts each town staffs. Posts are still filled only while the treasury can pay, and every post takes a worker from the fields. |
+| Towns | Order a building | The town begins it as soon as its current work is done, if the conditions hold (population, technology, faith). It still needs wood, stone and labour. |
+| Towns | Appoint a governor | The appointee is grateful; the one dismissed resents it (opinion −35, a memory). A town grumbles if he was better known. One change per town per year. |
+| Foreign | War | `declareWar` with a casus belli measured like the AI's (borders, faith, land hunger, skirmishes, claims), or "the ambition of …". Breaking a truce lowers every court's opinion by 10 and raises unrest. |
+| Foreign | Sue for peace, with or without tribute | Refused in a war's first year (the AI's own rule) and while the enemy leads by 10 or more, unless the tribute is large enough. Envoys can be sent every 30 days. |
+| Foreign | Alliance, trade pact, embargo, gift, spies | Alliances need the other court's opinion of you to be at least 30; pacts need it at least 0. An embargo stops trade both ways in `findTrade` and `estimateTrade`. Gifts move coins from capital to capital. Spies use the AI's `spyOn` and may be caught. |
+| Law and faith | Law of succession (within the form of government), named heir, state faith | A change sets aside custom: nobility and clergy carry the grievance "the ruler set aside custom" for 3 years (lower support breeds plots). A new faith gives every adult of another faith a bad memory and costs loyalty in towns of another faith. A named heir succeeds unless a powerful rival contests (`successorByLaw`, then the existing contest). |
+| Throne | Give up the throne | The realm chooses a successor by its law; the player lives on as that person. |
+
+**Losing power.** Nothing protects the player: elections in republics, plots and coups (fed by support measured from the blocs), revolts, secession, conquest, succession crises and death all apply. `rulerTick` detects the lost throne and records how, citing the event the world logged at that moment. The "reign has ended" dialog offers: reign on as the successor if of your blood, live on as the deposed person (Mortal Mode), take another throne, live another life, or watch.
+
+**Interface** (`src/ui/ruler.ts`):
+- A throne card: support, loyalty, mood, treasury, wars, famine, unrest, restive towns, waiting envoys, and the next vote.
+- A council dialog with six tabs (Treasury, Army & posts, Towns, Foreign, Law & faith, Reign) that reports each decree's result; time stops while it is open.
+- A choose-a-throne dialog, and "Take this throne" / "Hold council" buttons in every realm panel.
+- Keys: `Shift+R`; then `J` / `B` / `U` / `N` / `L` for tabs and `Enter` for the capital.
+
+**Verified**:
+- `tests/ruler.test.ts` (13 tests):
+  - Ruling happens only in Ruler Mode.
+  - A high tax gives towns higher rates, more income, lower mood and lower loyalty than a low tax from the same starting world.
+  - The levy raises posts; the tithe reaches the capital and balances.
+  - A building order is begun, and an impossible one is refused.
+  - An appointment holds and has its resentments; appointments have a cooldown.
+  - The court declares no war on its own; peace offers wait for the player.
+  - Peace is refused while the enemy leads and in the first year, and accepted when even.
+  - Gifts cost the treasury and warm the other court.
+  - A law change angers the nobility and clergy.
+  - A named heir succeeds on death and the loss is recorded; abdication works.
+  - An unpopular republican ruler is voted out, with the vote recorded as the cause.
+  - Decrees survive save/load and runs stay deterministic.
+- `tools/ruler-test.mjs`: 23 checks in the real app, no page errors; passed 5 runs out of 5 on random worlds.
+- Worlds without a ruler player give byte-identical states to Phase 2 (seeds 11 and 4242 at 40 years: `888e6d1f`, `9f08318f`, the same as before).
+- Simulation speed: same world at 20 years, then 10 more years, three repetitions: 2,649–4,513 days/s as the council and 4,129–5,021 as a ruler. The runs diverge, so this shows no measurable overhead rather than an exact comparison.
+- Older test fix: `tools/mortal-test.mjs` sometimes failed on random worlds (a visit to someone already at opinion 100; an heir who was a spouse, not a child). The checks now allow for both; 6 runs out of 6 pass.
+
+**Limits**:
+- The capital's treasury is the realm's purse; there is no separate state treasury or debt.
+- Armies march by themselves once war is declared: there is no choice of targets or generals.
+- Peace terms are the world's (tribute by war score); no ceding of towns.
+- The form of government cannot be changed by decree; reform and revolution still change it.
+- Offers that wait unanswered for 90 days lapse.
+- A ruler player cannot join or expose plots; they show only as lower support.
+
 ## Continuation point
-GENESIS 3.0: Phases 0, 1 and 2 are done. Next, in order:
-1. **Phase 4, Ruler Mode**: take up a ruler and govern through `Faction.decree`: the budget shares already exist; add taxes, recruitment, diplomacy, laws, appointments and succession. Loss of power comes through existing elections, coups, civil wars and conquest.
-2. **Phase 3, settlement view**: a close, isometric or 2D view of one town, built from its buildings, residents and their activities.
-3. **Phase 5, Director Mode**: event detection from the causal chronicle, an automatic camera, captions, and story export (JSON for Remotion or HyperFrames).
-4. **Phase 6**: main menu, onboarding, settings, audio.
+GENESIS 3.0: Phases 0, 1, 2 and 4 are done. Next, in order:
+1. **Phase 3, settlement view**: a close, isometric or 2D view of one town, built from its buildings, residents and their activities.
+2. **Phase 5, Director Mode**: event detection from the causal chronicle, an automatic camera, captions, and story export (JSON for Remotion or HyperFrames).
+3. **Phase 6**: main menu, onboarding, settings, audio.
+4. Ruler Mode depth: choosing army targets, peace terms that cede towns, a spymaster who reports plots.
 5. The old continuation items: diff-based undo; the Web Worker, following the protocol above; removing the unused `chronicleDialog`.

@@ -44,7 +44,7 @@ export interface Skills {
 export type MemoryKind =
   | 'famine' | 'plague' | 'war' | 'battle_won' | 'battle_lost' | 'lost_kin' | 'married' | 'child'
   | 'robbed' | 'attacked' | 'helped' | 'migrated' | 'founded' | 'disaster' | 'conquered' | 'blessed' | 'cursed'
-  | 'friend' | 'feud' | 'prosperity' | 'converted' | 'exile' | 'revolt' | 'promoted' | 'dream' | 'crime' | 'jailed' | 'plot';
+  | 'friend' | 'feud' | 'prosperity' | 'converted' | 'exile' | 'revolt' | 'promoted' | 'dream' | 'crime' | 'jailed' | 'plot' | 'persecuted';
 
 export interface Memory {
   t: number; // tick
@@ -218,11 +218,21 @@ export interface Relation {
   casualties: number;
   incidents: number; // decaying count of border incidents
   pact?: boolean; // trade agreement: low tariffs, more caravans
+  embargo?: boolean; // this faction forbids trade with the other (Ruler Mode)
 }
 
 /** Standing orders a ruler gives the realm. Towns follow them as far as they are loyal. */
 export interface Decree {
   budget?: Partial<import('./budget').Budget>; // spending shares every town should follow
+  tax?: number; // the tax rate the throne demands of every town (towns comply as far as they are loyal)
+  tithe?: number; // share of each town's tax income sent to the capital every season (0..0.5)
+  levy?: number; // size of the standing army relative to custom (0.5..2.5)
+  scholars?: number; // posts for scholars relative to custom (0..2.5)
+  priests?: number; // posts for priests relative to custom (0..2.5)
+  orders?: Record<number, BuildingType>; // settlement id -> building the throne ordered next
+  heir?: number; // designated heir (monarchies and theocracies)
+  lawChanged?: number; // tick the ruler last changed the law of succession or the state faith
+  offers?: { from: number; kind: 'peace' | 'alliance'; t: number; ev?: number }[]; // proposals from other realms awaiting an answer
 }
 
 export interface Faction {
@@ -374,6 +384,9 @@ export interface PlayerLife {
   deeds: { t: number; txt: string; cit: number }[]; // what the player chose and what came of it
   lives: { id: number; name: string; from: number; to?: number; cause?: string }[]; // every life lived, in order
   ended?: { id: number; t: number; cause: string; heirs: number[] }; // the last life, if it ended
+  cool?: Record<string, number>; // tick each kind of decree was last issued (envoys, spies, appointments, laws)
+  realm?: number; // faction the player governs (or last governed) in Ruler Mode
+  fell?: { t: number; realm: number; how: string; ev?: number }; // how the player last lost power
 }
 export function defaultExt(): WorldExt {
   return { bookmarks: [], crimeLog: [], dynasties: [], plots: [], claims: [], wars: [], causeIdx: {}, pinned: [] };

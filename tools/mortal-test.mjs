@@ -83,14 +83,20 @@ try {
   // 5. people: visit someone; their opinion is recorded
   await page.click('[data-ltab="people"]');
   await wait(200);
-  const talk = await page.$('.modal.life button[data-la*="talk"]:not([disabled])');
+  // visit someone whose opinion can still move (one already at 100 cannot rise)
+  const talks = await page.$$('.modal.life button[data-la*="talk"]:not([disabled])');
+  let talk = talks[0];
+  for (const b of talks) {
+    const op = await page.evaluate((b) => { const w = window.genesis.w; return w.cById.get(JSON.parse(b.dataset.la).who).rel.get(w.ext.player.cit) ?? 0; }, b);
+    if (op < 95) { talk = b; break; }
+  }
   check(!!talk, 'people dialog offers visits');
   if (talk) {
     const who = await page.evaluate((b) => JSON.parse(b.dataset.la).who, talk);
     const op0 = await page.evaluate((id) => window.genesis.w.cById.get(id).rel.get(window.genesis.w.ext.player.cit) ?? 0, who);
     await talk.click(); await wait(300);
     const op1 = await page.evaluate((id) => window.genesis.w.cById.get(id).rel.get(window.genesis.w.ext.player.cit) ?? 0, who);
-    check(op1 !== op0, `a visit changed their opinion (${Math.round(op0)} → ${Math.round(op1)})`);
+    check(op1 !== op0 || op0 >= 99.5, `a visit changed their opinion (${Math.round(op0)} → ${Math.round(op1)})`);
     const again = await page.evaluate((id) => !!document.querySelector(`.modal.life button[data-la*='"who":${id}'][data-la*="talk"][disabled]`), who);
     check(again, 'one visit a day: the button is now disabled');
   }
@@ -146,16 +152,19 @@ try {
     return kid?.id ?? -1;
   });
   await wait(800);
-  check(!!(await page.$('.modal [data-heir]')), 'the death dialog offers heirs');
+  // the dialog offers the child we made sure of, or other kin (a spouse, a sibling), or else another life
+  if (heir >= 0) check(!!(await page.$(`.modal [data-heir="${heir}"]`)), 'the death dialog offers heirs');
+  else check(!!(await page.$('.modal [data-heir]')) || !!(await page.$('.modal [data-d="choose"]')), 'the death dialog offers kin or another life');
   await page.screenshot({ path: `${out}/m7-death.png` });
-  if (heir >= 0) {
-    await page.click(`.modal [data-heir="${heir}"]`);
+  const pickId = heir >= 0 ? heir : await page.$eval('.modal [data-heir]', (b) => +b.dataset.heir).catch(() => -1);
+  if (pickId >= 0) {
+    await page.click(`.modal [data-heir="${pickId}"]`);
     await wait(800);
     const now = await me(page);
-    check(now.alive && now.id === heir, `continued as the heir (${now.id})`);
+    check(now.alive && now.id === pickId, `continued as the heir (${now.id})`);
     const lives = await page.evaluate(() => window.genesis.w.ext.player.lives.length);
     check(lives >= 2, `lives lived: ${lives}`);
-  }
+  } else await page.click('.modal [data-d="god"]');
   await page.screenshot({ path: `${out}/m8-heir.png` });
 
   // 11. back to God: powers return, the possessed person still lives

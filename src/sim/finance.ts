@@ -8,11 +8,11 @@ import { clamp } from '../core/util';
 import type { World } from './world';
 import { type BuildingType, type Faction, type Settlement, DAYS_PER_SEASON, GOODS } from './types';
 
-export type LedgerKey = 'tax' | 'tariff' | 'tribute' | 'loot' | 'gift' | 'wages' | 'build' | 'welfare' | 'upkeep' | 'festival' | 'works' | 'ransom' | 'relief' | 'schools';
+export type LedgerKey = 'tax' | 'tariff' | 'tribute' | 'loot' | 'gift' | 'wages' | 'build' | 'welfare' | 'upkeep' | 'festival' | 'works' | 'ransom' | 'relief' | 'schools' | 'tithe';
 export const LEDGER_LABEL: Record<LedgerKey, string> = {
   tax: 'Market taxes', tariff: 'Tariffs on foreign traders', tribute: 'Tribute', loot: 'Plunder', gift: 'Gifts & estates',
   wages: 'Salaries (soldiers, scholars, priests)', build: 'Building materials', welfare: 'Bread for the poor', upkeep: 'Upkeep of buildings',
-  festival: 'Festivals', works: 'Public works wages', ransom: 'Fines & ransoms', relief: 'Famine relief (grain bought)', schools: 'Teachers',
+  festival: 'Festivals', works: 'Public works wages', ransom: 'Fines & ransoms', relief: 'Famine relief (grain bought)', schools: 'Teachers', tithe: 'Tithe to the capital',
 };
 
 /** Record a treasury movement (positive = income). The caller changes the treasury itself. */

@@ -398,3 +398,24 @@ body.gm-mortal #minimap { bottom: 12px; }
 .epitaph .portrait { filter: grayscale(.7); border-radius: 10px; }
 @media (max-width: 1100px) { #gamemodes em { display: none; } .cols2 { grid-template-columns: 1fr; } }
 body.gm-mortal #toasts { left: calc(50% + 160px); width: min(560px, calc(100% - 340px)); }
+
+/* ─── Ruler Mode: the throne card and the council ────────────────────────── */
+#lifehud.realm { width: 330px; border-color: rgba(226,180,90,.7); }
+#lifehud.realm .lh-acts { grid-template-columns: repeat(7, 1fr); }
+#lifehud.realm .lh-acts button em { font-size: 8.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+#lifehud .chip { cursor: default; }
+#lifehud button.chip { cursor: pointer; }
+body.gm-ruler #minimap { bottom: 12px; }
+body.gm-ruler #toasts { left: calc(50% + 175px); width: min(560px, calc(100% - 370px)); }
+body:not(.gm-ruler) .ruler-only { display: none; }
+.modal.realm { width: min(980px, 96vw); }
+.rrow { display: flex; gap: 10px; align-items: center; margin: 6px 0; flex-wrap: wrap; }
+.rrow select { max-width: 520px; }
+.rslider { display: grid; grid-template-columns: 170px minmax(140px, 300px) 48px; gap: 8px; align-items: center; font-size: 12.5px; }
+.rslider output { text-align: right; color: var(--gold-2); font-variant-numeric: tabular-nums; }
+.rbudget { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 18px; margin: 6px 0; }
+.rbudget .rslider { grid-template-columns: 130px 1fr 34px; }
+.roffer { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border: 1px solid rgba(226,180,90,.45); border-radius: 8px; margin-bottom: 6px; background: rgba(226,180,90,.06); }
+.roffer button { padding: 3px 10px; }
+.tbl.life select { max-width: 220px; font-size: 11.5px; }
+@media (max-width: 900px) { .rbudget { grid-template-columns: 1fr; } .rslider { grid-template-columns: 120px 1fr 40px; } }

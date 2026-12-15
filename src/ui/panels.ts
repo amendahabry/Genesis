@@ -246,6 +246,7 @@ export function factionPanel(w: World, f: Faction): string {
   <div class="muted">The ${esc(f.adjective)} people · ${ERAS[eraOf(f.techs)]}</div>
   <div class="muted">Founded ${w.dateStr(f.founded)}${f.parent !== undefined ? ` · broke from ${facLink(w, f.parent)}` : ''}</div></div></div>
   ${f.dead ? `<div class="alert">This people fell in ${w.dateStr(f.dead)}.</div>` : ''}
+  ${!f.dead && ruler ? `<div class="actions">${w.ext.player?.cit === ruler.id && w.ext.player.realm === f.id ? '<button data-fact="council" class="ruler-only">👑 Hold council</button>' : `<button data-fact="throne" class="live-btn">👑 Take this throne</button>`}</div>` : ''}
   <div class="stats4">
     ${stat('Population', String(f._pop ?? 0), sparkline(st, factionColor(f.hue, 60)))}
     ${stat('Settlements', String(sets.length))}

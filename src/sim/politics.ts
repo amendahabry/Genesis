@@ -300,7 +300,7 @@ export function declareWar(w: World, a: Faction, b: Faction, reason: string, cau
   }
 }
 
-function makePeace(w: World, a: Faction, b: Faction) {
+export function makePeace(w: World, a: Faction, b: Faction) {
   const ra = a.relations[b.id], rb = b.relations[a.id];
   if (!ra || !rb) return;
   const winner = ra.warScore >= rb.warScore ? a : b;
@@ -325,9 +325,19 @@ function makePeace(w: World, a: Faction, b: Faction) {
   for (const army of w.armies) if ((army.faction === a.id && army.enemyFaction === b.id) || (army.faction === b.id && army.enemyFaction === a.id)) army.state = 'return';
 }
 
+/** A proposal from another realm to the player's: it waits for an answer instead of being settled by the court. */
+function offerToPlayer(w: World, realm: Faction, from: Faction, kind: 'peace' | 'alliance') {
+  const d = (realm.decree ??= {});
+  const offers = (d.offers ??= []);
+  if (offers.some((o) => o.from === from.id && o.kind === kind)) return;
+  const ev = w.log('politics', 3, kind === 'peace' ? `🕊️ The ${from.name} sent envoys to the ${realm.name} to sue for peace.` : `🤝 The ${from.name} proposed an alliance to the ${realm.name}.`, { fac: from.id, set: realm.capital });
+  offers.push({ from: from.id, kind, t: w.tick, ev: ev.id });
+}
+
 function diplomacy(w: World) {
   const live = w.factions.filter(alive);
   const r = w.rng;
+  const realm = w.playerRealm(); // the player decides war, peace and alliances for this realm
   for (const a of live) {
     for (const b of live) {
       if (a === b) continue;
@@ -364,6 +374,7 @@ function diplomacy(w: World) {
         w.log('politics', 2, `Border skirmish between the ${a.adjective} and the ${b.adjective}.`, { fac: a.id, set: b.capital });
       }
       if (rel.state === 'truce' && w.tick - rel.since > DAYS_PER_YEAR * 12) { rel.state = 'peace'; b.relations[a.id].state = 'peace'; }
+      if (a === realm) continue; // the player's realm: the throne decides (ruler.ts)
       if (rel.state === 'peace') {
         // war?
         if (rel.opinion < -20) {
@@ -382,6 +393,7 @@ function diplomacy(w: World) {
             declareWar(w, a, b, reasons.slice(0, 2).join(' and ') || 'ambition');
           }
         } else if (rel.opinion > 50 && (b.relations[a.id]?.opinion ?? 0) > 50 && r.chance(0.04)) {
+          if (b === realm) { offerToPlayer(w, b, a, 'alliance'); continue; }
           rel.state = 'alliance';
           b.relations[a.id].state = 'alliance';
           rel.since = w.tick;
@@ -402,7 +414,10 @@ function diplomacy(w: World) {
         const dur = (w.tick - rel.since) / DAYS_PER_YEAR;
         const weary = rel.casualties / ((a._pop ?? 0) + 1);
         const pPeace = dur < 1 ? 0 : 0.01 + weary * 1.5 + Math.abs(rel.warScore) * 0.002 + rulerA.traits.kind * 0.02 + dur * 0.004;
-        if (r.chance(pPeace)) makePeace(w, a, b);
+        if (r.chance(pPeace)) {
+          if (b === realm) offerToPlayer(w, b, a, 'peace');
+          else makePeace(w, a, b);
+        }
       }
     }
   }
@@ -684,7 +699,7 @@ export function checkRevolt(w: World, s: Settlement) {
       const ra = ensureRelation(w, f, nf);
       ra.opinion = -50;
       const ruler = w.cById.get(f.ruler);
-      if (ruler && r.chance((0.3 + ruler.traits.agg * 0.5) * Math.min(1, 0.3 + warlike(w.settings)))) declareWar(w, f, nf, 'to crush the rebellion');
+      if (ruler && w.playerRealm() !== f && r.chance((0.3 + ruler.traits.agg * 0.5) * Math.min(1, 0.3 + warlike(w.settings)))) declareWar(w, f, nf, 'to crush the rebellion');
     }
     s.unrest = 0.05;
     s.loyalty = 0.8;
@@ -793,7 +808,7 @@ function yearly(w: World) {
     // state religion follows the majority
     let bestR = -1, bc = 0;
     for (const [rid, cnt] of relCount) if (cnt > bc) { bc = cnt; bestR = rid; }
-    if (bestR >= 0 && bc > n * 0.4 && bestR !== f.religion) {
+    if (bestR >= 0 && bc > n * 0.4 && bestR !== f.religion && w.playerRealm() !== f) {
       const rel = w.religions.find((x) => x.id === bestR);
       if (rel) {
         w.log('religion', 4, `The ${f.name} adopted ${rel.name} as its faith.`, { fac: f.id, set: f.capital });

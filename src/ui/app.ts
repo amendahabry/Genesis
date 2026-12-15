@@ -6,6 +6,8 @@ import { encodeWorldCode } from '../sim/worldcode';
 import { momentsDialog, recordMoment, MOMENT_EVERY_YEARS } from './moments';
 import { possess, release, act, playerCitizen, type Act } from '../sim/mortal';
 import { lifeHud, lifeDialog, chooseLifeDialog, deathDialog, type LifeTab } from './mortal';
+import { realmHud, realmDialog, chooseRealmDialog, fallDialog, REALM_KEYS, type RealmTab } from './ruler';
+import { rule, takeThrone, enterRule, throneOf, type RulerAct } from '../sim/ruler';
 import type { GameMode } from '../sim/types';
 
 /** The ways to play one shared world. Ruler and Director arrive with their own phases. */
@@ -13,6 +15,7 @@ const GAME_MODES: { id: GameMode; icon: string; label: string; key: string; desc
   { id: 'god', icon: '✨', label: 'God', key: 'Shift+G', desc: 'Shape the world with divine powers' },
   { id: 'observer', icon: '👁', label: 'Observer', key: 'Shift+O', desc: 'Watch and study history; no powers' },
   { id: 'mortal', icon: '🧑', label: 'Mortal', key: 'Shift+M', desc: 'Live one life inside the world' },
+  { id: 'ruler', icon: '👑', label: 'Ruler', key: 'Shift+R', desc: 'Govern a realm from its throne' },
 ];
 
 const POWER_GROUPS = ['Observe', 'Nature', 'Terrain', 'Climate', 'Grace', 'Wrath'];
@@ -82,6 +85,7 @@ export class App {
   hudHtml = '';
   /** Id of the ended life whose death dialog was already shown. */
   mourned = -1;
+  fallSeen = -1;
 
   async boot() {
     this.buildStatic();
@@ -138,6 +142,7 @@ export class App {
     if (!this.running) { this.running = true; requestAnimationFrame((t) => this.frame(t)); }
     this.setSpeed(2);
     this.mourned = w.ext.player?.ended?.id ?? -1;
+    this.fallSeen = w.ext.player?.fell?.t ?? -1;
     this.setGameMode(w.ext.mode ?? 'god', true);
   }
 
@@ -163,6 +168,11 @@ export class App {
       if (c) { if (!fromLoad || prev !== m) this.findPlayer(); if (!fromLoad) this.setSpeed(1); }
       else if (this.w?.ext.player?.ended && this.mourned !== this.w.ext.player.ended.id) { /* the death dialog opens from the frame loop */ }
       else if (this.w) this.chooseLife();
+    } else if (m === 'ruler') {
+      const f = this.w && enterRule(this.w);
+      if (f) { if (!fromLoad || prev !== m) this.focusRealm(); if (!fromLoad) this.setSpeed(1); }
+      else if (this.w?.ext.player?.fell && this.fallSeen !== this.w.ext.player.fell.t) { /* the fall dialog opens from the frame loop */ }
+      else if (this.w) this.chooseRealm();
     } else if (!fromLoad && prev === 'mortal') {
       const c = this.w && playerCitizen(this.w);
       if (c) toast(`${esc(c.name)} lives on and keeps the work you chose; return to Mortal mode to continue.`, 'dim');
@@ -182,6 +192,45 @@ export class App {
     if (this.gameMode !== 'mortal') this.setGameMode('mortal');
     else { this.findPlayer(); this.setSpeed(1); }
     this.insDirty = true;
+  }
+
+  chooseRealm() {
+    chooseRealmDialog(this.w, (f) => this.takeRealm(f), () => { if (!throneOf(this.w)) this.setGameMode('observer'); });
+  }
+
+  takeRealm(f: import('../sim/types').Faction) {
+    if (this.hold) { toast('A moment is being kept… try again in an instant.', 'dim'); return; }
+    const res = takeThrone(this.w, f);
+    toast(`👑 ${esc(res.msg)}`, res.ok ? undefined : 'dim');
+    if (!res.ok) return;
+    this.mourned = this.w.ext.player?.ended?.id ?? -1;
+    if (this.gameMode !== 'ruler') this.setGameMode('ruler');
+    else { this.focusRealm(); this.setSpeed(1); }
+    this.insDirty = true;
+    this.hudHtml = '';
+  }
+
+  focusRealm() {
+    const f = throneOf(this.w);
+    const cap = f && this.w.sById.get(f.capital);
+    if (!f) return;
+    this.select({ kind: 'faction', id: f.id }, true);
+    this.follow = false;
+    if (cap) this.focusOn(cap.x, cap.y, 6);
+  }
+
+  realmAct(a: RulerAct) {
+    if (this.hold) return { ok: false, msg: 'A moment is being kept… try again in an instant.' };
+    const res = rule(this.w, a);
+    this.insDirty = true;
+    this.hudHtml = '';
+    this.feedDirty = true;
+    return res;
+  }
+
+  openRealm(tab: RealmTab) {
+    if (!throneOf(this.w)) { this.chooseRealm(); return; }
+    realmDialog(this.w, tab, (a) => this.realmAct(a), () => this.renderHud());
   }
 
   findPlayer() {
@@ -209,10 +258,11 @@ export class App {
   renderHud() {
     const box = document.getElementById('lifehud');
     if (!box) return;
-    const html = this.gameMode === 'mortal' && this.w ? lifeHud(this.w, this.w.ext.player) : '';
+    const html = !this.w ? '' : this.gameMode === 'mortal' ? lifeHud(this.w, this.w.ext.player) : this.gameMode === 'ruler' ? realmHud(this.w) : '';
     if (html !== this.hudHtml) { box.innerHTML = html; this.hudHtml = html; }
     box.classList.toggle('on', !!html);
-    this.r && (this.r.playerCitizen = this.gameMode === 'mortal' ? playerCitizen(this.w)?.id ?? null : null);
+    box.classList.toggle('realm', this.gameMode === 'ruler');
+    this.r && (this.r.playerCitizen = this.gameMode === 'mortal' || this.gameMode === 'ruler' ? playerCitizen(this.w)?.id ?? null : null);
   }
 
   // ─── static UI ──────────────────────────────────────────────────────────
@@ -329,6 +379,8 @@ export class App {
       if (b && this.w) this.setGameMode(b.dataset.gm as GameMode);
     });
     $('#lifehud').addEventListener('click', (e) => {
+      const r = (e.target as HTMLElement).closest('[data-realm]') as HTMLElement | null;
+      if (r) { this.openRealm(r.dataset.realm as RealmTab); return; }
       const b = (e.target as HTMLElement).closest('[data-life]') as HTMLElement | null;
       if (b) this.openLife(b.dataset.life as LifeTab);
     });
@@ -366,6 +418,13 @@ export class App {
         return;
       }
       if (wb?.dataset.wact === 'moments') { this.open('moments'); return; }
+      const fb = (e.target as HTMLElement).closest('[data-fact]') as HTMLElement | null;
+      if (fb && this.sel.kind === 'faction') {
+        const f = this.w.fById.get(this.sel.id);
+        if (f && fb.dataset.fact === 'throne') this.takeRealm(f);
+        else if (fb.dataset.fact === 'council') this.openRealm('treasury');
+        return;
+      }
       const b = (e.target as HTMLElement).closest('[data-act]') as HTMLElement | null;
       if (!b || this.sel.kind !== 'citizen') return;
       const id = this.sel.id;
@@ -496,6 +555,8 @@ export class App {
       else if (k === 'f' && this.sel.kind === 'citizen') this.follow = !this.follow;
       else if (this.gameMode === 'mortal' && (k === 'j' || k === 'b' || k === 'n' || k === 'u' || k === 'l')) this.openLife(({ j: 'work', b: 'market', n: 'people', u: 'journey', l: 'story' } as const)[k]);
       else if (this.gameMode === 'mortal' && k === 'enter') this.findPlayer();
+      else if (this.gameMode === 'ruler' && REALM_KEYS[k]) this.openRealm(REALM_KEYS[k]);
+      else if (this.gameMode === 'ruler' && k === 'enter') this.focusRealm();
       else if (k === 'm') { const i = MODES.findIndex((m) => m.id === this.r.mode); this.setMode(MODES[(i + 1) % MODES.length].id); }
       else if (k === 'c') this.open('chronicle');
       else if (k === 'g') this.open('charts');
@@ -788,6 +849,24 @@ export class App {
       this.r.drawMinimap($('#minimap') as HTMLCanvasElement);
       if (this.feedDirty) this.renderFeed();
       this.lastTop = t;
+    }
+    if (this.gameMode === 'ruler' && t - this.lastHud > 250) {
+      this.lastHud = t;
+      this.renderHud();
+      const P = this.w.ext.player;
+      if (P?.fell && this.fallSeen !== P.fell.t && !modalOpen()) {
+        this.fallSeen = P.fell.t;
+        if (P.ended) this.mourned = P.ended.id;
+        this.setSpeed(0);
+        this.follow = false;
+        fallDialog(this.w, P, {
+          liveOn: () => this.setGameMode('mortal'),
+          rule: (f) => this.takeRealm(f),
+          heir: (c, f) => { possess(this.w, c, 'heir'); this.takeRealm(f); },
+          choose: () => this.chooseLife(),
+          mode: (m) => this.setGameMode(m),
+        });
+      }
     }
     if (this.gameMode === 'mortal' && t - this.lastHud > 250) {
       this.lastHud = t;

@@ -306,6 +306,15 @@ export class World {
     }
   }
 
+  /** The realm the player governs: only in Ruler Mode, and only while their person holds the throne. */
+  playerRealm(): Faction | undefined {
+    const P = this.ext.player;
+    if (!P || P.cit < 0 || this.ext.mode !== 'ruler') return undefined;
+    const c = this.cById.get(P.cit);
+    const f = c ? this.fById.get(c.faction) : undefined;
+    return f && !f.dead && f.ruler === c!.id ? f : undefined;
+  }
+
   kill(c: Citizen, cause: string, opts: { killer?: Citizen; byFaction?: number; quiet?: boolean } = {}) {
     if (!this.cById.has(c.id)) return;
     const age = this.ageOf(c);
