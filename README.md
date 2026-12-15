@@ -11,8 +11,11 @@ npm install
 npm run dev        # http://localhost:5173
 npm run build      # static build in dist/ (works from any path)
 npm run headless -- 150 777 -v   # simulate 150 years of seed 777 in the terminal
+npm test           # 33 tests: determinism, saves, invariants, economy, people, politics, history, powers
 node tools/browser-test.mjs <outdir> 20   # end-to-end browser smoke test + screenshots (needs Edge)
 ```
+
+See [PROJECT_STATUS.md](PROJECT_STATUS.md) for every check, measured benchmarks, decisions and known limitations.
 
 ## What is simulated
 
@@ -29,18 +32,23 @@ node tools/browser-test.mjs <outdir> 20   # end-to-end browser smoke test + scre
 - **Politics**: factions have rulers, succession and succession crises, titles (Tribe → Chiefdom → Kingdom → Empire) and government forms. Culture drifts, and a language drifts with it.
   - Opinions between factions come from trade, shared faith, cultural similarity, border friction, land hunger and xenophobia. These lead to wars, alliances, truces, tribute and unions.
   - Armies march, fight battles and conquer towns. Unhappy towns revolt or secede.
+- **Individuals**: fears, loves and lifelong dreams formed from what people lived through; schooling, careers and honours; homes and social class; crime, trials and punishment; biographies written only from recorded events; family trees.
+- **Statecraft**: ruling houses and succession laws, elections, power blocs, plots, coups, civil wars, independence movements, royal marriages, claims, trade pacts and espionage.
 - **Technology**: 28 discoveries across 6 eras. Research is driven by scholars and a faction's needs, and each discovery modifies production, health, war and more.
 
-Historic moments such as golden ages, collapses, new faiths and great battles are detected from what actually happens. None are scripted.
+Historic moments such as golden ages, collapses, new faiths and great battles are detected from what actually happens. None are scripted. Events record their causes, so the History dialog can answer "why?" with a chain of real, dated events.
 
 ## Interface
 
 - **Map modes**: Terrain, Political, Faith, Mood, Fertility, Resources and Trade.
 - **Inspection**: click anything to inspect it, and follow links through people, towns and peoples.
 - **Time controls**: speed buttons, or keys `Space` and `1`–`5`.
-- **Dialogs**: the living-history feed, a searchable chronicle, historical charts, the technology tree and a diplomacy matrix.
+- **The map**: animated water, seasons, clouds and rain from the simulated weather; towns built in their era's style; caravans, marching armies, plague, famine and unrest visible on the map; smooth zoom.
+- **Dialogs**: the living-history feed; History (`C`: chronicle with causes, timeline, war records, realm histories, legends, search); People (`P`); charts, the technology tree and a diplomacy matrix.
+- **New worlds**: presets (Peaceful Garden, Age of Strife, Ice Age, Cradle of Empires…), rulers' temper, climate, starting age, and shareable world codes that recreate a world exactly.
+- **Moments** (`Y`): the world is kept every 10 years; return to any moment to replay the same history, or intervene and branch it.
 - **Saving**: autosave plus named save slots in IndexedDB (gzipped), with `.genesis` file export and import.
-- **Powers**: 16 powers, from blessing land and rain to meteors, plague and founding a new tribe.
+- **Powers**: 27 powers that act on the simulation, from raising islands, mountains and rivers to founding or razing towns, fertility, revelation, plague and meteors. Land powers paint by dragging; `Ctrl+Z` undoes the last 4 acts.
 - **Help**: press `H` for help and the shortcut list.
 
 ## Architecture
@@ -54,8 +62,11 @@ src/sim      pure simulation, no DOM: runs in the browser or headless
   economy    markets, territory, construction, governance
   society    migration, religion, plague
   politics   diplomacy, war, succession, research, titles
+  persona, crime, biography      individual lives
+  statecraft, history            houses, laws, elections, plots; war records, realm histories
+  finance, worldcode             ledgers and business cycle; world codes and presets
   environment, tech, names (procedural languages), stats, powers, serialize
-src/render   Canvas 2D: cached per-pixel terrain painter (incremental), overlays, entities
+src/render   Canvas 2D: cached terrain painter (incremental), atmosphere (water, seasons, weather), overlays, entities
 src/ui       vanilla-TS app shell, inspector panels, modals, charts, storage
 ```
 

@@ -565,6 +565,7 @@ export class App {
         const w = deserializeWorld(json);
         this.setWorld(w);
         this.momentDecade = Math.floor(w.year / MOMENT_EVERY_YEARS);
+        this.setSpeed(0); // pause on the moment: the player chooses when history resumes
         toast(`🕰️ Returned to Year ${w.year}. The same history will unfold unless you intervene.`);
       },
     });

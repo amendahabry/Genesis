@@ -8,12 +8,16 @@ All numbers below were measured on this machine (Windows 11, Node via `tsx`, Edg
 | Command | What it checks |
 |---|---|
 | `npx tsc --noEmit` | Typecheck (src, tools, tests) |
-| `npm test` | 15 tests: determinism, save/load continuity, invariants, migration, split-day equivalence, economy, individuals |
+| `npm test` | 33 tests: determinism, save/load continuity, invariants, migration (v3/v4 to v5), split-day equivalence, economy, individuals, politics, history, divine powers, world codes |
 | `npm run build` | Production bundle |
-| `npm run balance` | 200-year multi-seed long run with warnings for runaway food, saturated mood, hunger, collapse |
+| `npm run balance -- [years] [seeds] [aggression]` | Multi-seed long run with warnings for runaway food, saturated mood, hunger, collapse; optional rulers' temper |
 | `npm run bench -- 500,2000,5000,10000,25000 --ticks 200 --json out.json` | Scaling benchmark |
 | `npx tsx tools/people-report.ts [seed] [years]` | Lives report: crime, schooling, careers, homes, class, dreams, sample biographies |
-| `node tools/browser-test.mjs <outdir> <seconds>` | Serves `dist/` (run the build first), drives Edge, clicks through panels, dialogs, powers, save/load, takes screenshots |
+| `npx tsx tools/politics-report.ts [seed] [years]` | Reigns, laws, elections, plots, coups, civil wars, claims, pacts |
+| `node tools/browser-test.mjs <outdir> <seconds>` | Serves `dist/` (run the build first), drives Edge, clicks through panels, dialogs, history, powers; checks save/load returns the identical world; screenshots |
+| `node tools/visual-tour.mjs <outdir> <seconds>` | Screenshots at five zoom levels and in winter, with measured frame times |
+| `node tools/powers-test.mjs <outdir>` | Drives divine powers through the UI: drag-painting, founding, razing, Ctrl+Z undo |
+| `node tools/replay-test.mjs <outdir>` | Presets, world codes, starting conditions; marks a Moment, returns to it and checks the same history replays |
 
 ## Milestones (local commits only, nothing pushed)
 
@@ -24,6 +28,12 @@ All numbers below were measured on this machine (Windows 11, Node via `tsx`, Edg
 | 28b6dbe | Performance: 2-3x faster ticks; resumable days so a frame never blocks |
 | f3ca9d6 | Economy: storage and spoilage, hedonic happiness, ledgers, upkeep, public works, tariffs, business cycle, causal memory |
 | 849a338 | Individuals: fears, loves, lifelong dreams, schooling, careers, homes, class, crime and justice, biographies, family trees, bookmarks |
+| b35b079 | Statecraft: ruling houses, succession laws, elections, power blocs, plots and coups, civil wars, separatism, royal matches and claims, trade pacts, espionage |
+| 0b23391 | History: war records, realm histories, turning points, causal chains, legends, timeline, searchable archive |
+| 7529863 | Visuals: atmosphere (water, seasons, clouds, rain), era architecture, smooth camera, caravans, armies, visible trouble |
+| 1482464 | Divine powers: creation, climate, resources, towns, fertility, revelation; brush painting and undo |
+| 58cf67f | Replayability: presets, starting conditions, world codes, moments in time |
+| (this commit) | Temper shapes relations; replay test; balance by temper; benchmarks; status |
 
 ## Features by area
 
@@ -67,6 +77,42 @@ All numbers below were measured on this machine (Windows 11, Node via `tsx`, Edg
   - People register (`P`): search, bookmarks, most renowned living, legends of the past.
   - Bookmark, follow, bless, curse and smite.
 
+### Politics (M4)
+- **Governments and laws:** tribal, monarchy, republic, theocracy; succession laws (strongest, primogeniture, elective, election, clergy) that mature over time; forms change through reform when culture, blocs and hard times call for it.
+- **Ruling houses:** dynasties with founders, reigns recorded with how each ruler came to power; heirs by law, contested heirs become claimants.
+- **Elections:** sampled voters weigh friendship, faith, class, home and the incumbent's record (recession, famine, wars); terms of 8 years; results cite causes.
+- **Power blocs** (nobility, clergy, military, merchants, commoners) with measured grievances and regime support.
+- **Plots** recruit from aggrieved blocs and end in discovery, coups, or civil war (a splinter state); **separatism** from conquest, faith, distance, tax and unrest leads to independence.
+- **Royal matches, claims and claim wars, trade pacts, espionage** (tech theft, sabotage).
+- Towns at war raise levies.
+
+### History (M5)
+- **War records:** named wars (Nth X–Y War, War of the X Succession, civil wars, wars of independence) with causes, battles, conquests, dead, and outcome.
+- **Realm histories** with turning points (decade changes of 40%+ paired with the chronicle events of the time), culture snapshots every 10 years, epithets earned by recorded deeds (the Usurper, the Conqueror, the Wise...).
+- **History dialog** (`C`): chronicle with "why?" causal chains, SVG timeline, wars, realms, legends and great houses, search. Tested: histories are read-only and cite only real, dated records.
+
+### Visuals (M6)
+- **Atmosphere:** wave crests masked to water; seasons from tile temperature (winter snow and sea ice, autumn forests, dry summers); clouds and rain drawn from the simulation's own rain field, so the weather on screen is the weather the farms feel.
+- **Smooth camera:** eased zoom around the cursor, fly-to on focus.
+- **Towns by era and LOD:** dots from afar; up close, huts (Stone), timber and thatch (Bronze/Iron), stone and terracotta (Classical+); capital keep with banner, temple, granary, market, library, walls with towers, workshop smoke; towns sized in world units.
+- **Movement:** citizens glide between simulated positions; caravans as ox carts coloured by cargo; armies as ranks of soldiers with marching lines.
+- **Trouble is visible:** plague miasma, famine rings, unrest fires, status under town names; realm names across their lands when zoomed out.
+- Measured: 16.7 ms median frame (60 fps) at every zoom level, paused and running, 1,000-person world.
+
+### Divine powers (M7)
+- Terrain: raise, lower, **island, mountain, river** (carved downhill to the sea). Climate: **warm, cool**, rain, drought. Resources: **ore veins, wild herds**, forest, bless and blight soil.
+- Towns and peoples: **found a town** (real settlers from the nearest town), **raze a town** (residents die or flee as refugees), new tribe, bounty, heal, plague, inspire, **revelation** (completes the researched tech), **fertility / barrenness** (a decade of more or fewer births).
+- Individuals: bless, curse, smite. Disasters: fire, quake, meteor.
+- Land powers paint by dragging; a stroke is one history event. **Undo** (Ctrl+Z) restores a full snapshot taken before each act (4 kept).
+
+### Replayability (M8)
+- **Starting conditions:** rulers' temper (peaceful to warlike), climate (ice age to hothouse), starting age (Stone/Bronze/Iron), first peoples' size, plus size, peoples, oceans, fertility, disasters, plague.
+- **Presets:** Classic, Peaceful Garden, Age of Strife, Archipelago, Supercontinent, Ice Age, Cradle of Empires, Harsh World.
+- **World codes** (`G1.…`): shown in the world overview with a copy button; pasting one recreates the world exactly.
+- **Moments in time** (`Y`): a snapshot every 10 years (last 12 kept) plus marked moments; returning pauses there and replays the identical history unless you intervene (tested in the browser).
+- Temper measured over 150 years × 3 seeds: **peaceful 2.7 wars, classic 16.3, warlike 44.7** per world; 200-year runs at both extremes have no balance warnings (peaceful pop 1,066 and 14 peoples; warlike pop 585 and 10 peoples).
+- Classic settings are stored as absent, so existing seeds and saves produce identical worlds (tested).
+
 ### Inherited from the baseline (preserved)
 Procedural worlds (biomes, rivers, resources), citizens with traits, skills, memories, relationships, marriage and children; settlements, buildings, markets, trade, migration; factions, culture, technology, diplomacy, war, conquest, revolts, independence; religions, plagues, disasters, climate; divine powers; chronicle, charts, save slots, import/export.
 
@@ -74,15 +120,15 @@ Procedural worlds (biomes, rivers, resources), citizens with traits, skills, mem
 
 ms per simulated day, after a 30-day warm-up and 200 measured days. The benchmark tops towns up beyond carrying capacity, so population falls while it is measured; the "pop after" column gives the real size.
 
-| Target | Baseline | M1 (perf) | M3 (now) | Pop after (M3) | Days/s (M3) | Save size, save / load |
-|---|---|---|---|---|---|---|
-| 500 | 2.98 | 1.80 | 1.56 | 509 | 640 | 2.6 MB, 77 / 19 ms |
-| 2,000 | 7.75 | 3.50 | 4.40 | 1,865 | 227 | 5.6 MB, 167 / 74 ms |
-| 5,000 | 24.0 | 12.0 | 11.0 | 3,613 | 91 | 10.7 MB, 184 / 86 ms |
-| 10,000 | 48.9 | 19.5 | 22.8 | 6,081 | 44 | 19.6 MB, 361 / 127 ms |
-| 25,000 | 152 | 58 | 67.6 | 15,120 | 15 | 50.0 MB, 927 / 481 ms |
+| Target | Baseline | M1 (perf) | M3 | M8 (now) | Pop after (M8) | Days/s (M8) | Save size, save / load (M8) |
+|---|---|---|---|---|---|---|---|
+| 500 | 2.98 | 1.80 | 1.56 | 2.09 | 492 | 479 | 2.7 MB, 67 / 24 ms |
+| 2,000 | 7.75 | 3.50 | 4.40 | 5.74 | 1,836 | 174 | 5.9 MB, 139 / 71 ms |
+| 5,000 | 24.0 | 12.0 | 11.0 | 12.8 | 3,217 | 78 | 10.7 MB, 190 / 73 ms |
+| 10,000 | 48.9 | 19.5 | 22.8 | 22.2 | 5,707 | 45 | 20.5 MB, 369 / 157 ms |
+| 25,000 | 152 | 58 | 67.6 | 68.7 | 13,626 | 15 | 50.5 MB, 1,091 / 405 ms |
 
-Raw files: `bench-results/baseline.json`, `bench-results/m1-optimized.json`, `bench-results/m3-people.json`. Run-to-run noise is about ±10%. The M3 individual systems cost roughly 0-15% over M1. Each citizen costs about 3.7-4.5 µs per day.
+Raw files: `bench-results/baseline.json`, `bench-results/m1-optimized.json`, `bench-results/m3-people.json`, `bench-results/m8-final.json`. Run-to-run noise is about ±10%. Since M3, politics and history added nothing measurable at 10k-25k; small worlds are 15-35% slower per day (not yet profiled: the yearly statecraft and history work is a larger share of a small world's day). Rendering is separate from simulation and held 60 fps in the visual tour.
 
 **What this means in play:** up to about 2,000 people the sim runs several years per second at top speed. At 10,000 people it runs about 0.4 years per second, and the UI stays smooth because each frame has a budget (resumable days). 25,000 people works, but slowly: about 15 days per second.
 
@@ -95,23 +141,19 @@ Raw files: `bench-results/baseline.json`, `bench-results/m1-optimized.json`, `be
 
 ## Known limitations
 - The benchmark worlds are over-populated at start, so large-world numbers measure a population in decline.
-- Wars are rare in long runs (about 0-1 per decade across 10-12 peoples). To be addressed in politics (M4).
-- Treasuries in rich towns overflow into frequent festivals. Government spending priorities are part of M4.
+- Treasuries in rich towns overflow into frequent festivals; there are no explicit government spending priorities yet.
+- Undo and Moments snapshot the whole world: about 8 MB and 160 ms in a 150-year medium world, about 1 s at 25,000 people, so divine acts hitch briefly on huge worlds. A diff-based undo would fix this.
+- The simulation runs on the main thread (see decision 1).
+- Small worlds got slower per day since M3 and have not been profiled.
+- Republics become rarer late in long runs, as reform conditions are seldom met again.
+- The old `chronicleDialog` in `src/ui/modals.ts` is unused (replaced by the History dialog) and could be removed.
 - The archive of the dead is capped at 20,000 entries (the oldest, least renowned are dropped). Family trees through forgotten ancestors stop there.
 - Grandchildren in the family tree are grouped by parent but the groups are not labelled.
 
 ## Continuation point
-Next: **M4 politics**, built on `ext.dynasties` (type already in place):
-- dynasties and reigns
-- government types (tribal, monarchy, republic, theocracy) with succession laws and republic elections
-- factions or power blocs inside a state, with plots and coups
-- civil wars, separatism and independence driven by measured grievances
-- political marriages and claims; trade pacts (`Relation.pact`); espionage
-- treasury spending priorities
-- more emergent wars (claims, grievances, resources)
-
-After that:
-- **M5 history:** causal chains in the UI, war records, turning points, a searchable archive.
-- **M6 visuals:** era architecture, LOD, weather, caravans and armies, animated water.
-- **M7 divine tools** and undo.
-- **M8 replayability:** presets, snapshots and rewind, world codes.
+All eight planned milestones are in place. Suggested next steps, in order:
+1. Profile small worlds (500-2,000 people) to find the per-day cost added since M3.
+2. Diff-based undo (record changed tiles and touched entities) to remove the snapshot hitch on large worlds.
+3. Government spending priorities (works, army, welfare, festivals) chosen by ruler temperament and blocs.
+4. Move `World` into a Web Worker with a compact per-frame view, if worlds beyond 10,000 people need to run faster.
+5. Remove the unused `chronicleDialog`; update screenshots in the README.

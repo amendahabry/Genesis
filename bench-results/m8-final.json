@@ -1,0 +1,77 @@
+{
+  "date": "2026-12-15T11:40:57.561Z",
+  "node": "v24.14.0",
+  "measureTicks": 240,
+  "rows": [
+    {
+      "target": 500,
+      "startPop": 502,
+      "endPop": 492,
+      "settlements": 12,
+      "map": "176x110",
+      "msPerTick": 2.09,
+      "p95": 4.33,
+      "daysPerSec": 479,
+      "saveMB": 2.66,
+      "saveMs": 67,
+      "loadMs": 24,
+      "heapMB": 32
+    },
+    {
+      "target": 2000,
+      "startPop": 1997,
+      "endPop": 1836,
+      "settlements": 23,
+      "map": "176x110",
+      "msPerTick": 5.74,
+      "p95": 10.89,
+      "daysPerSec": 174,
+      "saveMB": 5.89,
+      "saveMs": 139,
+      "loadMs": 71,
+      "heapMB": 50
+    },
+    {
+      "target": 5000,
+      "startPop": 4997,
+      "endPop": 3217,
+      "settlements": 48,
+      "map": "183x114",
+      "msPerTick": 12.753,
+      "p95": 23.71,
+      "daysPerSec": 78,
+      "saveMB": 10.7,
+      "saveMs": 190,
+      "loadMs": 73,
+      "heapMB": 175
+    },
+    {
+      "target": 10000,
+      "startPop": 9986,
+      "endPop": 5707,
+      "settlements": 86,
+      "map": "259x162",
+      "msPerTick": 22.162,
+      "p95": 35.96,
+      "daysPerSec": 45,
+      "saveMB": 20.45,
+      "saveMs": 369,
+      "loadMs": 157,
+      "heapMB": 317
+    },
+    {
+      "target": 25000,
+      "startPop": 24960,
+      "endPop": 13626,
+      "settlements": 181,
+      "map": "410x256",
+      "msPerTick": 68.747,
+      "p95": 132.51,
+      "daysPerSec": 15,
+      "saveMB": 50.45,
+      "saveMs": 1091,
+      "loadMs": 405,
+      "heapMB": 572
+    }
+  ]
+}

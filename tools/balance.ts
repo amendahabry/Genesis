@@ -1,4 +1,4 @@
-// Long-run balance report: `npm run balance -- [years] [seeds]`
+// Long-run balance report: `npm run balance -- [years] [seeds] [aggression]`
 // Runs several seeds for many years and prints decade summaries of the
 // quantities that tend to drift out of balance (food hoards, happiness,
 // wealth inequality, extinction, war frequency), plus warnings.
@@ -7,6 +7,7 @@ import { DAYS_PER_YEAR } from '../src/sim/types';
 
 const years = +(process.argv[2] ?? 200);
 const seeds = (process.argv[3] ?? '11,22,33,44').split(',').map(Number);
+const aggression = process.argv[4] !== undefined ? +process.argv[4] : undefined; // 0 peaceful … 2 warlike
 
 function gini(xs: number[]) {
   if (!xs.length) return 0;
@@ -38,7 +39,7 @@ function snapshot(w: World) {
 const warnings: string[] = [];
 const finals: ReturnType<typeof snapshot>[] = [];
 for (const seed of seeds) {
-  const w = createWorld({ name: 'Balance', seed, width: 176, height: 110, tribes: 7, seaLevel: 0, disasterRate: 1, plagueRate: 1, fertility: 1 });
+  const w = createWorld({ name: 'Balance', seed, width: 176, height: 110, tribes: 7, seaLevel: 0, disasterRate: 1, plagueRate: 1, fertility: 1, ...(aggression !== undefined ? { aggression } : {}) });
   const t0 = performance.now();
   console.log(`\nseed ${seed}`);
   console.log('  year   pop  sets facs wars foodPC happy hungry idle  gini techs');

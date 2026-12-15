@@ -350,13 +350,14 @@ function diplomacy(w: World) {
       const target =
         Math.min(30, trade * 0.02) + relig + (cultureSim(a, b) - 0.75) * 60 - Math.min(40, border * 0.9) - rel.incidents * 5 - hunger - opportunism - xeno +
         (rel.state === 'alliance' ? 15 : 0) - grudge(w, a, b) * 22 + (a.parent === b.id || b.parent === a.id ? 8 : 0) -
-        (rel.state === 'war' ? 30 : 0) - (rel.state === 'truce' ? 10 : 0) - Math.max(0, 25 - d) * 0.6;
+        (rel.state === 'war' ? 30 : 0) - (rel.state === 'truce' ? 10 : 0) - Math.max(0, 25 - d) * 0.6 -
+        (near ? (warlike(w.settings) - 1) * 14 : 0); // the world's temper: neighbours sour (or soften) toward each other
       rel.opinion = clamp(rel.opinion + (target - rel.opinion) * 0.08 + r.gauss() * 1.5, -100, 100);
       rel.incidents *= 0.96;
       const rulerA = w.cById.get(a.ruler);
       if (!rulerA) continue;
       // border incidents
-      if (border > 0 && rel.state !== 'war' && r.chance(Math.min(0.2, border * 0.004 * (0.3 + rulerA.traits.agg) * (1.3 - cultureSim(a, b)) * (1 + landHunger(w, a))))) {
+      if (border > 0 && rel.state !== 'war' && r.chance(Math.min(0.2, border * 0.004 * (0.3 + rulerA.traits.agg) * (1.3 - cultureSim(a, b)) * (1 + landHunger(w, a)) * warlike(w.settings)))) {
         rel.incidents += 1;
         const rb = ensureRelation(w, b, a);
         rb.incidents += 1;
