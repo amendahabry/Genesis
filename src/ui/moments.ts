@@ -6,6 +6,9 @@
 
 import type { World } from '../sim/world';
 import { serializeWorld } from '../sim/serialize';
+
+/** Produces save JSON; the app passes one that writes in slices without freezing the page. */
+export type Snapshotter = (w: World) => Promise<string>;
 import { listSlots, saveSlot, deleteSlot, type SaveMeta } from './storage';
 import { openModal, closeModal } from './modals';
 import { esc } from './dom';
@@ -29,13 +32,11 @@ function decadeHeadline(w: World): string | undefined {
   return best?.txt;
 }
 
-export async function recordMoment(w: World, kind: 'auto' | 'marked', name?: string): Promise<SaveMeta> {
+export async function recordMoment(w: World, kind: 'auto' | 'marked', name?: string, snap: Snapshotter = async (x) => serializeWorld(x)): Promise<SaveMeta> {
   const key = worldKey(w);
   const id = kind === 'auto' ? `m:${key}:${w.tick}` : `m:${key}:${w.tick}:${Date.now()}`;
-  const m = await saveSlot({
-    id, name: name ?? `Year ${w.year}`, world: w.settings.name, year: w.year, pop: w.citizens.length,
-    moment: kind, worldKey: key, tick: w.tick, label: decadeHeadline(w),
-  }, serializeWorld(w));
+  const meta = { id, name: name ?? `Year ${w.year}`, world: w.settings.name, year: w.year, pop: w.citizens.length, moment: kind, worldKey: key, tick: w.tick, label: decadeHeadline(w) };
+  const m = await saveSlot(meta, await snap(w));
   if (kind === 'auto') {
     const autos = (await listSlots()).filter((s) => s.moment === 'auto' && s.worldKey === key).sort((a, b) => (b.tick ?? 0) - (a.tick ?? 0));
     for (const old of autos.slice(KEEP_AUTO)) await deleteSlot(old.id);

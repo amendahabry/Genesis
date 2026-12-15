@@ -87,27 +87,63 @@ export class TerrainPainter {
     const T = this.w.T;
     for (let i = 0; i < T.N; i++) this.paintTile(i);
     this.ctx.putImageData(this.img, 0, 0);
+    this.version = (this.version ?? 0) + 1;
   }
 
   /** Incrementally repaint changed tiles; call once per frame. */
-  update(budget = 2500) {
+  // ─── mip levels: sampling a large canvas down every frame is the costliest part of
+  // drawing a big world from afar, so smaller copies are kept and refreshed lazily ──
+  private version = 0;
+  private levels: { c: HTMLCanvasElement; div: number; version: number; at: number }[] = [];
+
+  /** The terrain image best suited to drawing at `pxPerTile` screen pixels per tile. */
+  canvasFor(pxPerTile: number, now = performance.now()): HTMLCanvasElement {
+    const div = pxPerTile >= S * 0.7 ? 1 : pxPerTile >= S * 0.35 ? 2 : 4;
+    if (div === 1) return this.canvas;
+    let L = this.levels.find((l) => l.div === div);
+    if (!L) {
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(this.canvas.width / div)); c.height = Math.max(1, Math.round(this.canvas.height / div));
+      L = { c, div, version: -1, at: -Infinity };
+      this.levels.push(L);
+    }
+    // refresh from the full image when it changed, at most ~4 times a second
+    if (L.version !== this.version && (now - L.at > 250 || L.version < 0)) {
+      const g = L.c.getContext('2d')!;
+      g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
+      g.drawImage(this.canvas, 0, 0, L.c.width, L.c.height);
+      L.version = this.version; L.at = now;
+    }
+    return L.c;
+  }
+
+  /** Tiles waiting to be repainted (carried over when a frame's paint budget runs out). */
+  private pending = new Set<number>();
+
+  update(budget = 2500, maxPaint = 320) {
     const T = this.w.T;
-    const dirty: number[] = [];
-    for (const i of this.w.dirtyTiles) dirty.push(i);
+    for (const i of this.w.dirtyTiles) this.pending.add(i);
     this.w.dirtyTiles.clear();
     for (let k = 0; k < budget; k++) {
       const i = this.scan;
       this.scan = (this.scan + 1) % T.N;
-      if (this.signature(i) !== this.sig[i]) dirty.push(i);
+      if (this.signature(i) !== this.sig[i]) this.pending.add(i);
     }
-    if (!dirty.length) return false;
+    if (!this.pending.size) return false;
+    this.version++;
+    // repaint a bounded number per frame so a burst of changes never stalls rendering
+    const dirty: number[] = [];
+    for (const i of this.pending) { dirty.push(i); if (dirty.length >= maxPaint) break; }
+    for (const i of dirty) this.pending.delete(i);
     let x0 = Infinity, y0 = Infinity, x1 = -1, y1 = -1;
     for (const i of dirty) {
       this.paintTile(i);
       const x = i % T.W, y = (i / T.W) | 0;
       if (x < x0) x0 = x; if (y < y0) y0 = y; if (x > x1) x1 = x; if (y > y1) y1 = y;
     }
-    if (dirty.length > 200) this.ctx.putImageData(this.img, 0, 0, x0 * S, y0 * S, (x1 - x0 + 1) * S, (y1 - y0 + 1) * S);
+    // one upload of the bounding box when the tiles are clustered, else one per tile
+    const boxTiles = (x1 - x0 + 1) * (y1 - y0 + 1);
+    if (dirty.length > 24 && boxTiles < dirty.length * 6) this.ctx.putImageData(this.img, 0, 0, x0 * S, y0 * S, (x1 - x0 + 1) * S, (y1 - y0 + 1) * S);
     else for (const i of dirty) this.ctx.putImageData(this.img, 0, 0, (i % T.W) * S, ((i / T.W) | 0) * S, S, S);
     return true;
   }

@@ -1,6 +1,6 @@
 import { World, createWorld } from '../sim/world';
 import { DAYS_PER_YEAR, BIOME_NAMES, type WorldEvent, type WorldSettings, type EventCat } from '../sim/types';
-import { serializeWorld, deserializeWorld } from '../sim/serialize';
+import { serializeWorld, serializeWorldAsync, deserializeWorld } from '../sim/serialize';
 import { applyPower, POWERS, BRUSH_POWERS, type PowerId } from '../sim/powers';
 import { encodeWorldCode } from '../sim/worldcode';
 import { momentsDialog, recordMoment, MOMENT_EVERY_YEARS } from './moments';
@@ -91,6 +91,18 @@ export class App {
   }
 
   momentDecade = 0;
+  /** While > 0 the simulation waits: a snapshot is being written in slices and must see one unchanging world. */
+  hold = 0;
+
+  /** Save JSON written in slices between frames, so the map keeps drawing. Identical to serializeWorld. */
+  async snapshotJson(w: World): Promise<string> {
+    this.hold++;
+    try { return await serializeWorldAsync(w, () => new Promise((r) => setTimeout(r, 0))); } finally { this.hold--; }
+  }
+  /** Smoothed cost of drawing the map and UI each frame (ms), for the simulation budget. */
+  renderMs = 8;
+  /** Smoothed simulation time per frame (ms). */
+  simMs = 0;
 
   setWorld(w: World, keepUndo = false) {
     this.w = w;
@@ -155,6 +167,7 @@ export class App {
   undoStack: { label: string; json: string; year: number }[] = [];
 
   paintAt(x: number, y: number) {
+    if (this.hold) return; // a snapshot is being written: the world must not change under it
     const res = applyPower(this.w, this.power, x, y);
     if (res && this.painting) { this.painting.n++; this.lastPaint = res; }
     this.insDirty = true;
@@ -393,6 +406,7 @@ export class App {
 
   mapClick(sx: number, sy: number) {
     const wp = this.r.toWorld(sx, sy);
+    if (this.power !== 'inspect' && this.hold) { toast('A moment is being kept… try again in an instant.', 'dim'); return; }
     if (this.power !== 'inspect') {
       this.snapshotForUndo(POWERS.find((p) => p.id === this.power)!.name);
       const res = applyPower(this.w, this.power, wp.x, wp.y);
@@ -559,7 +573,7 @@ export class App {
     if (what === 'help') helpDialog();
     if (what === 'save') this.openSaves();
     if (what === 'moments') momentsDialog(this.w, {
-      mark: async (name) => { await recordMoment(this.w, 'marked', name); toast(`📌 Marked: ${esc(name)}`); },
+      mark: async (name) => { await recordMoment(this.w, 'marked', name, (w) => this.snapshotJson(w)); toast(`📌 Marked: ${esc(name)}`); },
       restore: async (id) => {
         const json = await loadSlot(id);
         const w = deserializeWorld(json);
@@ -583,14 +597,17 @@ export class App {
       load: (id) => this.loadId(id),
       exportFile: () => { if (this.w) exportFile(`${this.w.settings.name}-Y${this.w.year}`, serializeWorld(this.w)); },
       importFile: async (file) => {
-        try {
-          const json = await gunzip(file);
-          this.hideTitle();
-          this.setWorld(deserializeWorld(json));
-          toast(`📂 Imported ${esc(this.w.settings.name)}, Year ${this.w.year}`);
-        } catch (err) { toast(`Could not import: ${esc(String((err as Error).message ?? err))}`, 'war'); }
+        try { this.importJson(await gunzip(file)); } catch (err) { toast(`Could not import: ${esc(String((err as Error).message ?? err))}`, 'war'); }
       },
     });
+  }
+
+  /** Load a world from save JSON (file import; also used by the browser load test). */
+  importJson(json: string) {
+    const w = deserializeWorld(json);
+    this.hideTitle();
+    this.setWorld(w);
+    toast(`📂 Imported ${esc(this.w.settings.name)}, Year ${this.w.year}`);
   }
 
   async loadId(id: string) {
@@ -613,7 +630,9 @@ export class App {
   async autosave(silent: boolean) {
     if (!this.w) return;
     try {
-      await saveSlot({ id: 'autosave', name: 'Autosave', world: this.w.settings.name, year: this.w.year, pop: this.w.citizens.length, auto: true }, serializeWorld(this.w));
+      const w = this.w;
+      const meta = { id: 'autosave', name: 'Autosave', world: w.settings.name, year: w.year, pop: w.citizens.length, auto: true };
+      await saveSlot(meta, await this.snapshotJson(w));
     } catch (e) { if (!silent) toast('Autosave failed', 'war'); }
   }
 
@@ -624,17 +643,21 @@ export class App {
     const dt = Math.min(0.25, (t - this.last) / 1000);
     this.last = t;
     // simulation with a per-frame time budget
-    if (this.speed > 0 && !modalOpenBlocking()) {
+    if (this.speed > 0 && !modalOpenBlocking() && !this.hold) {
       this.acc += dt * SPEEDS[this.speed];
-      // Days may be split across frames (World.advance), so rendering stays smooth
-      // however large the world is; the budget grows with the chosen speed.
-      const budget = this.speed >= 5 ? 24 : this.speed >= 4 ? 16 : 10;
+      // Days may be split across frames (World.advance). The simulation gets what is
+      // left of a frame target after rendering and UI (measured, smoothed), so the
+      // picture stays fluid under load; faster speeds accept a lower frame rate.
+      const target = this.speed >= 5 ? 40 : this.speed >= 4 ? 30 : 22;
+      const budget = Math.max(3, Math.min(this.speed >= 5 ? 32 : 24, target - this.renderMs - 2));
+      const s0 = performance.now();
       const n = this.w.advance(Math.floor(this.acc), budget);
+      this.simMs = this.simMs * 0.9 + (performance.now() - s0) * 0.1;
       this.acc -= n;
       if (this.acc > 4) this.acc = 4; // can't keep up: run slower rather than spiral
       this.tpsCount += n;
       if (n) this.insDirty = true;
-    }
+    } else this.simMs *= 0.9; // paused: the simulation costs nothing
     if (t - this.tpsTime > 1000) { this.tps = Math.round((this.tpsCount * 1000) / (t - this.tpsTime)); this.tpsCount = 0; this.tpsTime = t; }
     // camera keys & follow
     const pan = 500 / this.r.cam.zoom * dt;
@@ -648,6 +671,7 @@ export class App {
       if (c) { this.r.cam.x += (c.x - this.r.cam.x) * 0.12; this.r.cam.y += (c.y - this.r.cam.y) * 0.12; }
     }
     this.r.clampCam();
+    const r0 = performance.now();
     this.r.draw(t);
     if (t - this.lastTop > 200) {
       this.renderTop();
@@ -657,12 +681,13 @@ export class App {
     }
     const insPeriod = this.insHover ? 1500 : 500;
     if (this.insDirty && !this.insPress && t - this.lastIns > insPeriod && !window.getSelection()?.toString()) this.renderInspector();
+    this.renderMs = this.renderMs * 0.9 + (performance.now() - r0) * 0.1;
     if (t - this.lastAuto > 180000) { this.lastAuto = t; this.autosave(true); }
     // keep a moment every decade of history
     const decade = Math.floor(this.w.year / MOMENT_EVERY_YEARS);
     if (decade > this.momentDecade) {
       this.momentDecade = decade;
-      if (decade > 0) recordMoment(this.w, 'auto').catch(() => { /* storage full or unavailable: history goes on */ });
+      if (decade > 0) recordMoment(this.w, 'auto', undefined, (w) => this.snapshotJson(w)).catch(() => { /* storage full or unavailable: history goes on */ });
     }
   }
 }

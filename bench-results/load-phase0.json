@@ -1,0 +1,149 @@
+{
+  "date": "2026-12-15T12:24:59.381Z",
+  "rows": [
+    {
+      "size": 5000,
+      "pop": 4997,
+      "view": "world",
+      "speed": 0,
+      "medianMs": 16.7,
+      "p95Ms": 33.3,
+      "fps": 52.9,
+      "daysPerSec": 0,
+      "simMs": 0.2,
+      "renderMs": 5.5
+    },
+    {
+      "size": 5000,
+      "pop": 3764,
+      "view": "world",
+      "speed": 3,
+      "medianMs": 33.3,
+      "p95Ms": 50.1,
+      "fps": 29.7,
+      "daysPerSec": 21.5,
+      "simMs": 10.3,
+      "renderMs": 10.2
+    },
+    {
+      "size": 5000,
+      "pop": 2644,
+      "view": "world",
+      "speed": 5,
+      "medianMs": 83.3,
+      "p95Ms": 116.7,
+      "fps": 11.4,
+      "daysPerSec": 24.6,
+      "simMs": 21.6,
+      "renderMs": 16.3
+    },
+    {
+      "size": 5000,
+      "pop": 2644,
+      "view": "town",
+      "speed": 0,
+      "medianMs": 16.7,
+      "p95Ms": 33.2,
+      "fps": 57,
+      "daysPerSec": 0,
+      "simMs": 21.6,
+      "renderMs": 2.9
+    },
+    {
+      "size": 5000,
+      "pop": 2506,
+      "view": "town",
+      "speed": 3,
+      "medianMs": 16.7,
+      "p95Ms": 49.5,
+      "fps": 45.4,
+      "daysPerSec": 30.2,
+      "simMs": 5,
+      "renderMs": 5.5
+    },
+    {
+      "size": 5000,
+      "pop": 2123,
+      "view": "town",
+      "speed": 5,
+      "medianMs": 49.9,
+      "p95Ms": 83.2,
+      "fps": 20.8,
+      "daysPerSec": 67.6,
+      "simMs": 28.8,
+      "renderMs": 9.6
+    },
+    {
+      "size": 10000,
+      "pop": 9986,
+      "view": "world",
+      "speed": 0,
+      "medianMs": 16.7,
+      "p95Ms": 33.3,
+      "fps": 50.8,
+      "daysPerSec": 0,
+      "simMs": 28.8,
+      "renderMs": 9.2
+    },
+    {
+      "size": 10000,
+      "pop": 9957,
+      "view": "world",
+      "speed": 3,
+      "medianMs": 33.3,
+      "p95Ms": 50.1,
+      "fps": 29.8,
+      "daysPerSec": 10.2,
+      "simMs": 9.4,
+      "renderMs": 11
+    },
+    {
+      "size": 10000,
+      "pop": 5422,
+      "view": "world",
+      "speed": 5,
+      "medianMs": 65.8,
+      "p95Ms": 99.8,
+      "fps": 16.1,
+      "daysPerSec": 13.5,
+      "simMs": 20.4,
+      "renderMs": 17.7
+    },
+    {
+      "size": 10000,
+      "pop": 5422,
+      "view": "town",
+      "speed": 0,
+      "medianMs": 16.7,
+      "p95Ms": 33.2,
+      "fps": 56.3,
+      "daysPerSec": 0,
+      "simMs": 20.4,
+      "renderMs": 3.5
+    },
+    {
+      "size": 10000,
+      "pop": 4031,
+      "view": "town",
+      "speed": 3,
+      "medianMs": 33.3,
+      "p95Ms": 50.6,
+      "fps": 31.9,
+      "daysPerSec": 21.4,
+      "simMs": 11.1,
+      "renderMs": 9.7
+    },
+    {
+      "size": 10000,
+      "pop": 2975,
+      "view": "town",
+      "speed": 5,
+      "medianMs": 50.1,
+      "p95Ms": 99.9,
+      "fps": 16.9,
+      "daysPerSec": 29.4,
+      "simMs": 23.7,
+      "renderMs": 15.5
+    }
+  ]
+}

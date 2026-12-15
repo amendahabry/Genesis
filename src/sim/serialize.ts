@@ -11,7 +11,20 @@ import { recomputeTerritory } from './economy';
 
 export const SAVE_FORMAT = 'genesis-world';
 // Maps (citizen relationships) are written as [key, value] pairs to keep their order.
-const replacer = (k: string, v: unknown) => (k.startsWith('_') ? undefined : v instanceof Map ? Array.from(v) : v);
+const replacer = (k: string, v: unknown) => (k.charCodeAt(0) === 95 /* '_' */ ? undefined : v instanceof Map ? Array.from(v) : v);
+
+// The archive of the dead never changes once written (kinship arrays only grow for the
+// living), so each entry's JSON is computed once and reused by every later save.
+const archiveJson = new WeakMap<object, string>();
+const archivedEntry = (a: object) => { let s = archiveJson.get(a); if (s === undefined) { s = JSON.stringify(a, replacer); archiveJson.set(a, s); } return s; };
+
+/** Put pre-serialized array items into the JSON in place of an empty placeholder array. */
+function fill(json: string, key: string, items: string[]): string {
+  const mark = `"${key}":[]`;
+  const at = json.indexOf(mark);
+  if (at < 0) throw new Error(`serialize: no ${key} placeholder`);
+  return json.slice(0, at) + `"${key}":[` + items.join(',') + ']' + json.slice(at + mark.length);
+}
 
 /** Relationship maps: v4 stores pairs; v3 stored plain objects keyed by id. */
 function toRelMap(r: unknown): Map<number, number> {
@@ -19,6 +32,17 @@ function toRelMap(r: unknown): Map<number, number> {
   const m = new Map<number, number>();
   if (r && typeof r === 'object') for (const k in r) m.set(+k, (r as Record<string, number>)[k]);
   return m;
+}
+
+/**
+ * Objects without a fixed-shape template (factions and other small lists) gain optional
+ * fields over time, so their key order depends on history. Writing them with sorted keys
+ * makes identical worlds give byte-identical saves.
+ */
+function sortedKeys<T extends object>(o: T): T {
+  const out: Record<string, unknown> = {};
+  for (const k of Object.keys(o).sort()) out[k] = (o as Record<string, unknown>)[k];
+  return out as T;
 }
 
 export function worldData(w: World) {
@@ -31,15 +55,40 @@ export function worldData(w: World) {
   }
   return {
     format: SAVE_FORMAT, v: SIM_VERSION, settings: w.settings, tick: w.tick, nextId: w.nextId, rng: w.rng.state, W: T.W, H: T.H, tiles,
-    citizens: w.citizens, settlements: w.settlements, ruins: w.ruins, factions: w.factions, religions: w.religions,
-    plagues: w.plagues, armies: w.armies, migrations: w.migrations, events: w.events.slice(-1500), chronicle: w.chronicle,
+    citizens: w.citizens, settlements: w.settlements, ruins: w.ruins, factions: w.factions.map(sortedKeys), religions: w.religions.map(sortedKeys),
+    plagues: w.plagues.map(sortedKeys), armies: w.armies.map(sortedKeys), migrations: w.migrations.map(sortedKeys), events: w.events.slice(-1500), chronicle: w.chronicle,
     stats: w.stats, archive: Array.from(w.archive.values()), climate: w.climate, totals: w.totals, counters: w.counters,
     deathCauses: w.deathCauses, territoryDirty: w.territoryDirty, ext: w.ext,
   };
 }
 
 export function serializeWorld(w: World): string {
-  return JSON.stringify(worldData(w), replacer);
+  const d = worldData(w);
+  const archive = d.archive;
+  d.archive = [];
+  return fill(JSON.stringify(d, replacer), 'archive', archive.map(archivedEntry));
+}
+
+/**
+ * The same save, built in slices: citizens are written in chunks with `pause()` awaited
+ * between them, so the page keeps drawing. The caller must keep the world unchanged
+ * until the promise resolves (the app holds the simulation while it waits).
+ * Produces exactly the same text as serializeWorld.
+ */
+export async function serializeWorldAsync(w: World, pause: () => Promise<void>, chunk = 250): Promise<string> {
+  const d = worldData(w);
+  const archive = d.archive, citizens = d.citizens;
+  d.archive = []; d.citizens = [];
+  const head = JSON.stringify(d, replacer);
+  const parts: string[] = [];
+  for (let i = 0; i < citizens.length; i += chunk) {
+    const s = JSON.stringify(citizens.slice(i, i + chunk), replacer);
+    if (s.length > 2) parts.push(s.slice(1, -1));
+    await pause();
+  }
+  const arch: string[] = [];
+  for (let i = 0; i < archive.length; i += 2000) { for (const a of archive.slice(i, i + 2000)) arch.push(archivedEntry(a)); await pause(); }
+  return fill(fill(head, 'citizens', parts), 'archive', arch);
 }
 
 /** Upgrade functions: MIGRATIONS[v] turns a version-v save into version v+1. */

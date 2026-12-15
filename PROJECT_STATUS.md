@@ -8,7 +8,7 @@ All numbers below were measured on this machine (Windows 11, Node via `tsx`, Edg
 | Command | What it checks |
 |---|---|
 | `npx tsc --noEmit` | Typecheck (src, tools, tests) |
-| `npm test` | 33 tests: determinism, save/load continuity, invariants, migration (v3/v4 to v5), split-day equivalence, economy, individuals, politics, history, divine powers, world codes |
+| `npm test` | 41 tests: determinism, save/load continuity, invariants, migration (v3/v4 to v5), split-day equivalence, economy, individuals, politics, history, divine powers, world codes |
 | `npm run build` | Production bundle |
 | `npm run balance -- [years] [seeds] [aggression]` | Multi-seed long run with warnings for runaway food, saturated mood, hunger, collapse; optional rulers' temper |
 | `npm run bench -- 500,2000,5000,10000,25000 --ticks 200 --json out.json` | Scaling benchmark |
@@ -17,6 +17,8 @@ All numbers below were measured on this machine (Windows 11, Node via `tsx`, Edg
 | `node tools/browser-test.mjs <outdir> <seconds>` | Serves `dist/` (run the build first), drives Edge, clicks through panels, dialogs, history, powers; checks save/load returns the identical world; screenshots |
 | `node tools/visual-tour.mjs <outdir> <seconds>` | Screenshots at five zoom levels and in winter, with measured frame times |
 | `node tools/powers-test.mjs <outdir>` | Drives divine powers through the UI: drag-painting, founding, razing, Ctrl+Z undo |
+| `npx tsx tools/make-load-world.ts 5000,10000 test-output` then `node tools/load-test.mjs 5000,10000 test-output --json out.json` | Rendering and simulation under active load in the real app |
+| `node tools/profile-frames.mjs <size> <speed> <world\|town>` | CPU profile of the running app (self time per function) |
 | `node tools/replay-test.mjs <outdir>` | Presets, world codes, starting conditions; marks a Moment, returns to it and checks the same history replays |
 
 ## Milestones (local commits only, nothing pushed)
@@ -149,6 +151,55 @@ Raw files: `bench-results/baseline.json`, `bench-results/m1-optimized.json`, `be
 - The old `chronicleDialog` in `src/ui/modals.ts` is unused (replaced by the History dialog) and could be removed.
 - The archive of the dead is capped at 20,000 entries (the oldest, least renowned are dropped). Family trees through forgotten ancestors stop there.
 - Grandchildren in the family tree are grouped by parent but the groups are not labelled.
+
+## GENESIS 3.0: Enter the World
+
+### Phase 0: engineering stabilization (done)
+
+**Small-world "regression" (investigated, not real).** Interleaved runs of M3 (849a338) and HEAD, 800 measured days each, built from the same seed:
+
+| | 500 target, ms/day | 2,000 target, ms/day | 2,000 pop after |
+|---|---|---|---|
+| M3 | 1.36, 1.48 | 4.32, 4.11 | 1,411 |
+| HEAD | 1.40, 1.51 | 4.38, 4.44 | 1,514 |
+
+Within 3% at 500 and 1-8% at 2,000 while simulating 7% more people: no regression. The earlier 15-35% came from short-run noise (±30% at small sizes over 200 days).
+
+**Rendering under active load** (`tools/load-test.mjs`: loads populated worlds into the real app in Edge on this machine's Intel UHD 630, runs each speed, measures frames and the sim/draw split). Profiling (`tools/profile-frames.mjs`, CDP CPU profiles) found:
+- The terrain blit dominated distant views: sampling a 2,072×1,296 canvas down every frame. **Mip levels** (8, 4, 2 px per tile, refreshed ≤4×/s) fixed it: paused 10k world **25 → 51 fps**.
+- Citizens drawn one `fillRect` with a style change each: now **one path per colour**, one pass that also collects caravans, and a **stable id-sampled LOD** (≤3,000 dots) when far away.
+- Outlined labels (`strokeText`) every frame: now **cached sprites**.
+- Water: **half-resolution wave layer refreshed ~15×/s**; cloud shadow precomputed instead of a per-frame canvas filter.
+- Terrain repaints **bounded per frame** (carried over), with clustered uploads only.
+- **Adaptive simulation budget**: the sim gets what is left of a frame target after measured draw/UI time (22 ms at speeds 1-3, 30 at 4, 40 at 5).
+
+| World | View | Speed | Before: fps | Now: fps | Days/s now | Sim + draw per frame now |
+|---|---|---|---|---|---|---|
+| 10k | world | paused | 26.9 | 50.8 | – | – + 9 ms |
+| 10k | world | 3 | 20.0 | 29.8 | 10.2 | 9.4 + 11.0 ms |
+| 10k | town | 3 | 24.0 | 31.9 | 21.4 | 11.1 + 9.7 ms |
+| 10k | world | 5 | 11.1 | 16.1 | 13.5 | 20.4 + 17.7 ms |
+| 5k | town | 3 | 30.3 | 45.4 | 30.2 | 5.0 + 5.5 ms |
+
+Raw: `bench-results/load-baseline.json`, `bench-results/load-phase0.json`. Typical worlds (under 2,000 people) render at 60 fps while simulating (visual tour).
+
+**Web Worker decision.** Measured: with rendering fixed, a 10k world under load spends ~10-20 ms per frame in the simulation and ~10-18 ms drawing on one thread. A worker would let both run in parallel. It was not done in this phase because the UI reads `World` synchronously in hundreds of places (panels, dialogs, renderer, powers, and now player actions). The protocol it needs, for when it is taken on:
+1. The worker owns `World` and steps it with its own clock.
+2. Each frame it posts a **render frame**: citizens as typed arrays (id, x, y, profession/disease code, trip/army flags), settlements, armies and factions as compact records, changed tile indices with new tile values, new events. Transferred, not cloned.
+3. Panels and dialogs become **worker-side HTML builders** (they are already pure `(world) => html` functions): the UI asks for `panel(kind, id)` and receives HTML.
+4. Every mutation (powers, mortal actions, decrees, undo, load) becomes a **command message**, applied by the worker between days, in order, so replay stays deterministic (commands can be logged with their tick).
+5. Saves and snapshots are made in the worker and transferred as strings.
+
+**Snapshots (Moments, undo, autosave)**:
+- Tile base64 encoding was 60 ms of every save (an `Array.from` copy per chunk): a table-driven encoder makes it 6 ms (byte-identical to `btoa`, tested).
+- The archive of the dead is immutable once written: each entry's JSON is cached.
+- Full save of a 150-year medium world: **156 → 85-90 ms**.
+- Moments and autosave use `serializeWorldAsync`: citizens are written in slices between frames while the simulation is held, so the longest blocking slice is **~40 ms** (output identical, tested). Divine acts wait while a snapshot is being written.
+- Saves of identical worlds are now byte-identical (small lists are written with sorted keys; factions used to differ only in key order after a reload).
+
+**Municipal budgets** (`src/sim/budget.ts`) replace the festival sink. Each season the governor splits the surplus above a reserve between famine relief (grain bought from towns with a surplus), public works (labourers paid; buildings advance or roads are paved), schools (teachers paid; schooling likelier), welfare (poorest adults), defence (funded soldier posts) and festivals (earmarked until a real feast is affordable, at most every other year unless spirits are low). Shares come from temperament, culture and conditions, or from a realm's decree (followed in proportion to loyalty: the hook for Ruler Mode). Overflowing treasuries lower taxes. Measured over 100 years × 3 seeds: festivals **1.18 → 0.45 per town-year**, people with schooling **29% → 43%**; 200-year gini 0.50 → 0.45, mood 0.62, no balance warnings. Shown in the settlement panel.
+
+**Tests: 41 pass** (new: `tests/serialize.test.ts` 3, `tests/budget.test.ts` 5). Browser, powers and replay tests pass with no page errors.
 
 ## Continuation point
 All eight planned milestones are in place. Suggested next steps, in order:

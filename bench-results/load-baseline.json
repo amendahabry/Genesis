@@ -1,0 +1,125 @@
+{
+  "date": "2026-12-15T11:53:06.207Z",
+  "rows": [
+    {
+      "size": 5000,
+      "pop": 4997,
+      "view": "world",
+      "speed": 0,
+      "medianMs": 16.7,
+      "p95Ms": 33.4,
+      "fps": 52,
+      "daysPerSec": 0
+    },
+    {
+      "size": 5000,
+      "pop": 3678,
+      "view": "world",
+      "speed": 3,
+      "medianMs": 33.3,
+      "p95Ms": 66.7,
+      "fps": 25.7,
+      "daysPerSec": 21
+    },
+    {
+      "size": 5000,
+      "pop": 2316,
+      "view": "world",
+      "speed": 5,
+      "medianMs": 99.9,
+      "p95Ms": 166.6,
+      "fps": 9.5,
+      "daysPerSec": 24
+    },
+    {
+      "size": 5000,
+      "pop": 2316,
+      "view": "town",
+      "speed": 0,
+      "medianMs": 16.7,
+      "p95Ms": 33.4,
+      "fps": 48.1,
+      "daysPerSec": 0
+    },
+    {
+      "size": 5000,
+      "pop": 2157,
+      "view": "town",
+      "speed": 3,
+      "medianMs": 33.3,
+      "p95Ms": 50.1,
+      "fps": 30.3,
+      "daysPerSec": 29.1
+    },
+    {
+      "size": 5000,
+      "pop": 1792,
+      "view": "town",
+      "speed": 5,
+      "medianMs": 66.6,
+      "p95Ms": 83.4,
+      "fps": 15.4,
+      "daysPerSec": 52.2
+    },
+    {
+      "size": 10000,
+      "pop": 9986,
+      "view": "world",
+      "speed": 0,
+      "medianMs": 33.3,
+      "p95Ms": 50.1,
+      "fps": 26.9,
+      "daysPerSec": 0
+    },
+    {
+      "size": 10000,
+      "pop": 9731,
+      "view": "world",
+      "speed": 3,
+      "medianMs": 49.9,
+      "p95Ms": 83.4,
+      "fps": 20,
+      "daysPerSec": 7.9
+    },
+    {
+      "size": 10000,
+      "pop": 5752,
+      "view": "world",
+      "speed": 5,
+      "medianMs": 83.3,
+      "p95Ms": 116.9,
+      "fps": 11.1,
+      "daysPerSec": 11.2
+    },
+    {
+      "size": 10000,
+      "pop": 5752,
+      "view": "town",
+      "speed": 0,
+      "medianMs": 16.8,
+      "p95Ms": 49.9,
+      "fps": 37.7,
+      "daysPerSec": 0
+    },
+    {
+      "size": 10000,
+      "pop": 5145,
+      "view": "town",
+      "speed": 3,
+      "medianMs": 33.4,
+      "p95Ms": 66.7,
+      "fps": 24,
+      "daysPerSec": 13.8
+    },
+    {
+      "size": 10000,
+      "pop": 4245,
+      "view": "town",
+      "speed": 5,
+      "medianMs": 66.7,
+      "p95Ms": 99.9,
+      "fps": 14,
+      "daysPerSec": 20.2
+    }
+  ]
+}

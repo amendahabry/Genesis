@@ -152,8 +152,10 @@ export function schooling(w: World, c: Citizen, s: Settlement, age: number) {
   const scholars = s._counts?.scholar ?? 0;
   const f = w.fById.get(s.faction);
   const writing = f?.techs.includes('writing') ? 1 : 0.25;
-  const p = 0.012 * writing * (0.3 + c.traits.int) * (1 + lore / 40 + Math.min(1, wealth / 200) + (hasB(s, 'library') ? 1.2 : 0) + Math.min(1, scholars * 0.3)) / (1 + c.edu * 1.5);
-  if (w.rng.chance(p)) c.edu++;
+  // a town that pays its teachers schools more of its children (budget.ts)
+  const funded = (s.schoolFund ?? 0) >= 3;
+  const p = 0.012 * writing * (0.3 + c.traits.int) * (1 + lore / 40 + Math.min(1, wealth / 200) + (hasB(s, 'library') ? 1.2 : 0) + Math.min(1, scholars * 0.3) + (funded ? 1 : 0)) / (1 + c.edu * 1.5);
+  if (w.rng.chance(p)) { c.edu++; if (funded) s.schoolFund -= 3; }
 }
 
 // ─── careers ────────────────────────────────────────────────────────────────

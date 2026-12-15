@@ -170,6 +170,12 @@ export interface Settlement {
   conqueredAt?: number;
   separatism: number; // 0..1 desire for independence, from measured grievances
   origin?: number; // faction that founded this town
+  budget: import('./budget').Budget; // this season's spending shares (sum 1)
+  lastSpent: import('./budget').Budget; // coins spent per line last season
+  schoolFund: number; // coins paid to teachers, consumed as children advance in schooling
+  defensePosts: number; // extra soldier posts funded by the defence line
+  lastFestival: number; // tick of the last festival (-1 = never)
+  festivalFund: number; // coins earmarked (still in the treasury) for the next festival
   fertileUntil: number; // divine blessing of children (tick), 0 = none
   barrenUntil: number; // divine curse of barrenness (tick), 0 = none
   drought?: boolean;
@@ -214,6 +220,11 @@ export interface Relation {
   pact?: boolean; // trade agreement: low tariffs, more caravans
 }
 
+/** Standing orders a ruler gives the realm. Towns follow them as far as they are loyal. */
+export interface Decree {
+  budget?: Partial<import('./budget').Budget>; // spending shares every town should follow
+}
+
 export interface Faction {
   id: number;
   name: string;
@@ -237,6 +248,7 @@ export interface Faction {
   law?: SuccessionLaw;
   reignOf?: number; // ruler whose reign is on record (detects every change of ruler)
   reignHow?: string; // how the next ruler came to power, set by whoever installs them
+  decree?: Decree; // standing orders from the throne (set by a ruler the player controls)
   blocs?: Bloc[]; // power blocs within the state, measured yearly
   nextElection?: number;
   cultureHist?: number[][]; // [tick, collectivism, militarism, tradition, piety, openness] per decade

@@ -1,4 +1,5 @@
 import { clamp } from '../core/util';
+import { spendBudget, reserveOf } from './budget';
 import type { World } from './world';
 import { zeroGoods } from './world';
 import {
@@ -293,7 +294,9 @@ export function settlementGovern(w: World, s: Settlement) {
   const atWar = Object.values(f.relations).some((r) => r.state === 'war');
   const lt = L?.traits;
   // taxes
-  s.taxRate = clamp(0.07 + f.culture.collectivism * 0.08 + (atWar ? 0.05 : 0) + (lt ? lt.amb * 0.05 - lt.kind * 0.03 : 0) - (s.happiness < 0.35 ? 0.03 : 0), 0.03, 0.3);
+  // an overflowing treasury lowers taxes: the coins stay with the households that earned them
+  const overflow = clamp((s.treasury / reserveOf(w, s) - 2) / 4, 0, 1);
+  s.taxRate = clamp(0.07 + f.culture.collectivism * 0.08 + (atWar ? 0.05 : 0) + (lt ? lt.amb * 0.05 - lt.kind * 0.03 : 0) - (s.happiness < 0.35 ? 0.03 : 0) - overflow * 0.06, 0.03, 0.3);
   // staffing within budget
   const wage = wageOf(w, s);
   const income = s.taxAvg ?? 0;
@@ -306,7 +309,7 @@ export function settlementGovern(w: World, s: Settlement) {
     const k = budgetPosts / total;
     soldiers *= Math.max(k, atWar ? 0.6 : 0); scholars *= k; priests *= k;
   }
-  s.desiredSoldiers = Math.max(atWar ? 2 : 1, Math.round(soldiers));
+  s.desiredSoldiers = Math.max(atWar ? 2 : 1, Math.round(soldiers)) + (s.defensePosts ?? 0);
   s.desiredScholars = Math.round(scholars);
   s.desiredPriests = Math.round(priests);
   // trade opportunity estimate for would-be merchants
@@ -338,15 +341,8 @@ export function settlementGovern(w: World, s: Settlement) {
   }
   // buildings must be maintained
   payUpkeep(w, s);
-  // a rich treasury throws festivals: people remember the good times (for a while)
-  if (s.treasury > 60 + pop * 40) {
-    const spend = s.treasury * 0.35;
-    s.treasury -= spend;
-    book(s, 'festival', -spend);
-    for (const c of s._res ?? []) if (c.prof !== 'child') w.remember(c, { k: 'prosperity', v: 0.35, w: 0.5, set: s.id, txt: `Celebrated a festival in ${s.name}` });
-    if (w.rng.chance(0.25)) w.log('social', pop > 60 ? 2 : 1, `${s.name} held a grand festival${L ? ` funded by ${L.name} ${L.surname}` : ''}.`, { set: s.id, cit: L?.id });
-    if (L) L.renown += 3;
-  }
+  // the surplus is spent by the season's budget (see budget.ts): relief, works, schools, welfare, defence, festivals
+  spendBudget(w, s, f, L);
   // loyalty & unrest
   const cap = w.sById.get(f.capital);
   const dCap = cap ? Math.hypot(cap.x - s.x, cap.y - s.y) : 0;

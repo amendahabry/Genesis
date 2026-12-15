@@ -12,6 +12,7 @@ export class Atmosphere {
   waterMask: HTMLCanvasElement;
   season: HTMLCanvasElement;
   clouds: HTMLCanvasElement;
+  cloudShadow: HTMLCanvasElement;
   scratch: HTMLCanvasElement;
   wavePattern: CanvasPattern | null = null;
   waveTile: HTMLCanvasElement;
@@ -27,6 +28,7 @@ export class Atmosphere {
     this.season = canvas(T.W, T.H);
     if (T.N > 40000) this.cloudScale = 3;
     this.clouds = canvas(Math.ceil(T.W / this.cloudScale), Math.ceil(T.H / this.cloudScale));
+    this.cloudShadow = canvas(this.clouds.width, this.clouds.height);
     this.scratch = canvas(8, 8);
     this.waveTile = this.makeWaveTile();
   }
@@ -127,6 +129,10 @@ export class Atmosphere {
       img.data[o] = shade; img.data[o + 1] = shade; img.data[o + 2] = Math.min(255, shade + 8); img.data[o + 3] = a * 255;
     }
     g.putImageData(img, 0, 0);
+    // the shadow is the same shape in black (precomputed: canvas filters are slow per frame)
+    const sh = new ImageData(cw, ch);
+    for (let k = 3; k < img.data.length; k += 4) sh.data[k] = img.data[k];
+    this.cloudShadow.getContext('2d')!.putImageData(sh, 0, 0);
     void T;
   }
 
@@ -148,9 +154,29 @@ export class Atmosphere {
   }
 
   /** Moving wave crests, masked to water. */
+  private waterKey = '';
+  private waterT = 0;
+
   drawWater(ctx: CanvasRenderingContext2D, ox: number, oy: number, z: number, vw: number, vh: number, time: number, dpr: number) {
     if (z < 1.6) return;
     this.refreshWaterMask();
+    // the wave layer is soft and slow: build it at half resolution, ~15 times a second
+    // (or when the camera moves), and blit it scaled every frame
+    const scale = 0.5;
+    const key = `${ox.toFixed(1)}|${oy.toFixed(1)}|${z.toFixed(3)}|${vw}|${vh}|${this.maskVersion}`;
+    if (key !== this.waterKey || time - this.waterT > 66) {
+      this.waterKey = key; this.waterT = time;
+      this.paintWater(ox, oy, z, vw, vh, time, scale);
+    }
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.imageSmoothingEnabled = true;
+    ctx.globalAlpha = Math.min(0.32, 0.12 + z * 0.012) * (0.8 + Math.sin(time / 1700) * 0.2);
+    ctx.drawImage(this.scratch, 0, 0, vw * dpr, vh * dpr);
+    ctx.restore();
+  }
+
+  private paintWater(ox: number, oy: number, z: number, vw: number, vh: number, time: number, dpr: number) {
     const T = this.w.T;
     const sw = Math.ceil(vw * dpr), sh = Math.ceil(vh * dpr);
     if (this.scratch.width !== sw || this.scratch.height !== sh) { this.scratch.width = sw; this.scratch.height = sh; this.wavePattern = null; }
@@ -172,11 +198,6 @@ export class Atmosphere {
       g.fillRect(0, 0, vw, vh);
     }
     g.globalCompositeOperation = 'source-over';
-    ctx.save();
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.globalAlpha = Math.min(0.32, 0.12 + z * 0.012) * (0.8 + Math.sin(time / 1700) * 0.2);
-    ctx.drawImage(this.scratch, 0, 0);
-    ctx.restore();
   }
 
   /** Clouds above everything, fading as the camera comes down; rain where it is heavy. */
@@ -191,9 +212,7 @@ export class Atmosphere {
       ctx.imageSmoothingQuality = 'high';
       // shadow on the ground, then the clouds themselves
       ctx.globalAlpha = 0.14 * fade;
-      ctx.filter = 'brightness(0)';
-      ctx.drawImage(this.clouds, ox + (1.6 + sway) * z, oy + 2.2 * z, T.W * z, T.H * z);
-      ctx.filter = 'none';
+      ctx.drawImage(this.cloudShadow, ox + (1.6 + sway) * z, oy + 2.2 * z, T.W * z, T.H * z);
       ctx.globalAlpha = 0.34 * fade;
       ctx.drawImage(this.clouds, ox + sway * z, oy, T.W * z, T.H * z);
       ctx.restore();

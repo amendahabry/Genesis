@@ -1,4 +1,5 @@
 import type { World } from '../sim/world';
+import { BUDGET_LINES, BUDGET_TEXT, reserveOf } from '../sim/budget';
 import { encodeWorldCode } from '../sim/worldcode';
 import { PROF_LABEL } from '../sim/world';
 import { type Citizen, type Settlement, type Faction, type ArchivedCitizen, GOODS, BIOME_NAMES, DAYS_PER_YEAR, type Profession } from '../sim/types';
@@ -101,11 +102,25 @@ export function settlementPanel(w: World, s: Settlement): string {
   ${section('Livelihoods', profBar)}
   ${section('Market', goods + storageBar(w, s))}
   ${section('Treasury last season', ledgerTable(s.lastLedger ?? {}))}
+  ${section('Budget', budgetTable(w, s))}
   ${section('Buildings', `<div class="chips">${builds}</div>${con}`)}
   ${trade ? section('Trade partners', `<ul class="list">${trade}</ul>`) : ''}
   ${section('Prominent residents', `<ul class="list people">${res.map((c) => `<li>${citLink(w, c.id)} <span class="muted">${esc(c.title ?? PROF_LABEL[c.prof])} · ${Math.floor(w.ageOf(c))}y</span></li>`).join('')}</ul>`)}
   ${section('Recent events', `<ul class="list evs">${evs.map((e) => `<li><span class="muted">${w.dateStr(e.t)}</span> ${esc(e.txt)}</li>`).join('') || '<li class="muted">Quiet times.</li>'}</ul>`)}
   ${section('Chronicle', `<ul class="list hist">${s.hist.slice().reverse().map((h) => `<li><span class="muted">Y${Math.floor(h.t / DAYS_PER_YEAR) + 1}</span> ${esc(h.txt)}</li>`).join('')}</ul>`)}`;
+}
+
+function budgetTable(w: World, s: Settlement): string {
+  const f = w.fById.get(s.faction);
+  const rows = BUDGET_LINES.map((k) => {
+    const t = BUDGET_TEXT[k];
+    const share = s.budget?.[k] ?? 0;
+    const spent = s.lastSpent?.[k] ?? 0;
+    return `<tr title="${esc(t.what)}"><td>${t.icon} ${t.name}</td><td class="right"><span class="bt inline"><i style="width:${Math.round(share * 100)}%"></i></span> ${Math.round(share * 100)}%</td><td class="right muted">${spent >= 1 ? fmt(Math.round(spent)) : '–'}</td></tr>`;
+  }).join('');
+  const reserve = Math.round(reserveOf(w, s));
+  return `<table class="tbl ledger"><tr><th>Line</th><th class="right">Share</th><th class="right">Spent</th></tr>${rows}</table>
+    <p class="muted small">Only the surplus above a reserve of ${fmt(reserve)} coins is spent. ${f?.decree?.budget ? 'Shares follow the decree of the throne, as far as this town is loyal.' : 'Shares are the governor\'s choice, from temperament, culture and conditions.'}</p>`;
 }
 
 function storageBar(w: World, s: Settlement): string {

@@ -90,6 +90,7 @@ export class Renderer {
   resize() {
     const r = this.canvas.getBoundingClientRect();
     this.dpr = Math.min(2, window.devicePixelRatio || 1);
+    this.labelCache?.clear();
     this.canvas.width = Math.max(1, Math.floor(r.width * this.dpr));
     this.canvas.height = Math.max(1, Math.floor(r.height * this.dpr));
   }
@@ -238,7 +239,7 @@ export class Renderer {
     const o = this.toScreen(0, 0);
     ctx.imageSmoothingEnabled = z < S;
     ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(this.terrain.canvas, o.x, o.y, w.T.W * z, w.T.H * z);
+    ctx.drawImage(this.terrain.canvasFor(z * this.dpr), o.x, o.y, w.T.W * z, w.T.H * z);
     this.atmo.drawWater(ctx, o.x, o.y, z, this.viewW, this.viewH, time, this.dpr);
     if (this.mode === 'terrain' || this.mode === 'political') this.atmo.drawGround(ctx, o.x, o.y, z);
     if (this.mode === 'trade') { ctx.fillStyle = 'rgba(5,10,20,0.45)'; ctx.fillRect(o.x, o.y, w.T.W * z, w.T.H * z); }
@@ -249,8 +250,9 @@ export class Renderer {
 
     if (this.showRoutes || this.mode === 'trade') this.drawRoutes(inView);
     this.drawMigrations();
-    this.drawCaravans(inView, z, time);
-    if (this.showCitizens && z >= 4) this.drawCitizens(inView, z, dt);
+    const traders = this.prepareCitizens(inView, dt);
+    this.drawCaravans(traders, z, time);
+    if (this.showCitizens && z >= 4) this.drawCitizens(inView, z);
     this.drawSettlements(inView, z, time);
     this.drawArmies(time, z);
     if (this.showWeather && (this.mode === 'terrain' || this.mode === 'political')) {
@@ -320,37 +322,90 @@ export class Renderer {
     }
   }
 
-  /** Citizens glide between the positions the simulation gives them. */
-  private drawCitizens(inView: (x: number, y: number, m?: number) => boolean, z: number, dt: number) {
-    const ctx = this.ctx;
-    const r = z >= 16 ? 2.4 : z >= 9 ? 1.7 : 1.1;
-    const detailed = z >= 16;
+  private onScreen: Citizen[] = [];
+
+  // ─── cached text: outlined labels are drawn once into a sprite, then blitted ──
+  private labelCache = new Map<string, { c: HTMLCanvasElement; w: number; h: number; asc: number }>();
+  private label(text: string, font: string, fill: string, stroke: string, lw: number, x: number, y: number, baseline: 'top' | 'middle' | 'bottom' = 'top', align: 'center' | 'left' = 'center') {
+    const key = `${font}|${fill}|${stroke}|${lw}|${text}`;
+    let L = this.labelCache.get(key);
+    if (!L) {
+      if (this.labelCache.size > 800) this.labelCache.clear();
+      const d = this.dpr;
+      const m = this.ctx; m.save(); m.font = font;
+      const met = m.measureText(text); m.restore();
+      const asc = Math.ceil(met.actualBoundingBoxAscent || parseFloat(font.match(/(\d+(?:\.\d+)?)px/)?.[1] ?? '12') * 0.8);
+      const desc = Math.ceil(met.actualBoundingBoxDescent || 3);
+      const w = Math.ceil(met.width + lw * 2 + 2), h = asc + desc + lw * 2 + 2;
+      const c = document.createElement('canvas');
+      c.width = Math.ceil(w * d); c.height = Math.ceil(h * d);
+      const g = c.getContext('2d')!;
+      g.scale(d, d);
+      g.font = font; g.textAlign = 'left'; g.textBaseline = 'alphabetic'; g.lineJoin = 'round';
+      const bx = lw + 1, by = lw + 1 + asc;
+      if (lw > 0) { g.lineWidth = lw; g.strokeStyle = stroke; g.strokeText(text, bx, by); }
+      g.fillStyle = fill; g.fillText(text, bx, by);
+      L = { c, w, h, asc: asc + lw + 1 };
+      this.labelCache.set(key, L);
+    }
+    const left = align === 'center' ? x - L.w / 2 : x - 1;
+    const top = baseline === 'top' ? y - 1 : baseline === 'middle' ? y - L.h / 2 : y - L.h;
+    this.ctx.drawImage(L.c, left, top, L.w, L.h);
+  }
+
+  /** One pass over everyone: smooth positions of those in view, and find the merchants on the road. */
+  private prepareCitizens(inView: (x: number, y: number, m?: number) => boolean, dt: number): Citizen[] {
     const k = 1 - Math.exp(-dt * 7);
+    const traders: Citizen[] = [];
+    const vis = this.onScreen;
+    vis.length = 0;
     for (const c of this.w.citizens) {
       if (!inView(c.x, c.y)) { c._rx = undefined; continue; }
       if (c._rx === undefined || c._ry === undefined || Math.abs(c._rx - c.x) + Math.abs(c._ry - c.y) > 4) { c._rx = c.x; c._ry = c.y; }
       else { c._rx += (c.x - c._rx) * k; c._ry += (c.y - c._ry) * k; }
-      if (c.trip || c.army !== undefined) continue; // drawn as caravans and armies
-      const p = this.toScreen(c._rx, c._ry);
-      ctx.fillStyle = c.disease ? '#9be36a' : PROF_COLOR[c.prof];
-      if (detailed) {
+      if (c.trip) traders.push(c);
+      else if (c.army === undefined) vis.push(c);
+    }
+    return traders;
+  }
+
+  /** Citizens glide between the positions the simulation gives them. */
+  private drawCitizens(inView: (x: number, y: number, m?: number) => boolean, z: number) {
+    const ctx = this.ctx;
+    const r = z >= 16 ? 2.4 : z >= 9 ? 1.7 : 1.1;
+    if (z >= 16) {
+      for (const c of this.onScreen) {
+        const p = this.toScreen(c._rx!, c._ry!);
         ctx.fillStyle = 'rgba(0,0,0,0.25)';
         ctx.beginPath(); ctx.ellipse(p.x, p.y + r * 2, r * 0.9, r * 0.35, 0, 0, Math.PI * 2); ctx.fill();
         ctx.fillStyle = c.disease ? '#9be36a' : PROF_COLOR[c.prof];
         ctx.fillRect(p.x - r * 0.6, p.y - r * 0.2, r * 1.2, r * 2.2);
         ctx.beginPath(); ctx.arc(p.x, p.y - r * 0.9, r * 0.75, 0, Math.PI * 2); ctx.fill();
-      } else {
-        ctx.fillRect(p.x - r / 2, p.y - r / 2, r, r);
       }
+      return;
     }
+    // far away: one path per colour instead of a style change per person
+    const buckets = new Map<string, Path2D>();
+    const o = this.toScreen(0, 0), zz = this.cam.zoom, h = r / 2;
+    // level of detail: from afar a crowd is a texture; draw a stable sample (by id) of at most ~3,000
+    const stride = z < 9 ? Math.max(1, Math.ceil(this.onScreen.length / 3000)) : 1;
+    for (const c of this.onScreen) {
+      if (stride > 1 && c.id % stride !== 0) continue;
+      const col = c.disease ? '#9be36a' : PROF_COLOR[c.prof];
+      let path = buckets.get(col);
+      if (!path) { path = new Path2D(); buckets.set(col, path); }
+      path.rect(o.x + c._rx! * zz - h, o.y + c._ry! * zz - h, r, r);
+    }
+    for (const [col, path] of buckets) { ctx.fillStyle = col; ctx.fill(path); }
+    void inView;
   }
 
   /** Merchants on the road: carts when close, moving lights when far. */
-  private drawCaravans(inView: (x: number, y: number, m?: number) => boolean, z: number, time: number) {
+  private drawCaravans(traders: Citizen[], z: number, time: number) {
     const ctx = this.ctx;
     const GOOD_COL: Record<string, string> = { food: '#e8c34a', wood: '#8a5a32', stone: '#b9b4aa', ore: '#c0703a', tools: '#9fb2c4', luxury: '#d36ce0' };
-    for (const c of this.w.citizens) {
-      if (!c.trip || !inView(c.x, c.y)) continue;
+    for (const c of traders) {
+      if (!c.trip) continue;
       const x = c._rx ?? c.x, y = c._ry ?? c.y;
       const p = this.toScreen(x, y);
       if (z < 4) {
@@ -410,12 +465,7 @@ export class Renderer {
       ctx.fillStyle = col;
       ctx.beginPath(); ctx.moveTo(p.x + 1, p.y - 22); ctx.quadraticCurveTo(p.x + 9, p.y - 22 + wave, p.x + 17, p.y - 18 + wave); ctx.lineTo(p.x + 1, p.y - 13); ctx.fill();
       ctx.strokeStyle = 'rgba(0,0,0,0.6)'; ctx.lineWidth = 1; ctx.stroke();
-      ctx.font = 'bold 10px Inter, system-ui, sans-serif';
-      ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-      ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(8,12,20,0.8)';
-      ctx.strokeText(`⚔ ${a.soldiers.length}`, p.x + 4, p.y - 6);
-      ctx.fillStyle = '#fff';
-      ctx.fillText(`⚔ ${a.soldiers.length}`, p.x + 4, p.y - 6);
+      this.label(`⚔ ${a.soldiers.length}`, 'bold 10px Inter, system-ui, sans-serif', '#fff', 'rgba(8,12,20,0.8)', 3, p.x + 4, p.y - 6, 'middle', 'left');
     }
   }
 
@@ -566,21 +616,12 @@ export class Renderer {
         ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
         ctx.fillText('👑', p.x, p.y - R - 1);
       }
-      const fs = clamp(9 + Math.sqrt(pop) * 0.35 + (z >= 10 ? 2 : 0), 10, 16);
-      ctx.font = `600 ${fs}px Cinzel, Georgia, serif`;
-      ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+      const fs = Math.round(clamp(9 + Math.sqrt(pop) * 0.35 + (z >= 10 ? 2 : 0), 10, 16));
       const ly = p.y + R + (z >= 4.5 ? R * 0.9 + 4 : 3);
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = 'rgba(8,12,20,0.85)';
-      ctx.strokeText(s.name, p.x, ly);
-      ctx.fillStyle = '#fbf3e0';
-      ctx.fillText(s.name, p.x, ly);
+      this.label(s.name, `600 ${fs}px Cinzel, Georgia, serif`, '#fbf3e0', 'rgba(8,12,20,0.85)', 3, p.x, ly);
       if (z >= 6) {
-        ctx.font = '500 9.5px Inter, system-ui, sans-serif';
         const sub = `${pop}${s.famine > 0.3 ? ' · famine' : ''}${s.plagues.length ? ' · plague' : ''}${s.unrest > 0.45 ? ' · unrest' : ''}`;
-        ctx.strokeText(sub, p.x, ly + fs + 1);
-        ctx.fillStyle = s.famine > 0.3 || s.plagues.length || s.unrest > 0.45 ? '#ffb0a0' : 'rgba(235,225,205,0.85)';
-        ctx.fillText(sub, p.x, ly + fs + 1);
+        this.label(sub, '500 9.5px Inter, system-ui, sans-serif', s.famine > 0.3 || s.plagues.length || s.unrest > 0.45 ? '#ffb0a0' : 'rgba(235,225,205,0.85)', 'rgba(8,12,20,0.85)', 3, p.x, ly + fs + 2);
       }
       ctx.globalAlpha = 1;
     }
@@ -597,15 +638,11 @@ export class Renderer {
       for (const s of f._settlements) { const k = 1 + (s._pop ?? 0); sx += s.x * k; sy += s.y * k; sw += k; minX = Math.min(minX, s.x); maxX = Math.max(maxX, s.x); }
       const p = this.toScreen(sx / sw, sy / sw);
       const span = (maxX - minX + 12) * z;
-      const size = clamp(span / Math.max(6, f.name.length) * 1.1, 11, 30) * (f.id === this.selectedFaction ? 1.15 : 1);
-      ctx.font = `700 ${size}px Cinzel, Georgia, serif`;
-      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      // sizes snap to whole pixels so the cached label is reused while zooming
+      const size = Math.round(clamp(span / Math.max(6, f.name.length) * 1.1, 11, 30) * (f.id === this.selectedFaction ? 1.15 : 1));
       const text = f.name.toUpperCase().split('').join(String.fromCharCode(8202));
       ctx.globalAlpha = fade * (this.selectedFaction !== null && this.selectedFaction !== f.id ? 0.35 : 0.85);
-      ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(8,12,20,0.55)';
-      ctx.strokeText(text, p.x, p.y - size * 1.2);
-      ctx.fillStyle = factionColor(f.hue, 82);
-      ctx.fillText(text, p.x, p.y - size * 1.2);
+      this.label(text, `700 ${size}px Cinzel, Georgia, serif`, factionColor(f.hue, 82), 'rgba(8,12,20,0.55)', 4, p.x, p.y - size * 1.2, 'middle');
       ctx.globalAlpha = 1;
     }
   }
@@ -749,7 +786,7 @@ export class Renderer {
     const sc = Math.min(mc.width / T.W, mc.height / T.H);
     ctx.clearRect(0, 0, mc.width, mc.height);
     ctx.imageSmoothingEnabled = true;
-    ctx.drawImage(this.terrain.canvas, 0, 0, T.W * sc, T.H * sc);
+    ctx.drawImage(this.terrain.canvasFor(sc), 0, 0, T.W * sc, T.H * sc);
     ctx.globalAlpha = 0.9;
     ctx.drawImage(this.overlay, 0, 0, T.W * sc, T.H * sc);
     ctx.globalAlpha = 1;
