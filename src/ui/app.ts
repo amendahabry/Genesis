@@ -1,7 +1,10 @@
 import { World, createWorld } from '../sim/world';
 import { DAYS_PER_YEAR, BIOME_NAMES, type WorldEvent, type WorldSettings, type EventCat } from '../sim/types';
 import { serializeWorld, deserializeWorld } from '../sim/serialize';
-import { applyPower, POWERS, type PowerId } from '../sim/powers';
+import { applyPower, POWERS, BRUSH_POWERS, type PowerId } from '../sim/powers';
+
+const POWER_GROUPS = ['Observe', 'Nature', 'Terrain', 'Climate', 'Grace', 'Wrath'];
+const UNDO_DEPTH = 4;
 import { ERAS, eraOf } from '../sim/tech';
 import { Renderer, type MapMode, factionColor, PROF_COLOR } from '../render/renderer';
 import { $, esc, toast } from './dom';
@@ -85,8 +88,9 @@ export class App {
     toast(`✦ ${esc(s.name)} was born (seed ${s.seed}) in ${Math.round(performance.now() - t0)} ms`);
   }
 
-  setWorld(w: World) {
+  setWorld(w: World, keepUndo = false) {
     this.w = w;
+    if (!keepUndo) { this.undoStack = []; this.renderUndo(); }
     const canvas = $('#map') as HTMLCanvasElement;
     const mode = this.r?.mode ?? 'terrain';
     this.r = new Renderer(canvas, w);
@@ -106,14 +110,16 @@ export class App {
   // ─── static UI ──────────────────────────────────────────────────────────
   buildStatic() {
     const powers = $('#powers');
-    let group = '';
-    let html = '';
-    for (const p of POWERS) {
-      if (p.group !== group) { group = p.group; html += `<div class="pgl">${group}</div>`; }
-      html += `<button class="pw" data-power="${p.id}" title="${esc(p.name)}: ${esc(p.desc)}"><span>${p.icon}</span><em>${p.name}</em></button>`;
+    let html = `<button class="pw undo" id="undo" disabled title="Undo the last divine act (Ctrl+Z)"><span>↶</span><em>Undo</em><small id="undo-n"></small></button>`;
+    for (const group of POWER_GROUPS) {
+      html += `<div class="pgl">${group}</div>`;
+      for (const p of POWERS.filter((o) => o.group === group)) {
+        html += `<button class="pw" data-power="${p.id}" title="${esc(p.name)}: ${esc(p.desc)}${BRUSH_POWERS.has(p.id) ? ' (drag to paint)' : ''}"><span>${p.icon}</span><em>${p.name}</em></button>`;
+      }
     }
     powers.innerHTML = html;
     powers.addEventListener('click', (e) => {
+      if ((e.target as HTMLElement).closest('#undo')) { this.undo(); return; }
       const b = (e.target as HTMLElement).closest('[data-power]') as HTMLElement | null;
       if (b) this.setPower(b.dataset.power as PowerId);
     });
@@ -137,6 +143,49 @@ export class App {
   }
 
   setMode(m: MapMode) { this.r.mode = m; this.renderModes(); }
+
+  // ─── divine painting & undo ─────────────────────────────────────────────
+  painting: { x: number; y: number; t: number; n: number } | null = null;
+  lastPaint: string | null = null;
+  undoStack: { label: string; json: string; year: number }[] = [];
+
+  paintAt(x: number, y: number) {
+    const res = applyPower(this.w, this.power, x, y);
+    if (res && this.painting) { this.painting.n++; this.lastPaint = res; }
+    this.insDirty = true;
+  }
+
+  /** Keep the world as it was before a divine act (a whole save: everything comes back). */
+  snapshotForUndo(label: string) {
+    this.undoStack.push({ label, json: serializeWorld(this.w), year: this.w.year });
+    if (this.undoStack.length > UNDO_DEPTH) this.undoStack.shift();
+    this.renderUndo();
+  }
+
+  undo() {
+    const snap = this.undoStack.pop();
+    if (!snap) { toast('Nothing to undo.', 'dim'); return; }
+    const cam = { ...this.r.cam };
+    const sel = this.sel;
+    const speed = this.speed;
+    this.setWorld(deserializeWorld(snap.json), true);
+    this.r.cam = cam;
+    this.r.clampCam();
+    const exists = sel.kind === 'world' || (sel.kind === 'citizen' && this.w.cById.has(sel.id)) || (sel.kind === 'settlement' && this.w.sById.has(sel.id)) || (sel.kind === 'faction' && this.w.fById.has(sel.id));
+    if (exists) this.select(sel);
+    this.setSpeed(speed);
+    toast(`↶ Undid: ${esc(snap.label)}`);
+    this.renderUndo();
+  }
+
+  renderUndo() {
+    const b = document.getElementById('undo') as HTMLButtonElement | null;
+    if (!b) return;
+    const top = this.undoStack[this.undoStack.length - 1];
+    b.disabled = !top;
+    b.title = top ? `Undo: ${top.label} (Ctrl+Z) · ${this.undoStack.length} step${this.undoStack.length > 1 ? 's' : ''} kept` : 'Nothing to undo';
+    $('#undo-n').textContent = this.undoStack.length ? String(this.undoStack.length) : '';
+  }
 
   setPower(p: PowerId) {
     this.power = p;
@@ -205,6 +254,7 @@ export class App {
       if (b.dataset.act === 'tree') { familyTreeDialog(this.w, id); return; }
       const c = this.w.cById.get(id);
       if (!c) return;
+      if (b.dataset.act === 'bless' || b.dataset.act === 'curse' || b.dataset.act === 'smite') this.snapshotForUndo(`${b.dataset.act} ${c.name}`);
       if (b.dataset.act === 'follow') { this.follow = !this.follow; toast(this.follow ? `Following ${esc(c.name)}` : 'Stopped following'); }
       if (b.dataset.act === 'bless') {
         c.health = 1; c.hunger = 0; c.disease = 0; c.wealth += 50; c.renown += 10;
@@ -231,6 +281,14 @@ export class App {
     canvas.addEventListener('mousedown', (e) => {
       this.r.stopCamera();
       this.drag = { x: e.clientX, y: e.clientY, cx: this.r.cam.x, cy: this.r.cam.y, moved: false, button: e.button };
+      // brush powers paint while the button is held: one undo step per stroke
+      if (e.button === 0 && BRUSH_POWERS.has(this.power)) {
+        const rect = canvas.getBoundingClientRect();
+        const wp = this.r.toWorld(e.clientX - rect.left, e.clientY - rect.top);
+        this.snapshotForUndo(POWERS.find((p) => p.id === this.power)!.name);
+        this.painting = { x: wp.x, y: wp.y, t: performance.now(), n: 0 };
+        this.paintAt(wp.x, wp.y);
+      }
     });
     window.addEventListener('mousemove', (e) => {
       const rect = canvas.getBoundingClientRect();
@@ -238,7 +296,16 @@ export class App {
       if (this.drag) {
         const dx = e.clientX - this.drag.x, dy = e.clientY - this.drag.y;
         if (Math.abs(dx) + Math.abs(dy) > 4) this.drag.moved = true;
-        const pan = this.drag.button !== 0 || this.power === 'inspect';
+        const pan = (this.drag.button !== 0 || this.power === 'inspect') && !this.painting;
+        if (this.painting) {
+          const wp = this.r.toWorld(this.mouse.x, this.mouse.y);
+          const P = POWERS.find((p) => p.id === this.power)!;
+          const now = performance.now();
+          if (Math.hypot(wp.x - this.painting.x, wp.y - this.painting.y) >= Math.max(1, P.radius * 0.7) || now - this.painting.t > 220) {
+            this.painting.x = wp.x; this.painting.y = wp.y; this.painting.t = now;
+            this.paintAt(wp.x, wp.y);
+          }
+        }
         if (this.drag.moved && pan) {
           this.r.cam.x = this.drag.cx - dx / this.r.cam.zoom;
           this.r.cam.y = this.drag.cy - dy / this.r.cam.zoom;
@@ -251,6 +318,13 @@ export class App {
     window.addEventListener('mouseup', (e) => {
       const d = this.drag;
       this.drag = null;
+      if (this.painting) {
+        const n = this.painting.n;
+        this.painting = null;
+        if (n > 0) toast(`${POWERS.find((p) => p.id === this.power)!.icon} ${esc(this.lastPaint ?? '')}${n > 1 ? ` ×${n}` : ''}`);
+        else this.undoStack.pop(), this.renderUndo();
+        return;
+      }
       if (!d || d.moved || e.target !== canvas) return;
       if (d.button === 0) this.mapClick(this.mouse.x, this.mouse.y);
       else if (d.button === 2 && this.power !== 'inspect') this.setPower('inspect');
@@ -279,6 +353,7 @@ export class App {
       if ((e.target as HTMLElement).closest('input,select,textarea')) return;
       if (!this.w) return;
       if (e.ctrlKey && e.key.toLowerCase() === 's') { e.preventDefault(); this.quickSave(); return; }
+      if (e.ctrlKey && e.key.toLowerCase() === 'z') { e.preventDefault(); if (!modalOpen()) this.undo(); return; }
       if (modalOpen()) { if (e.key === 'Escape') closeModal(); return; }
       const k = e.key.toLowerCase();
       this.keys.add(k);
@@ -306,9 +381,10 @@ export class App {
   mapClick(sx: number, sy: number) {
     const wp = this.r.toWorld(sx, sy);
     if (this.power !== 'inspect') {
+      this.snapshotForUndo(POWERS.find((p) => p.id === this.power)!.name);
       const res = applyPower(this.w, this.power, wp.x, wp.y);
       if (res) toast(`${POWERS.find((p) => p.id === this.power)!.icon} ${esc(res)}`);
-      else toast('Nothing happens there.', 'dim');
+      else { toast('Nothing happens there.', 'dim'); this.undoStack.pop(); this.renderUndo(); }
       this.insDirty = true;
       return;
     }

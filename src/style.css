@@ -74,6 +74,9 @@ kbd { background: var(--panel-3); border: 1px solid var(--line-2); border-bottom
 #modes button span, #powers button span { width: 20px; text-align: center; font-size: 15px; }
 #modes button em, #powers button em { font-style: normal; }
 #modes button:hover, #powers button:hover { background: var(--panel-2); color: var(--text); }
+#powers button.undo { margin-bottom: 4px; border: 1px dashed var(--line-2); }
+#powers button.undo:disabled { opacity: .4; cursor: default; background: none; }
+#powers button.undo small { margin-left: auto; font-size: 10px; color: var(--muted); }
 #modes button.on, #powers button.on { background: var(--panel-3); border-color: rgba(226, 180, 90, 0.55); color: var(--gold-2); }
 #layers label { display: flex; gap: 7px; align-items: center; padding: 3px 6px; color: var(--text-2); cursor: pointer; }
 #layers input { accent-color: var(--gold); }

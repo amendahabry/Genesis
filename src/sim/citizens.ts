@@ -441,7 +441,8 @@ function maybeBirth(w: World, c: Citizen, s: Settlement, age: number) {
   const crowd = (s._pop ?? 1) / housingOf(w, s);
   // land pressure: a town that outgrows its fields has fewer children
   const landCrowd = (s._pop ?? 1) / Math.max(8, (s._tiles?.length ?? 8) * 0.75);
-  const p = (0.46 * BIRTH_CHECK / DAYS_PER_YEAR) * clamp(1.5 - landCrowd, 0.08, 1) * clamp(1 - living * 0.08, 0.15, 1) * clamp(2.1 - crowd, 0.12, 1) * (1 - s.famine * 0.8) * (age > 37 ? 0.45 : 1);
+  const p = (0.46 * BIRTH_CHECK / DAYS_PER_YEAR) * clamp(1.5 - landCrowd, 0.08, 1) * clamp(1 - living * 0.08, 0.15, 1) * clamp(2.1 - crowd, 0.12, 1) * (1 - s.famine * 0.8) * (age > 37 ? 0.45 : 1)
+    * (s.fertileUntil > w.tick ? 2.2 : 1) * (s.barrenUntil > w.tick ? 0.15 : 1);
   if (!w.rng.chance(p)) return;
   const f = w.fById.get(s.faction)!;
   const baby = w.createCitizen({ x: c.x, y: c.y, faction: f, home: s.id, parents: [c, sp], surname: sp.sex === 1 ? sp.surname : c.surname, religion: c.religion });

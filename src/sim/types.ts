@@ -170,6 +170,8 @@ export interface Settlement {
   conqueredAt?: number;
   separatism: number; // 0..1 desire for independence, from measured grievances
   origin?: number; // faction that founded this town
+  fertileUntil: number; // divine blessing of children (tick), 0 = none
+  barrenUntil: number; // divine curse of barrenness (tick), 0 = none
   drought?: boolean;
   noSite?: boolean;
   tradeOpp?: number;

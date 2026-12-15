@@ -78,9 +78,11 @@ try {
   // powers
   await page.evaluate(() => { const g = window.genesis; const s = g.w.settlements[0]; g.setPower('meteor'); const p = g.r.toScreen(s.x + 2, s.y); g.mapClick(p.x, p.y); g.setPower('plague'); g.mapClick(g.r.toScreen(s.x, s.y).x, g.r.toScreen(s.x, s.y).y); g.setPower('tribe'); g.setPower('inspect'); });
   // save & reload roundtrip
-  await page.evaluate(async () => { const g = window.genesis; await g.autosave(false); await g.loadId('autosave'); });
-  const info2 = await page.evaluate(() => { const g = window.genesis; return { year: g.w.year, pop: g.w.citizens.length }; });
+  const pre = await page.evaluate(async () => { const g = window.genesis; g.setSpeed(0); const r = { tick: g.w.tick, pop: g.w.citizens.length, sets: g.w.settlements.length }; await g.autosave(false); await g.loadId('autosave'); g.setSpeed(0); return r; });
+  const info2 = await page.evaluate(() => { const g = window.genesis; return { tick: g.w.tick, pop: g.w.citizens.length, sets: g.w.settlements.length }; });
+  console.log('saved   ', JSON.stringify(pre));
   console.log('reloaded', JSON.stringify(info2));
+  if (JSON.stringify(pre) !== JSON.stringify(info2)) errors.push('save/load roundtrip changed the world');
   await page.keyboard.press('2');
   await new Promise((r) => setTimeout(r, 2000));
   await page.screenshot({ path: `${out}/8-after-load.png` });

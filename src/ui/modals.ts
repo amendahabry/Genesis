@@ -211,7 +211,10 @@ export function helpDialog() {
   <tr><td><kbd>Drag</kbd> / <kbd>WASD</kbd></td><td>Pan the map (right-drag always pans)</td></tr><tr><td><kbd>Wheel</kbd> / <kbd>+</kbd> <kbd>-</kbd></td><td>Zoom</td></tr>
   <tr><td><kbd>Click</kbd></td><td>Inspect a settlement or citizen</td></tr><tr><td><kbd>F</kbd></td><td>Follow selected citizen</td></tr>
   <tr><td><kbd>Esc</kbd></td><td>Deselect / cancel power</td></tr><tr><td><kbd>M</kbd></td><td>Cycle map modes</td></tr>
-  <tr><td><kbd>C</kbd> <kbd>G</kbd> <kbd>T</kbd> <kbd>R</kbd></td><td>Chronicle · Charts · Technology · Relations</td></tr>
+  <tr><td><kbd>C</kbd> <kbd>G</kbd> <kbd>T</kbd> <kbd>R</kbd></td><td>History · Charts · Technology · Relations</td></tr>
+  <tr><td><kbd>P</kbd></td><td>People: search, bookmarks, legends</td></tr>
+  <tr><td><kbd>Drag</kbd> with a land power</td><td>Paint it across the map (one undo step per stroke)</td></tr>
+  <tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd></td><td>Undo the last divine act (4 kept)</td></tr>
   <tr><td><kbd>Ctrl</kbd>+<kbd>S</kbd></td><td>Quick save</td></tr></table>
   <h4>Your role</h4>
   <p>You are not a ruler, you are the weather. The powers on the left shape the land: bless or blight soil, bring rain or drought, raise mountains, send plagues or miracles. The people will react, and remember.</p>

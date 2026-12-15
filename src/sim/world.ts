@@ -557,7 +557,7 @@ export function blankSettlement(): Settlement {
     stock: zeroGoods(), price: { ...BASE_PRICE }, treasury: 0, taxRate: 0.1, buildings: [], building: undefined, radius: 3,
     happiness: 0.6, loyalty: 0.8, unrest: 0, famine: 0, religion: -1, plagues: [], tradeWith: {}, desiredSoldiers: 0, desiredScholars: 0,
     desiredPriests: 0, hist: [], peakPop: 0, abandoned: undefined, ruinsUntil: undefined, production: zeroGoods(), lastProduction: zeroGoods(),
-    taxToday: 0, taxAvg: 0, avgWealth: 10, failedBuild: undefined, conqueredAt: undefined, separatism: 0, origin: undefined, drought: false, noSite: false, tradeOpp: 0,
+    taxToday: 0, taxAvg: 0, avgWealth: 10, failedBuild: undefined, conqueredAt: undefined, separatism: 0, origin: undefined, fertileUntil: 0, barrenUntil: 0, drought: false, noSite: false, tradeOpp: 0,
     bestTiles: undefined, rain: undefined, rainT: undefined, ledger: {}, lastLedger: {},
     _res: undefined, _pop: 0, _adults: 0, _tiles: undefined, _soldiers: 0, _housing: 0, _counts: undefined, _countsT: -1, _bm: undefined, _tileD: undefined,
   };
