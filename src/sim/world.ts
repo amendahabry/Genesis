@@ -4,7 +4,7 @@ import { cap, clamp, dist } from '../core/util';
 import {
   type ArchivedCitizen, type Army, type Citizen, type Climate, type EventCat, type Faction, type LifeEvent, type Memory,
   type Migration, type Plague, type Religion, type Settlement, type StatPoint, type TechEffects, type WorldEvent,
-  type WorldSettings, type Good, type Profession, DAYS_PER_YEAR, DAYS_PER_SEASON, GOODS, BASE_PRICE, SEASONS,
+  type WorldSettings, type Good, type Profession, type WorldExt, defaultExt, DAYS_PER_YEAR, DAYS_PER_SEASON, GOODS, BASE_PRICE, SEASONS,
 } from './types';
 import { Tiles, generateTerrain } from './worldgen';
 import { familyName, makeLanguage, peopleName, personName, placeName, driftLanguage } from './names';
@@ -18,7 +18,7 @@ import { recordStats } from './stats';
 
 export interface VisualFx { kind: 'meteor' | 'battle' | 'found' | 'plague' | 'bless' | 'fire' | 'quake' | 'flood' | 'revolt' | 'birth' | 'drought' | 'rain'; x: number; y: number; t: number; r?: number; }
 
-export const SIM_VERSION = 3;
+export const SIM_VERSION = 4;
 
 export class World {
   settings: WorldSettings;
@@ -45,6 +45,10 @@ export class World {
   climate: Climate = { temp: 0, rain: 0, tempDrift: 0, volcanic: 0 };
   counters = { births: 0, deaths: 0, trade: 0 };
   totals = { births: 0, deaths: 0, battles: 0, wars: 0, settlementsFounded: 0, techs: 0 };
+  /** State of newer subsystems (saved as one block so the save layout stays stable). */
+  ext: WorldExt = defaultExt();
+  /** Save-format version this world was loaded from (undefined for new worlds). */
+  loadedFrom?: number;
   // transient
   fx: VisualFx[] = [];
   dirtyTiles = new Set<number>();
@@ -205,6 +209,7 @@ export class World {
     };
     if (p1) { c.rel[p1.id] = 60; p1.rel[c.id] = 70; p1.children.push(c.id); }
     if (p2) { c.rel[p2.id] = 60; p2.rel[c.id] = 70; p2.children.push(c.id); }
+    c._i = this.citizens.length;
     this.citizens.push(c);
     this.cById.set(c.id, c);
     return c;
@@ -249,8 +254,9 @@ export class World {
     this.archiveCitizen(c, cause);
     this.cById.delete(c.id);
     c._dead = true;
-    const idx = this.citizens.indexOf(c);
-    if (idx >= 0) { this.citizens[idx] = this.citizens[this.citizens.length - 1]; this.citizens.pop(); }
+    if (c.workTile >= 0 && this.workers[c.workTile] > 0) this.workers[c.workTile]--;
+    c.workTile = -1;
+    this.removeFromList(c);
     this.counters.deaths++;
     const ck = cause.startsWith('slain') ? 'slain' : cause.startsWith('fell in battle') ? 'battle' : /Pox|Fever|Cough|Blight|Plague|Flux|Sweat|Rot/.test(cause) ? 'plague' : cause;
     this.deathCauses[ck] = (this.deathCauses[ck] ?? 0) + 1;
@@ -299,7 +305,19 @@ export class World {
     }
     // Political vacancies are resolved by politics tick.
     for (const s of this.settlements) if (s.leader === c.id) s.leader = -1;
-    for (const f of this.factions) if (f.ruler === c.id) { f.ruler = -1; (f as any)._succession = c.id; }
+    for (const f of this.factions) if (f.ruler === c.id) { f.ruler = -1; f.succession = c.id; }
+  }
+
+  /** O(1) swap-removal from the citizen list (index kept in c._i). */
+  removeFromList(c: Citizen) {
+    const L = this.citizens;
+    let idx = c._i !== undefined && L[c._i] === c ? c._i : L.indexOf(c);
+    if (idx < 0) return;
+    const last = L[L.length - 1];
+    L[idx] = last;
+    last._i = idx;
+    L.pop();
+    c._i = undefined;
   }
 
   marry(a: Citizen, b: Citizen) {
@@ -349,7 +367,7 @@ export class World {
   // ─── main loop ───────────────────────────────────────────────────────────
   /** Rebuild per-tick caches (residents, populations). Cheap: O(citizens). */
   indexTransient() {
-    for (const s of this.settlements) { s._res = []; s._pop = 0; s._adults = 0; s._soldiers = 0; }
+    for (const s of this.settlements) { s._res = []; s._pop = 0; s._adults = 0; s._soldiers = 0; s._counts = emptyCounts(); s._countsT = this.tick; }
     for (const f of this.factions) {
       f._pop = 0; f._settlements = [];
       f._atWar = false;
@@ -361,6 +379,7 @@ export class World {
       c._s = s;
       if (s) {
         s._res!.push(c); s._pop!++;
+        s._counts![c.prof]++;
         if (c.prof !== 'child') s._adults!++;
         if (c.prof === 'soldier' && c.army === undefined) s._soldiers!++;
       }
@@ -394,6 +413,10 @@ export class World {
     // 6. stats
     if (t % DAYS_PER_SEASON === 0) recordStats(this);
   }
+}
+
+export function emptyCounts(): Record<Profession, number> {
+  return { child: 0, elder: 0, farmer: 0, fisher: 0, hunter: 0, woodcutter: 0, miner: 0, craftsman: 0, merchant: 0, scholar: 0, soldier: 0, priest: 0, idle: 0 };
 }
 
 export function zeroGoods(): Record<Good, number> {

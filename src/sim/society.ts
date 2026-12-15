@@ -2,13 +2,12 @@ import { clamp } from '../core/util';
 import type { World } from './world';
 import { type Citizen, type Migration, type Religion, type Settlement, DAYS_PER_SEASON, DAYS_PER_YEAR } from './types';
 import { deityName, plagueName } from './names';
-import { housingOf, hasB } from './economy';
+import { housingOf, hasB, setWorkTile } from './economy';
 import { splinterFaction } from './politics';
 
 // ─── moving between settlements ────────────────────────────────────────────
 export function relocate(w: World, c: Citizen, dest: Settlement, walk: boolean) {
-  if (c.workTile >= 0 && w.workers[c.workTile] > 0) w.workers[c.workTile]--;
-  c.workTile = -1;
+  setWorkTile(w, c, -1);
   const changedFaction = c.faction !== dest.faction;
   c.home = dest.id;
   c.faction = dest.faction;
@@ -55,7 +54,7 @@ export function startMigration(w: World, leader: Citizen, s: Settlement) {
   const f = w.fById.get(s.faction);
   if (!f || f.ruler === leader.id) return;
   const site = findSite(w, s.x, s.y, leader.faction);
-  (s as any)._noSite = !site;
+  s.noSite = !site;
   if (!site) return;
   const r = w.rng;
   const maxAdults = r.int(4, Math.max(5, Math.min(16, Math.floor(pop * 0.25))));
@@ -93,8 +92,7 @@ export function startMigration(w: World, leader: Citizen, s: Settlement) {
     x: s.x, y: s.y, tx: site.x, ty: site.y, started: w.tick, food, reason: s.famine > 0.3 ? 'famine' : (s._pop ?? 0) > housingOf(w, s) ? 'overcrowding' : 'ambition', independent,
   };
   for (const c of chosen) {
-    if (c.workTile >= 0 && w.workers[c.workTile] > 0) w.workers[c.workTile]--;
-    c.workTile = -1;
+    setWorkTile(w, c, -1);
     c.migration = m.id;
     c.home = -1;
     c._s = undefined;
@@ -266,12 +264,11 @@ function religionUpkeep(w: World) {
     }
     s.religion = nb;
   }
-  for (const s of w.settlements) { let n = 0; for (const c of s._res ?? []) if (c.prof === 'priest') n++; (s as any)._priests = n; }
   // faith rises in hardship and around priests, fades in comfort
   for (const c of w.citizens) {
     if (c.religion < 0) continue;
     const s = c._s;
-    const priests = s ? Math.min(3, (s as any)._priests ?? 0) : 0;
+    const priests = s ? Math.min(3, s._counts?.priest ?? 0) : 0;
     const temple = s && hasB(s, 'temple') ? 0.01 : 0;
     c.faith = clamp(c.faith + (c.traits.pie - 0.5) * 0.02 + temple + priests * 0.002 - (c.happy > 0.7 ? 0.005 : 0), 0, 1);
     if (c.faith < 0.03 && c.traits.pie < 0.3) c.religion = -1;

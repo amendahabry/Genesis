@@ -4,32 +4,66 @@ import { Tiles } from './worldgen';
 import type { WorldSettings } from './types';
 import { recomputeTerritory } from './economy';
 
-// Save files are JSON; typed arrays travel as base64, transient "_" fields are dropped.
+// Save files are JSON; typed arrays travel as base64. Fields starting with "_"
+// are derived caches, rebuilt from the saved state, and are never written.
+// Every save carries a format version. Older versions are upgraded step by
+// step through MIGRATIONS; newer or unknown versions are refused explicitly.
 
+export const SAVE_FORMAT = 'genesis-world';
 const replacer = (k: string, v: unknown) => (k.startsWith('_') ? undefined : v);
 
-export function serializeWorld(w: World): string {
+export function worldData(w: World) {
   const T = w.T;
   const tiles: Record<string, string> = {};
   for (const k of Tiles.SAVED) {
     const arr = T[k] as unknown as ArrayBufferView;
     tiles[k] = bytesToB64(new Uint8Array(arr.buffer, arr.byteOffset, arr.byteLength));
   }
-  const data = {
-    v: SIM_VERSION, settings: w.settings, tick: w.tick, nextId: w.nextId, rng: w.rng.state, W: T.W, H: T.H, tiles,
+  return {
+    format: SAVE_FORMAT, v: SIM_VERSION, settings: w.settings, tick: w.tick, nextId: w.nextId, rng: w.rng.state, W: T.W, H: T.H, tiles,
     citizens: w.citizens, settlements: w.settlements, ruins: w.ruins, factions: w.factions, religions: w.religions,
     plagues: w.plagues, armies: w.armies, migrations: w.migrations, events: w.events.slice(-1500), chronicle: w.chronicle,
-    stats: w.stats, archive: Array.from(w.archive.values()), climate: w.climate, totals: w.totals,
+    stats: w.stats, archive: Array.from(w.archive.values()), climate: w.climate, totals: w.totals, counters: w.counters,
+    deathCauses: w.deathCauses, territoryDirty: w.territoryDirty, ext: w.ext,
   };
-  return JSON.stringify(data, replacer);
+}
+
+export function serializeWorld(w: World): string {
+  return JSON.stringify(worldData(w), replacer);
+}
+
+/** Upgrade functions: MIGRATIONS[v] turns a version-v save into version v+1. */
+const MIGRATIONS: Record<number, (d: any) => void> = {
+  // v3 → v4: hidden working state became real fields; saves from v3 simply lack it.
+  3: (d) => {
+    d.counters ??= { births: 0, deaths: 0, trade: 0 };
+    d.territoryDirty = true; // v3 did not record radii consistently: recompute once
+    for (const s of d.settlements ?? []) { s.taxAvg ??= 0; s.avgWealth ??= 10; }
+  },
+};
+
+export function migrateSave(d: any): any {
+  if (!d || typeof d !== 'object' || !d.tiles) throw new Error('Not a GENESIS save file');
+  if (typeof d.v !== 'number') throw new Error('This save has no version number and cannot be read.');
+  if (d.v > SIM_VERSION) throw new Error(`This save comes from a newer GENESIS (format v${d.v}); this build reads up to v${SIM_VERSION}.`);
+  if (d.v < 3) throw new Error(`Save format v${d.v} predates the oldest supported format (v3).`);
+  while (d.v < SIM_VERSION) {
+    const m = MIGRATIONS[d.v];
+    if (!m) throw new Error(`No upgrade path from save format v${d.v}.`);
+    m(d);
+    d.v++;
+  }
+  return d;
 }
 
 export function deserializeWorld(json: string): World {
-  const d = JSON.parse(json);
-  if (!d || typeof d !== 'object' || !d.tiles) throw new Error('Not a GENESIS save file');
-  if (d.v !== SIM_VERSION) throw new Error(`Save version ${d.v} is not compatible with this build (v${SIM_VERSION}).`);
+  let d: any;
+  try { d = JSON.parse(json); } catch { throw new Error('Not a GENESIS save file (unreadable JSON)'); }
+  const fromVersion = d?.v;
+  d = migrateSave(d);
   const T = new Tiles(d.W, d.H);
   for (const k of Tiles.SAVED) {
+    if (d.tiles[k] === undefined) continue; // layers added in later versions keep their defaults
     const bytes = b64ToBytes(d.tiles[k]);
     const target = T[k] as unknown as { buffer: ArrayBuffer; byteOffset: number; byteLength: number };
     new Uint8Array(target.buffer, target.byteOffset, target.byteLength).set(bytes.subarray(0, target.byteLength));
@@ -51,12 +85,18 @@ export function deserializeWorld(json: string): World {
   w.stats = d.stats;
   w.climate = d.climate;
   w.totals = d.totals ?? w.totals;
-  for (const c of w.citizens) w.cById.set(c.id, c);
+  w.counters = d.counters ?? w.counters;
+  w.deathCauses = d.deathCauses ?? {};
+  if (d.ext) Object.assign(w.ext, d.ext);
+  w.loadedFrom = fromVersion;
+  w.citizens.forEach((c, i) => { c._i = i; w.cById.set(c.id, c); });
   for (const s of w.settlements) w.sById.set(s.id, s);
   for (const f of w.factions) w.fById.set(f.id, f);
   for (const a of d.archive ?? []) w.archive.set(a.id, a);
-  // rebuild transient caches
+  // rebuild derived caches exactly as they were when saved
   w.indexTransient();
-  recomputeTerritory(w);
+  const dirty = d.territoryDirty ?? true;
+  recomputeTerritory(w, dirty);
+  w.territoryDirty = false;
   return w;
 }

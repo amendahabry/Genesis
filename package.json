@@ -8,7 +8,9 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "headless": "tsx tools/headless.ts"
+    "headless": "tsx tools/headless.ts",
+    "test": "node --import tsx --test tests/*.test.ts",
+    "bench": "tsx tools/bench.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

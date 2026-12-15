@@ -98,10 +98,11 @@ export interface Citizen {
   army?: number; // army id
   migration?: number; // migration id
   title?: string; // e.g. "Ruler of X"
-  // transient
+  mort?: number; // cached daily mortality, refreshed when thinking
+  // transient (derived every tick, never saved)
   _s?: Settlement;
   _dead?: boolean;
-  _mort?: number;
+  _i?: number; // index in world.citizens
 }
 
 export interface Trip {
@@ -146,6 +147,18 @@ export interface Settlement {
   // per-season aggregates for UI
   production: Record<Good, number>;
   lastProduction: Record<Good, number>;
+  // persisted working state (was hidden in transient fields before save v4)
+  taxToday?: number;
+  taxAvg?: number;
+  avgWealth?: number;
+  failedBuild?: BuildingType;
+  conqueredAt?: number;
+  drought?: boolean;
+  noSite?: boolean;
+  tradeOpp?: number;
+  bestTiles?: { t: number; tiles: Record<string, number> };
+  rain?: number;
+  rainT?: number;
   // transient
   _res?: Citizen[];
   _pop?: number;
@@ -197,6 +210,7 @@ export interface Faction {
   goldenAge?: number;
   parent?: number;
   rulerTitle: string;
+  succession?: number; // id of the ruler whose death/departure must be resolved
   // transient
   _pop?: number;
   _settlements?: Settlement[];
@@ -230,6 +244,7 @@ export interface Plague {
 export interface Army {
   id: number; faction: number; from: number; target: number; soldiers: number[];
   x: number; y: number; state: 'march' | 'return'; started: number; enemyFaction: number;
+  loot?: number;
 }
 
 export interface Migration {
@@ -261,4 +276,12 @@ export interface Climate { temp: number; rain: number; tempDrift: number; volcan
 export interface WorldSettings {
   name: string; seed: number; width: number; height: number; tribes: number; seaLevel: number;
   disasterRate: number; plagueRate: number; fertility: number;
+}
+
+/** Saved state of subsystems added after save format v3. */
+export interface WorldExt {
+  bookmarks: number[]; // citizen ids the player follows
+}
+export function defaultExt(): WorldExt {
+  return { bookmarks: [] };
 }

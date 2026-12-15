@@ -1,9 +1,10 @@
 import { clamp } from '../core/util';
 import type { World } from './world';
+import { emptyCounts } from './world';
 import {
   type Citizen, type Settlement, type Profession, type Good, DAYS_PER_YEAR, DAYS_PER_SEASON, GOODS,
 } from './types';
-import { housingOf, toolsBonus, wageOf, sellGoods, chooseWorkTile, tileOutputValue, findTrade, hasB, bestTileEstimate } from './economy';
+import { housingOf, toolsBonus, wageOf, sellGoods, chooseWorkTile, tileOutputValue, findTrade, hasB, bestTileEstimate, setWorkTile } from './economy';
 import { startMigration, relocate, maybeFoundReligion, tryConvert, infect } from './society';
 
 const SEASON_FARM = [0.9, 1.3, 1.25, 0.15];
@@ -22,7 +23,7 @@ export function updateCitizen(w: World, c: Citizen) {
   } else if (c.prof !== 'child' && c.prof !== 'elder' && age > 58 + c.traits.str * 10 && c.army === undefined && !c.trip && c.migration === undefined) {
     c.prof = 'elder';
     c.profSince = w.tick;
-    c.workTile = -1;
+    setWorkTile(w, c, -1);
     w.hist(c, 'Retired as an elder');
   }
 
@@ -61,8 +62,8 @@ export function updateCitizen(w: World, c: Citizen) {
     return;
   }
   // natural mortality (Gompertz curve, softened by medicine)
-  if (c._mort === undefined) c._mort = mortality(age, fx.health);
-  if (w.rng.chance(c._mort)) {
+  if (c.mort === undefined) c.mort = mortality(age, fx.health);
+  if (w.rng.chance(c.mort)) {
     w.kill(c, age < 5 ? 'childhood illness' : age > 55 ? 'old age' : w.rng.pick(['a fever', 'an accident', 'a sudden illness', 'a fall', 'a wound gone bad']), { quiet: age < 50 && !c.title });
     return;
   }
@@ -171,8 +172,8 @@ function move(w: World, c: Citizen, s: Settlement | undefined) {
 
 // ─────────────────────────────────────────────────────────────────────────────
 function rainOf(w: World, s: Settlement) {
-  if (s._rainT === undefined || w.tick - s._rainT >= 15) { s._rain = w.rainAt(s.x, s.y); s._rainT = w.tick; }
-  return s._rain!;
+  if (s.rainT === undefined || w.tick - s.rainT >= 15) { s.rain = w.rainAt(s.x, s.y); s.rainT = w.tick; }
+  return s.rain!;
 }
 
 /** Several workers on one tile share its yield (sqrt crowding). */
@@ -575,14 +576,14 @@ function think(w: World, c: Citizen, s: Settlement | undefined, age: number) {
     if (m.w < 0.05) c.mem.splice(i, 1);
   }
   pruneRel(c);
-  c._mort = mortality(age, w.fxOf(c.faction).health);
+  c.mort = mortality(age, w.fxOf(c.faction).health);
   updateHappiness(w, c, s);
   if (c.prof === 'child' || !s || c.migration !== undefined || c.army !== undefined) return;
   chooseGoal(w, c, s, age);
 
   if (c.prof !== 'elder' && !c.trip && (w.tick - c.profSince > 8 || c.prof === 'idle')) chooseProfession(w, c, s);
   if ((c.prof === 'farmer' || c.prof === 'fisher' || c.prof === 'hunter' || c.prof === 'woodcutter' || c.prof === 'miner') && (c.workTile < 0 || w.T.owner[c.workTile] !== s.id || r.chance(0.1))) {
-    c.workTile = chooseWorkTile(w, s, c.prof, c.workTile);
+    setWorkTile(w, c, chooseWorkTile(w, s, c.prof, c.workTile));
   }
 
   // goals in action
@@ -646,7 +647,7 @@ function updateHappiness(w: World, c: Citizen, s: Settlement | undefined) {
   if (!s) return;
   const fx = w.fxOf(c.faction);
   const crowd = (s._pop ?? 1) / housingOf(w, s);
-  const avgW = (s as any)._avgWealth ?? 10;
+  const avgW = s.avgWealth ?? 10;
   let memMood = 0;
   for (const m of c.mem) memMood += m.v * Math.min(1, m.w);
   memMood = clamp(0.5 + memMood * 0.12, 0, 1);
@@ -726,7 +727,7 @@ function chooseProfession(w: World, c: Citizen, s: Settlement) {
   const toolMargin = s.price.tools - s.price.wood - 0.5 * s.price.ore;
   const luxMargin = s.price.luxury - 0.6 * s.price.wood - 0.4 * s.price.stone;
   // inputs are shared among all artisans: estimate what one more could actually get
-  const crafters = (s._res ?? []).filter((o) => o.prof === 'craftsman' && o !== c).length + 1;
+  const crafters = professionCounts(s).craftsman - (c.prof === 'craftsman' ? 1 : 0) + 1;
   const inflow = (g: 'wood' | 'stone' | 'ore') => (s.lastProduction[g] + s.production[g]) / DAYS_PER_SEASON / 2;
   const avail = (g: 'wood' | 'stone' | 'ore', perUnit: number) => clamp((s.stock[g] / 30 + inflow(g)) / (perUnit * 0.4 * crafters), 0, 1);
   const craftOut = Math.max(0.45 * toolMargin * avail('ore', 0.5) * avail('wood', 1), 0.35 * luxMargin * avail('stone', 0.4) * avail('wood', 0.6));
@@ -740,7 +741,7 @@ function chooseProfession(w: World, c: Citizen, s: Settlement) {
   if (counts.priest < s.desiredPriests && canPay(0.9) && s.religion >= 0 && c.religion === s.religion) scored.push(['priest', wage * 0.9 * (0.2 + t.pie * 1.1 + t.cha * 0.2 + (c.goal.k === 'faith' ? 0.4 : 0))]);
   // traders
   if ((s._pop ?? 0) >= 12 && counts.merchant < (s._pop ?? 0) * 0.08 + 1) {
-    const est = (s as any)._tradeOpp ?? 0;
+    const est = s.tradeOpp ?? 0;
     if (est > 0) scored.push(['merchant', est * (0.5 + t.cha * 0.4 + t.cur * 0.3 + (c.skills.trade / 100) * 0.6 + (c.goal.k === 'wealth' ? 0.3 : 0))]);
   }
   scored.push(['idle', 0.5 * s.price.food]);
@@ -753,18 +754,18 @@ function chooseProfession(w: World, c: Citizen, s: Settlement) {
     const old = c.prof;
     c.prof = best;
     c.profSince = w.tick;
-    c.workTile = -1;
+    setWorkTile(w, c, -1);
     if (best === 'soldier' || best === 'scholar' || best === 'priest' || best === 'merchant' || w.rng.chance(0.3)) {
       w.hist(c, `Became a ${best === 'craftsman' ? 'artisan' : best === 'idle' ? 'laborer' : best}${old !== 'idle' ? ` (was ${old === 'craftsman' ? 'artisan' : old})` : ''}`);
     }
   }
 }
 
-export function professionCounts(s: Settlement, tick = -1): Record<Profession, number> {
-  if (tick >= 0 && s._countsT === tick && s._counts) return s._counts as Record<Profession, number>;
-  const out = { child: 0, elder: 0, farmer: 0, fisher: 0, hunter: 0, woodcutter: 0, miner: 0, craftsman: 0, merchant: 0, scholar: 0, soldier: 0, priest: 0, idle: 0 } as Record<Profession, number>;
+/** Professions of a settlement's residents as of the start of the tick (built in indexTransient). */
+export function professionCounts(s: Settlement, _tick = -1): Record<Profession, number> {
+  if (s._counts) return s._counts as Record<Profession, number>;
+  const out = emptyCounts();
   for (const c of s._res ?? []) out[c.prof]++;
-  if (tick >= 0) { s._counts = out; s._countsT = tick; }
   return out;
 }
 

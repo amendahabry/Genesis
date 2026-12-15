@@ -39,13 +39,13 @@ function yearlyClimate(w: World) {
   for (const s of w.settlements) {
     const rain = w.rainAt(s.x, s.y);
     if (rain < 0.55 && (s._pop ?? 0) > 8) {
-      if (!(s as any)._drought) {
+      if (!s.drought) {
         w.log('disaster', 3, `☀️ Drought parches the fields around ${s.name}.`, { set: s.id, fac: s.faction });
         w.addFx('drought', s.x, s.y, 6);
         for (const c of s._res ?? []) w.remember(c, { k: 'disaster', v: -0.4, w: 0.5, set: s.id, txt: `Endured the drought at ${s.name}` });
       }
-      (s as any)._drought = true;
-    } else (s as any)._drought = false;
+      s.drought = true;
+    } else s.drought = false;
   }
 }
 

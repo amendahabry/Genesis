@@ -7,7 +7,7 @@ import { availableTechs, computeFx, eraOf, ERAS, TECH_BY_ID } from './tech';
 import { driftLanguage, peopleName } from './names';
 import { adjustRel } from './citizens';
 import { relocate } from './society';
-import { hasB, countB } from './economy';
+import { hasB, countB, setWorkTile } from './economy';
 
 export function ensureRelation(w: World, a: Faction, b: Faction): Relation {
   let r = a.relations[b.id];
@@ -116,8 +116,8 @@ export function chooseLeader(w: World, s: Settlement) {
 }
 
 function succession(w: World, f: Faction) {
-  const prevId: number = (f as any)._succession ?? -1;
-  (f as any)._succession = undefined;
+  const prevId: number = f.succession ?? -1;
+  f.succession = undefined;
   let cap = w.sById.get(f.capital);
   if (!cap || cap.faction !== f.id) {
     cap = f._settlements!.slice().sort((a, b) => (b._pop ?? 0) - (a._pop ?? 0))[0];
@@ -249,7 +249,7 @@ export function landHunger(w: World, f: Faction): number {
     const pop = s._pop ?? 0;
     if (!pop) continue;
     const tiles = s._tiles?.length ?? 1;
-    h += Math.max(0, pop / (tiles * 0.8) - 0.6) + s.famine * 1.5 + ((s as any)._noSite ? 0.4 : 0);
+    h += Math.max(0, pop / (tiles * 0.8) - 0.6) + s.famine * 1.5 + (s.noSite ? 0.4 : 0);
     n++;
   }
   return n ? Math.min(1.5, h / n) : 0;
@@ -440,7 +440,7 @@ function launchCampaigns(w: World, f: Faction) {
     const defense = estDefense(w, target);
     if (strength < defense * (0.55 - (ruler?.traits.agg ?? 0.5) * 0.25)) continue;
     const army: Army = { id: w.id(), faction: f.id, from: s.id, target: target.id, soldiers: party.map((c) => c.id), x: s.x, y: s.y, state: 'march', started: w.tick, enemyFaction: target.faction };
-    for (const c of party) { c.army = army.id; c.workTile = -1; }
+    for (const c of party) { c.army = army.id; setWorkTile(w, c, -1); }
     w.armies.push(army);
     w.log('war', 3, `An army of ${party.length} marches from ${s.name} against ${target.name}.`, { fac: f.id, set: s.id, x: s.x, y: s.y });
   }
@@ -496,7 +496,7 @@ function armyTick(w: World) {
           c.army = undefined;
           if (c.home !== dest.id) relocate(w, c, dest, false);
         }
-        const loot = (a as any).loot ?? 0;
+        const loot = a.loot ?? 0;
         if (loot) dest.treasury += loot;
         w.armies.splice(i, 1);
       }
@@ -551,7 +551,7 @@ function battle(w: World, a: Army, s: Settlement) {
       const loot = s.treasury * 0.5;
       s.treasury -= loot;
       s.stock.food *= 0.7;
-      (a as any).loot = ((a as any).loot ?? 0) + loot;
+      (a as any).loot = (a.loot ?? 0) + loot;
       w.log('war', 4, `⚔️ Battle of ${s.name}: the ${fa.adjective} routed the defenders (${lossD} dead vs ${lossA}) and plundered ${Math.round(loot)} coins.`, { fac: fa.id, set: s.id });
       w.hist(s, `Sacked by the ${fa.adjective}`);
       a.state = 'return';
@@ -567,7 +567,7 @@ function battle(w: World, a: Army, s: Settlement) {
 function conquer(w: World, a: Army, s: Settlement, survivors: Citizen[], fa: Faction, fd: Faction) {
   const wasCapital = fd.capital === s.id;
   s.faction = fa.id;
-  (s as any)._conquered = w.tick;
+  s.conqueredAt = w.tick;
   s.loyalty = 0.2;
   s.unrest = 0.3;
   const oldLeader = w.cById.get(s.leader);
@@ -717,7 +717,7 @@ export function politicsTick(w: World) {
     }
     const ruler = w.cById.get(f.ruler);
     if (!ruler || ruler.faction !== f.id) {
-      if (ruler && ruler.faction !== f.id) (f as any)._succession = ruler.id;
+      if (ruler && ruler.faction !== f.id) f.succession = ruler.id;
       succession(w, f);
     }
     research(w, f);
