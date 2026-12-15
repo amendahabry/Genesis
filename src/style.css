@@ -264,3 +264,6 @@ button.primary { background: linear-gradient(180deg, #ecc574, #c99a3f) !importan
 .tagline { font: 600 15px var(--serif); color: var(--text-2); letter-spacing: .12em; margin: 0 0 34px; }
 .title-btns { display: flex; flex-direction: column; gap: 10px; align-items: center; margin-bottom: 26px; }
 .title-btns button { min-width: 300px; padding: 11px 18px !important; font-size: 14px; border-radius: 10px !important; }
+.tbl.ledger td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+.tbl.ledger td.pos { color: #8fd18a; } .tbl.ledger td.neg { color: #f09a8f; }
+.tbl.ledger tr.net td { font-weight: 600; border-top: 1px solid rgba(200, 180, 120, 0.4); }

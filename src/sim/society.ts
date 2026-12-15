@@ -285,7 +285,7 @@ export function infect(w: World, s: Settlement, pid: number) {
     s.plagues.push(pid);
     const p = w.plagues.find((x) => x.id === pid);
     if (p && (s._pop ?? 0) > 10) {
-      w.log('disaster', 3, `${p.name} reached ${s.name}.`, { set: s.id });
+      w.note(`set:${s.id}:plague`, w.log('disaster', 3, `${p.name} reached ${s.name}.`, { set: s.id, causes: w.causesOf([`plague:${p.id}`], 3600) }));
       w.addFx('plague', s.x, s.y);
     }
   }
@@ -328,7 +328,8 @@ function plagueTick(w: World) {
         };
         w.plagues.push(p);
         for (let k = 0; k < 3; k++) infect(w, s, p.id);
-        w.log('disaster', 4, `☠️ ${p.name} broke out in ${s.name}.`, { set: s.id, fac: s.faction });
+        const ev = w.log('disaster', 4, `☠️ ${p.name} broke out in ${s.name}.`, { set: s.id, fac: s.faction });
+        w.note(`plague:${p.id}`, ev); w.note(`set:${s.id}:plague`, ev);
         w.hist(s, `${p.name} broke out`);
       }
     }

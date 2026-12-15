@@ -76,7 +76,8 @@ export function applyPower(w: World, id: PowerId, x: number, y: number, targetFa
     case 'blight':
       forDisk(w, x, y, 4, (i, k) => { if (T.land(i)) { T.fert[i] *= 1 - 0.85 * k; T.game[i] *= 0.5; w.dirtyTiles.add(i); } });
       w.addFx('drought', x, y, 4);
-      w.log('divine', 3, `A blight withered the fields${s ? ` around ${s.name}` : ''}.`, { set: s?.id, x, y });
+      const be = w.log('divine', 3, `A blight withered the fields${s ? ` around ${s.name}` : ''}.`, { set: s?.id, x, y });
+      if (s) w.note(`set:${s.id}:blight`, be);
       return 'Blight cast';
     case 'rain':
       forDisk(w, x, y, 5, (i, k) => { T.moist[i] = clamp(T.moist[i] + 0.15 * k, 0, 1); });

@@ -5,6 +5,7 @@ import {
   type BuildingType, type Citizen, type Good, type Profession, type Settlement, BASE_PRICE, DAYS_PER_SEASON, GOODS,
 } from './types';
 import { professionCounts } from './citizens';
+import { book, payUpkeep, spoilRate, storageCap } from './finance';
 import { checkRevolt, chooseLeader } from './politics';
 
 export const BUILDINGS: Record<BuildingType, { name: string; wood: number; stone: number; days: number; icon: string; desc: string }> = {
@@ -42,6 +43,7 @@ export function sellGoods(w: World, c: Citizen, s: Settlement, g: Good, amt: num
   s.stock[g] += amt;
   c.wealth += income - tax;
   s.treasury += tax;
+  book(s, 'tax', tax);
   s.production[g] += amt;
   s.taxToday = (s.taxToday ?? 0) + tax;
 }
@@ -179,11 +181,12 @@ export function settlementDaily(w: World, s: Settlement) {
   const f = w.fById.get(s.faction)!;
   const fx = w.fxOf(s.faction);
   s.peakPop = Math.max(s.peakPop, pop);
-  // spoilage and wear
-  s.stock.food *= 1 - 0.005 * fx.spoil * (hasB(s, 'granary') ? 0.4 : 1);
-  // beyond what the stores can hold, food rots fast
-  const storeCap = pop * (hasB(s, 'granary') ? 80 : 40) + 60;
-  if (s.stock.food > storeCap) s.stock.food -= (s.stock.food - storeCap) * 0.04;
+  // spoilage and wear: food is perishable, and storage is finite
+  const granary = hasB(s, 'granary');
+  s.stock.food *= 1 - spoilRate(w, s, granary);
+  const storeCap = storageCap(w, s);
+  s._cap = storeCap;
+  if (s.stock.food > storeCap) s.stock.food -= (s.stock.food - storeCap) * 0.1; // the surplus rots in the open
   s.stock.tools = Math.max(0, s.stock.tools - (s._adults ?? 0) * 0.003);
   s.stock.luxury *= 0.999;
   s.stock.stone *= 0.9985;
@@ -192,7 +195,7 @@ export function settlementDaily(w: World, s: Settlement) {
   // prices follow scarcity
   const adults = s._adults ?? 0;
   const target: Record<Good, number> = {
-    food: pop * 25 + 10,
+    food: Math.min(pop * 18 + 10, storeCap * 0.7),
     wood: pop * 0.8 + 8 + (s.building ? s.building.wood : 0) * 1.5,
     stone: pop * 0.4 + 4 + (s.building ? s.building.stone : 0) * 1.5,
     ore: adults * 0.25 + 2,
@@ -213,7 +216,7 @@ export function settlementDaily(w: World, s: Settlement) {
     for (const g of ['wood', 'stone'] as const) {
       if (b[g] > 0) {
         const take = Math.min(b[g], s.stock[g], s.treasury / s.price[g]);
-        if (take > 0) { b[g] -= take; s.stock[g] -= take; s.treasury -= take * s.price[g]; }
+        if (take > 0) { b[g] -= take; s.stock[g] -= take; s.treasury -= take * s.price[g]; book(s, 'build', -take * s.price[g]); }
       }
     }
     if (b.wood <= 0.01 && b.stone <= 0.01) {
@@ -239,7 +242,9 @@ export function settlementDaily(w: World, s: Settlement) {
     s.happiness = happy / pop;
     s.avgWealth = wealth / pop;
     if (prev < 0.3 && s.famine >= 0.3) {
-      w.log('disaster', 3, `Famine grips ${s.name}. The granaries are empty.`, { set: s.id, fac: s.faction });
+      const causes = w.causesOf([`set:${s.id}:drought`, `set:${s.id}:blight`, `set:${s.id}:sacked`, `set:${s.id}:flood`, `set:${s.id}:plague`, `set:${s.id}:quake`, `set:${s.id}:locust`], 360);
+      const e = w.log('disaster', 3, `Famine grips ${s.name}. The granaries are empty.`, { set: s.id, fac: s.faction, causes });
+      w.note(`set:${s.id}:famine`, e);
       w.hist(s, 'Suffered a famine');
       for (const c of s._res!) w.remember(c, { k: 'famine', v: -0.7, w: 0.9, set: s.id, txt: `Lived through the famine in ${s.name}` });
     }
@@ -331,12 +336,14 @@ export function settlementGovern(w: World, s: Settlement) {
       s.building = { type, progress: 0, need: B.days, wood: B.wood * costMult, stone: B.stone * costMult, started: w.tick };
     }
   }
-  // a rich treasury throws festivals and builds monuments
+  // buildings must be maintained
+  payUpkeep(w, s);
+  // a rich treasury throws festivals: people remember the good times (for a while)
   if (s.treasury > 60 + pop * 40) {
     const spend = s.treasury * 0.35;
     s.treasury -= spend;
-    for (const c of s._res ?? []) c.happy = Math.min(1, c.happy + 0.08);
-    s.happiness = Math.min(1, s.happiness + 0.05);
+    book(s, 'festival', -spend);
+    for (const c of s._res ?? []) if (c.prof !== 'child') w.remember(c, { k: 'prosperity', v: 0.35, w: 0.5, set: s.id, txt: `Celebrated a festival in ${s.name}` });
     if (w.rng.chance(0.25)) w.log('social', 2, `${s.name} held a grand festival${L ? ` funded by ${L.name} ${L.surname}` : ''}.`, { set: s.id, cit: L?.id });
     if (L) L.renown += 3;
   }
@@ -398,6 +405,6 @@ export function findTrade(w: World, s: Settlement, c: Citizen): { dest: Settleme
 }
 
 declare module './types' {
-  interface Settlement { _counts?: Record<string, number>; _countsT?: number; _bm?: number; _tileD?: Float32Array; _inf?: number; }
+  interface Settlement { _counts?: Record<string, number>; _countsT?: number; _bm?: number; _tileD?: Float32Array; _inf?: number; _cap?: number; }
   interface Faction { _atWar?: boolean; }
 }

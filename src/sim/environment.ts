@@ -40,7 +40,7 @@ function yearlyClimate(w: World) {
     const rain = w.rainAt(s.x, s.y);
     if (rain < 0.55 && (s._pop ?? 0) > 8) {
       if (!s.drought) {
-        w.log('disaster', 3, `☀️ Drought parches the fields around ${s.name}.`, { set: s.id, fac: s.faction });
+        w.note(`set:${s.id}:drought`, w.log('disaster', 3, `☀️ Drought parches the fields around ${s.name}.`, { set: s.id, fac: s.faction }));
         w.addFx('drought', s.x, s.y, 6);
         for (const c of s._res ?? []) w.remember(c, { k: 'disaster', v: -0.4, w: 0.5, set: s.id, txt: `Endured the drought at ${s.name}` });
       }
@@ -66,7 +66,7 @@ function naturalHazards(w: World) {
       for (const c of s._res ?? []) if (w.cById.has(c.id)) w.remember(c, { k: 'disaster', v: -0.6, w: 0.7, set: s.id, txt: `Survived the great flood at ${s.name}` });
       // silt enriches the fields
       for (const t of s._tiles ?? []) if (T.river[t]) T.fert[t] = Math.min(T.fertMax[t] * 1.2, T.fert[t] + 0.2);
-      w.log('disaster', 3, `🌊 The river flooded ${s.name}${dead.length ? `, drowning ${dead.length}` : ''}.`, { set: s.id });
+      w.note(`set:${s.id}:flood`, w.log('disaster', 3, `🌊 The river flooded ${s.name}${dead.length ? `, drowning ${dead.length}` : ''}.`, { set: s.id }));
       w.addFx('flood', s.x, s.y, 5);
     }
     // wildfires in dry forests
@@ -119,6 +119,7 @@ export function quake(w: World, x: number, y: number, power: number) {
     for (const c of s._res ?? []) if (w.cById.has(c.id)) w.remember(c, { k: 'disaster', v: -0.7, w: 0.8, set: s.id, txt: `Survived the earthquake` });
   }
   const s = w.nearestSettlement(x, y);
-  w.log('disaster', 4, `🌋 An earthquake shook the land${s ? ` near ${s.name}` : ''}: ${killed} dead, ${ruined} buildings destroyed.`, { set: s?.id, x, y });
+  const e = w.log('disaster', 4, `🌋 An earthquake shook the land${s ? ` near ${s.name}` : ''}: ${killed} dead, ${ruined} buildings destroyed.`, { set: s?.id, x, y });
+  for (const o of w.settlements) if (Math.hypot(o.x - x, o.y - y) <= 10) w.note(`set:${o.id}:quake`, e);
   w.addFx('quake', x, y, 10);
 }

@@ -8,6 +8,7 @@ import { driftLanguage, peopleName } from './names';
 import { adjustRel } from './citizens';
 import { relocate } from './society';
 import { hasB, countB, setWorkTile } from './economy';
+import { book } from './finance';
 
 export function ensureRelation(w: World, a: Faction, b: Faction): Relation {
   let r = a.relations[b.id];
@@ -263,7 +264,7 @@ function grudge(w: World, f: Faction, other: Faction) {
   return g;
 }
 
-export function declareWar(w: World, a: Faction, b: Faction, reason: string) {
+export function declareWar(w: World, a: Faction, b: Faction, reason: string, causes: number[] = []) {
   const ra = ensureRelation(w, a, b), rb = ensureRelation(w, b, a);
   ra.state = rb.state = 'war';
   ra.since = rb.since = w.tick;
@@ -273,7 +274,8 @@ export function declareWar(w: World, a: Faction, b: Faction, reason: string) {
   rb.opinion = Math.min(rb.opinion, -50);
   w.totals.wars++;
   const cap = w.sById.get(b.capital);
-  w.log('war', 5, `⚔️ The ${a.name} declared war on the ${b.name}${reason ? ` (${reason})` : ''}.`, { fac: a.id, set: b.capital, x: cap?.x, y: cap?.y });
+  const ev = w.log('war', 5, `⚔️ The ${a.name} declared war on the ${b.name}${reason ? ` (${reason})` : ''}.`, { fac: a.id, set: b.capital, x: cap?.x, y: cap?.y, causes });
+  w.note(`war:${Math.min(a.id, b.id)}-${Math.max(a.id, b.id)}`, ev);
   w.hist(a, `Declared war on the ${b.name}`);
   w.hist(b, `Attacked by the ${a.name}`);
   for (const c of w.citizens) {
@@ -303,6 +305,8 @@ function makePeace(w: World, a: Faction, b: Faction) {
     tribute = lc.treasury * 0.35;
     lc.treasury -= tribute;
     wc.treasury += tribute;
+    book(lc, 'tribute', -tribute);
+    book(wc, 'tribute', tribute);
   }
   w.log('war', 4, `🕊️ Peace between the ${a.name} and the ${b.name}.${tribute > 1 ? ` The ${loser.adjective} pay ${Math.round(tribute)} coins in tribute.` : ''}`, { fac: winner.id, set: winner.capital });
   w.hist(a, `Made peace with the ${b.name}`);
@@ -497,7 +501,7 @@ function armyTick(w: World) {
           if (c.home !== dest.id) relocate(w, c, dest, false);
         }
         const loot = a.loot ?? 0;
-        if (loot) dest.treasury += loot;
+        if (loot) { dest.treasury += loot; book(dest, 'loot', loot); }
         w.armies.splice(i, 1);
       }
     }
@@ -550,9 +554,10 @@ function battle(w: World, a: Army, s: Settlement) {
     } else {
       const loot = s.treasury * 0.5;
       s.treasury -= loot;
+      book(s, 'loot', -loot);
       s.stock.food *= 0.7;
       (a as any).loot = (a.loot ?? 0) + loot;
-      w.log('war', 4, `⚔️ Battle of ${s.name}: the ${fa.adjective} routed the defenders (${lossD} dead vs ${lossA}) and plundered ${Math.round(loot)} coins.`, { fac: fa.id, set: s.id });
+      w.note(`set:${s.id}:sacked`, w.log('war', 4, `⚔️ Battle of ${s.name}: the ${fa.adjective} routed the defenders (${lossD} dead vs ${lossA}) and plundered ${Math.round(loot)} coins.`, { fac: fa.id, set: s.id }));
       w.hist(s, `Sacked by the ${fa.adjective}`);
       a.state = 'return';
     }

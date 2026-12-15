@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit",
     "headless": "tsx tools/headless.ts",
     "test": "node --import tsx --test tests/*.test.ts",
-    "bench": "tsx tools/bench.ts"
+    "bench": "tsx tools/bench.ts",
+    "balance": "tsx tools/balance.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

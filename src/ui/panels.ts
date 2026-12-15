@@ -9,6 +9,7 @@ import { factionColor, PROF_COLOR } from '../render/renderer';
 import { bar, citLink, setLink, facLink, relName, esc, portrait, stat, ago } from './dom';
 import { sparkline, SERIES } from './charts';
 import { fmt } from '../core/util';
+import { storageCap, LEDGER_LABEL, type LedgerKey } from '../sim/finance';
 
 const GOAL_TEXT: Record<string, string> = {
   survive: 'Survive the hunger', wealth: 'Grow rich', family: 'Find love and start a family', mastery: 'Master their craft',
@@ -90,12 +91,27 @@ export function settlementPanel(w: World, s: Settlement): string {
   ${bar(s.famine, 'Famine', 'bad')}
   ${s.plagues.length ? `<div class="alert">☠️ ${s.plagues.map((id) => esc(w.plagues.find((p) => p.id === id)?.name ?? 'plague')).join(', ')}</div>` : ''}
   ${section('Livelihoods', profBar)}
-  ${section('Market', goods)}
+  ${section('Market', goods + storageBar(w, s))}
+  ${section('Treasury last season', ledgerTable(s.lastLedger ?? {}))}
   ${section('Buildings', `<div class="chips">${builds}</div>${con}`)}
   ${trade ? section('Trade partners', `<ul class="list">${trade}</ul>`) : ''}
   ${section('Prominent residents', `<ul class="list people">${res.map((c) => `<li>${citLink(w, c.id)} <span class="muted">${esc(c.title ?? PROF_LABEL[c.prof])} · ${Math.floor(w.ageOf(c))}y</span></li>`).join('')}</ul>`)}
   ${section('Recent events', `<ul class="list evs">${evs.map((e) => `<li><span class="muted">${w.dateStr(e.t)}</span> ${esc(e.txt)}</li>`).join('') || '<li class="muted">Quiet times.</li>'}</ul>`)}
   ${section('Chronicle', `<ul class="list hist">${s.hist.slice().reverse().map((h) => `<li><span class="muted">Y${Math.floor(h.t / DAYS_PER_YEAR) + 1}</span> ${esc(h.txt)}</li>`).join('')}</ul>`)}`;
+}
+
+function storageBar(w: World, s: Settlement): string {
+  const cap = storageCap(w, s);
+  const pop = Math.max(1, s._pop ?? 1);
+  return bar(Math.min(1, s.stock.food / cap), 'Granaries', s.stock.food > cap ? 'bad' : 'gold', `${fmt(s.stock.food)} / ${fmt(cap)} · ${(s.stock.food / pop).toFixed(0)} days`);
+}
+
+function ledgerTable(L: Record<string, number>): string {
+  const rows = Object.entries(L).filter(([, v]) => Math.abs(v) >= 0.5).sort((a, b) => b[1] - a[1]);
+  if (!rows.length) return '<p class="muted small">No books kept yet.</p>';
+  const net = rows.reduce((a, [, v]) => a + v, 0);
+  return `<table class="tbl ledger">${rows.map(([k, v]) => `<tr><td>${esc(LEDGER_LABEL[k as LedgerKey] ?? k)}</td><td class="${v >= 0 ? 'pos' : 'neg'}">${v >= 0 ? '+' : '−'}${fmt(Math.abs(v))}</td></tr>`).join('')}
+    <tr class="net"><td>Balance</td><td class="${net >= 0 ? 'pos' : 'neg'}">${net >= 0 ? '+' : '−'}${fmt(Math.abs(net))}</td></tr></table>`;
 }
 
 // ─── citizen ────────────────────────────────────────────────────────────────
@@ -187,7 +203,8 @@ export function factionPanel(w: World, f: Faction): string {
     ${stat(f.rulerTitle || 'Ruler', ruler ? citLink(w, ruler.id, ruler.name) : '<span class="muted">vacant</span>')}
     ${stat('Capital', w.sById.has(f.capital) ? setLink(w, f.capital) : '<span class="muted">—</span>')}
   </div>
-  <div class="kv"><span>State faith</span><b>${relName(w, f.religion)}</b><span>Land hunger</span><b>${Math.round(landHunger(w, f) * 100)}%</b></div>
+  <div class="kv"><span>State faith</span><b>${relName(w, f.religion)}</b><span>Land hunger</span><b>${Math.round(landHunger(w, f) * 100)}%</b>
+  <span>Economy</span><b>${f.econ ? (f.econ.state === 'recession' ? '<span class="warn">📉 recession</span>' : f.econ.state === 'boom' ? '📈 booming' : 'steady') : '—'} ${f.econ?.gdp.length ? sparkline(f.econ.gdp, factionColor(f.hue, 60)) : ''}</b></div>
   ${section('Culture', bar(c.collectivism, 'Collectivism', 'trait') + bar(c.militarism, 'Militarism', 'bad') + bar(c.tradition, 'Tradition', 'gold') + bar(c.piety, 'Piety', 'trait') + bar(c.openness, 'Openness', 'blue'))}
   ${section('Knowledge', `${t ? `<div class="research">Researching ${t.icon} <b>${t.name}</b>${bar(f.research.progress / t.cost, '', 'blue', `${Math.round((f.research.progress / t.cost) * 100)}%`)}</div>` : ''}
     <div class="chips">${f.techs.map((id) => `<span class="chip" title="${esc(TECH_BY_ID[id].desc)}">${TECH_BY_ID[id].icon} ${TECH_BY_ID[id].name}</span>`).join('') || '<span class="muted">No discoveries yet</span>'}</div>`)}

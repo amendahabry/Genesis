@@ -99,6 +99,8 @@ export interface Citizen {
   migration?: number; // migration id
   title?: string; // e.g. "Ruler of X"
   mort?: number; // cached daily mortality, refreshed when thinking
+  expect: number; // material comfort this person has grown used to (hedonic adaptation)
+  lux: number; // recent enjoyment of luxuries, decays
   // transient (derived every tick, never saved)
   _s?: Settlement;
   _dead?: boolean;
@@ -109,7 +111,7 @@ export interface Trip {
   from: number; to: number; good: Good; qty: number; cost: number; phase: 'out' | 'back';
 }
 
-export interface Building { type: BuildingType; built: number; }
+export interface Building { type: BuildingType; built: number; decay?: number; }
 export type BuildingType = 'house' | 'granary' | 'workshop' | 'market' | 'temple' | 'library' | 'barracks' | 'walls' | 'aqueduct';
 
 export interface Construction { type: BuildingType; progress: number; need: number; wood: number; stone: number; started?: number; }
@@ -159,6 +161,8 @@ export interface Settlement {
   bestTiles?: { t: number; tiles: Record<string, number> };
   rain?: number;
   rainT?: number;
+  ledger?: Record<string, number>; // treasury movements this season (+income / -expense)
+  lastLedger?: Record<string, number>;
   // transient
   _res?: Citizen[];
   _pop?: number;
@@ -190,6 +194,7 @@ export interface Relation {
   warScore: number; // positive => this faction winning
   casualties: number;
   incidents: number; // decaying count of border incidents
+  pact?: boolean; // trade agreement: low tariffs, more caravans
 }
 
 export interface Faction {
@@ -211,6 +216,7 @@ export interface Faction {
   parent?: number;
   rulerTitle: string;
   succession?: number; // id of the ruler whose death/departure must be resolved
+  econ?: { gdp: number[]; state: 'normal' | 'boom' | 'recession'; since: number }; // output per person by season
   // transient
   _pop?: number;
   _settlements?: Settlement[];
@@ -258,6 +264,7 @@ export interface WorldEvent {
   id: number; t: number; cat: EventCat; imp: number; // importance 1..5
   txt: string; x?: number; y?: number;
   cit?: number; set?: number; fac?: number;
+  causes?: number[]; // ids of earlier events that led to this one (recorded, never invented)
 }
 
 export interface StatPoint {
@@ -281,7 +288,11 @@ export interface WorldSettings {
 /** Saved state of subsystems added after save format v3. */
 export interface WorldExt {
   bookmarks: number[]; // citizen ids the player follows
+  /** Causal memory: latest notable event per key (e.g. "set:12:famine") as [eventId, tick]. */
+  causeIdx: Record<string, [number, number]>;
+  /** Events cited as causes that would otherwise fall out of the bounded logs. */
+  pinned: WorldEvent[];
 }
 export function defaultExt(): WorldExt {
-  return { bookmarks: [] };
+  return { bookmarks: [], causeIdx: {}, pinned: [] };
 }

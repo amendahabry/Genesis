@@ -15,6 +15,7 @@ import { politicsTick, ensureRelation } from './politics';
 import { societyTick } from './society';
 import { environmentTick } from './environment';
 import { recordStats } from './stats';
+import { economyTick, book, closeLedger } from './finance';
 
 export interface VisualFx { kind: 'meteor' | 'battle' | 'found' | 'plague' | 'bless' | 'fire' | 'quake' | 'flood' | 'revolt' | 'birth' | 'drought' | 'rain'; x: number; y: number; t: number; r?: number; }
 
@@ -83,8 +84,10 @@ export class World {
   id() { return this.nextId++; }
 
   // ─── logging ─────────────────────────────────────────────────────────────
-  log(cat: EventCat, imp: number, txt: string, refs: { cit?: number; set?: number; fac?: number; x?: number; y?: number } = {}) {
+  log(cat: EventCat, imp: number, txt: string, refs: { cit?: number; set?: number; fac?: number; x?: number; y?: number; causes?: number[] } = {}) {
+    if (refs.causes && !refs.causes.length) refs = { ...refs, causes: undefined };
     const e: WorldEvent = { id: this.id(), t: this.tick, cat, imp, txt, ...refs };
+    if (e.causes) for (const id of e.causes) this.pin(id);
     if (e.x === undefined) {
       const s = refs.set !== undefined ? this.sById.get(refs.set) : undefined;
       const c = refs.cit !== undefined ? this.cById.get(refs.cit) : undefined;
@@ -98,6 +101,46 @@ export class World {
     }
     this.onEvent?.(e);
     return e;
+  }
+
+  // ─── causal memory ───────────────────────────────────────────────────────
+  /** Remember `e` as the latest event of kind `key` (e.g. "set:12:famine"). */
+  note(key: string, e: WorldEvent | number | undefined) {
+    if (e === undefined) return;
+    this.ext.causeIdx[key] = [typeof e === 'number' ? e : e.id, this.tick];
+  }
+  /** The latest event noted under `key`, if it happened within `maxAge` days. */
+  recall(key: string, maxAge = Infinity): number | undefined {
+    const r = this.ext.causeIdx[key];
+    return r && this.tick - r[1] <= maxAge ? r[0] : undefined;
+  }
+  /** Collect the recalled causes among several keys. */
+  causesOf(keys: string[], maxAge: number): number[] {
+    const out: number[] = [];
+    for (const k of keys) { const id = this.recall(k, maxAge); if (id !== undefined && !out.includes(id)) out.push(id); }
+    return out;
+  }
+  /** Find an event by id in the logs (chronicle, recent events or pinned causes). */
+  eventById(id: number): WorldEvent | undefined {
+    return this.findIn(this.chronicle, id) ?? this.findIn(this.events, id) ?? this.ext.pinned.find((e) => e.id === id);
+  }
+  private findIn(list: WorldEvent[], id: number): WorldEvent | undefined {
+    // logs are in id order: binary search
+    let lo = 0, hi = list.length - 1;
+    while (lo <= hi) {
+      const m = (lo + hi) >> 1, v = list[m].id;
+      if (v === id) return list[m];
+      if (v < id) lo = m + 1; else hi = m - 1;
+    }
+    return undefined;
+  }
+  /** Keep a cited event even if it is minor and would be trimmed from the logs. */
+  private pin(id: number) {
+    if (this.findIn(this.chronicle, id) || this.ext.pinned.some((e) => e.id === id)) return;
+    const e = this.findIn(this.events, id);
+    if (!e) return;
+    this.ext.pinned.push(e);
+    if (this.ext.pinned.length > 4000) this.ext.pinned.splice(0, 500);
   }
 
   addFx(kind: VisualFx['kind'], x: number, y: number, r?: number) {
@@ -270,7 +313,7 @@ export class World {
       for (const h of heirs) h.wealth += share;
     } else {
       const s = this.sById.get(c.home);
-      if (s) s.treasury += c.wealth;
+      if (s) { s.treasury += c.wealth; book(s, 'gift', c.wealth); } // heirless estates go to the town
     }
     // Grief and grudges.
     const kin = [c.spouse, ...c.children, ...c.parents];
@@ -439,6 +482,7 @@ export class World {
     this.tick++;
     const t = this.tick;
     this.indexTransient();
+    if (t % DAYS_PER_SEASON === 0) for (const s of this.settlements) closeLedger(s); // new season, new books
     if (this.territoryDirty || t % DAYS_PER_SEASON === 0) recomputeTerritory(this);
     environmentTick(this);
     // citizens iterate over a snapshot: deaths and births mutate the live array
@@ -466,8 +510,8 @@ export class World {
     societyTick(this);
     politicsTick(this);
 
-    // 6. stats
-    if (t % DAYS_PER_SEASON === 0) recordStats(this);
+    // 6. stats and economic accounting
+    if (t % DAYS_PER_SEASON === 0) { recordStats(this); economyTick(this); }
   }
 }
 
@@ -484,7 +528,7 @@ export function blankCitizen(): Citizen {
     prof: 'child', profSince: 0, workTile: -1, health: 1, hunger: 0, happy: 0.6, wealth: 0, food: 0, renown: 0,
     spouse: -1, parents: [], children: [], rel: new Map(), goal: { k: 'content', since: 0, progress: 0 }, mem: [], hist: [],
     disease: 0, immune: [], nextThink: 0,
-    trip: undefined, army: undefined, migration: undefined, title: undefined, mort: undefined,
+    trip: undefined, army: undefined, migration: undefined, title: undefined, mort: undefined, expect: 0.5, lux: 0,
     _s: undefined, _dead: false, _i: 0,
   };
 }
@@ -497,7 +541,7 @@ export function blankSettlement(): Settlement {
     happiness: 0.6, loyalty: 0.8, unrest: 0, famine: 0, religion: -1, plagues: [], tradeWith: {}, desiredSoldiers: 0, desiredScholars: 0,
     desiredPriests: 0, hist: [], peakPop: 0, abandoned: undefined, ruinsUntil: undefined, production: zeroGoods(), lastProduction: zeroGoods(),
     taxToday: 0, taxAvg: 0, avgWealth: 10, failedBuild: undefined, conqueredAt: undefined, drought: false, noSite: false, tradeOpp: 0,
-    bestTiles: undefined, rain: undefined, rainT: undefined,
+    bestTiles: undefined, rain: undefined, rainT: undefined, ledger: {}, lastLedger: {},
     _res: undefined, _pop: 0, _adults: 0, _tiles: undefined, _soldiers: 0, _housing: 0, _counts: undefined, _countsT: -1, _bm: undefined, _tileD: undefined,
   };
 }

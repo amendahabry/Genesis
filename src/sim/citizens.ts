@@ -6,6 +6,7 @@ import {
 } from './types';
 import { housingOf, toolsBonus, wageOf, sellGoods, chooseWorkTile, tileOutputValue, findTrade, hasB, bestTileEstimate, setWorkTile } from './economy';
 import { startMigration, relocate, maybeFoundReligion, tryConvert, infect } from './society';
+import { book } from './finance';
 
 const SEASON_FARM = [0.9, 1.3, 1.25, 0.15];
 const ADULT_AGE = 14;
@@ -123,7 +124,7 @@ function eat(w: World, c: Citizen, s: Settlement | undefined) {
       // welfare from the settlement granary
       const welfareRate = 0.25 + w.fById.get(s.faction)!.culture.collectivism * 0.75;
       const q = Math.min(need - c.food, s.stock.food, (s.treasury * welfareRate) / price);
-      if (q > 0) { s.stock.food -= q; s.treasury -= q * price; c.food += q; }
+      if (q > 0) { s.stock.food -= q; s.treasury -= q * price; c.food += q; book(s, 'welfare', -q * price); }
     }
     if (c.food < need && c.prof !== 'child' && c.prof !== 'elder' && c.health > 0.25) {
       // forage in the wild: poor but better than nothing
@@ -144,14 +145,16 @@ function eat(w: World, c: Citizen, s: Settlement | undefined) {
 
 // ─────────────────────────────────────────────────────────────────────────────
 function move(w: World, c: Citizen, s: Settlement | undefined) {
-  const speed = (c.trip ? 0.6 * w.fxOf(c.faction).travel : c.army !== undefined || c.migration !== undefined ? 0.5 : 0.35) * (0.7 + c.health * 0.3);
   const dx = c.tx - c.x, dy = c.ty - c.y;
   const d = Math.hypot(dx, dy);
   if (d > 0.05) {
+    const T = w.T;
+    const here = T.idx(clamp(c.x | 0, 0, T.W - 1), clamp(c.y | 0, 0, T.H - 1));
+    // worn roads make travel quicker
+    const speed = (c.trip ? 0.6 * w.fxOf(c.faction).travel : c.army !== undefined || c.migration !== undefined ? 0.5 : 0.35) * (0.7 + c.health * 0.3) * (1 + T.road[here] * 0.6);
     const k = Math.min(1, speed / d);
     c.x += dx * k;
     c.y += dy * k;
-    const T = w.T;
     const ti = T.idx(clamp(c.x | 0, 0, T.W - 1), clamp(c.y | 0, 0, T.H - 1));
     if (T.land(ti)) T.road[ti] = Math.min(1, T.road[ti] + (c.trip ? 0.03 : c.army !== undefined ? 0.012 : c.migration !== undefined ? 0.01 : 0.0008));
     return;
@@ -276,7 +279,7 @@ function work(w: World, c: Citizen, s: Settlement, age: number) {
     }
     case 'scholar': {
       const wage = wageOf(w, s) * 1.1;
-      if (s.treasury >= wage) { s.treasury -= wage; c.wealth += wage; }
+      if (s.treasury >= wage) { s.treasury -= wage; c.wealth += wage; book(s, 'wages', -wage); }
       const f = w.fById.get(s.faction);
       if (f) {
         const lib = s.buildings.some((b) => b.type === 'library') ? 1.6 : 1;
@@ -287,14 +290,14 @@ function work(w: World, c: Citizen, s: Settlement, age: number) {
     }
     case 'priest': {
       const wage = wageOf(w, s) * 0.9;
-      if (s.treasury >= wage) { s.treasury -= wage; c.wealth += wage; }
+      if (s.treasury >= wage) { s.treasury -= wage; c.wealth += wage; book(s, 'wages', -wage); }
       gain(c, 'lore', 0.015);
       c.faith = Math.min(1, c.faith + 0.002);
       return;
     }
     case 'soldier': {
       const wage = wageOf(w, s) * 1.2;
-      if (s.treasury >= wage) { s.treasury -= wage; c.wealth += wage; }
+      if (s.treasury >= wage) { s.treasury -= wage; c.wealth += wage; book(s, 'wages', -wage); }
       else c.happy = Math.max(0, c.happy - 0.004);
       gain(c, 'war', 0.025);
       return;
@@ -306,7 +309,12 @@ function work(w: World, c: Citizen, s: Settlement, age: number) {
       // day laborer: gathers a little food and helps construction
       const amt = 1.0 * productivity(w, c, s, c.skills.farm) * (season === 3 ? 0.4 : 1) * (0.4 + w.T.game[s.tile] * 0.4 + w.T.fishAcc[s.tile] * 0.3);
       sellGoods(w, c, s, 'food', amt);
-      if (s.building) s.building.progress += 0.3;
+      if (s.building) {
+        // public works: the town pays laborers to build when it can afford to
+        const pay = wageOf(w, s) * 0.6;
+        if (s.treasury >= pay * 20) { s.treasury -= pay; c.wealth += pay; book(s, 'works', -pay); s.building.progress += 0.45; }
+        else s.building.progress += 0.15;
+      }
       return;
     }
   }
@@ -344,10 +352,13 @@ function tripUpdate(w: World, c: Citizen) {
   if (t.qty > 0) {
     const revenue = t.qty * here.price[t.good];
     const tax = revenue * here.taxRate;
+    const tariff = here.faction !== c.faction ? revenue * tariffRate(w, here.faction, c.faction) : 0;
     here.stock[t.good] += t.qty;
-    c.wealth += revenue - tax;
-    here.treasury += tax;
-    const profit = revenue - tax - t.cost;
+    c.wealth += revenue - tax - tariff;
+    here.treasury += tax + tariff;
+    book(here, 'tax', tax);
+    book(here, 'tariff', tariff);
+    const profit = revenue - tax - tariff - t.cost;
     c.skills.trade = Math.min(100, c.skills.trade + 0.6);
     c.renown += Math.max(0, profit) * 0.01;
     const other = w.sById.get(t.phase === 'out' ? t.from : t.to);
@@ -386,6 +397,12 @@ function tripUpdate(w: World, c: Citizen) {
   } else {
     c.trip = undefined;
   }
+}
+
+/** Duty charged on goods a foreigner sells; trade pacts lower it. */
+export function tariffRate(w: World, hostFaction: number, guestFaction: number): number {
+  const rel = w.fById.get(hostFaction)?.relations[guestFaction];
+  return rel?.pact ? 0.02 : 0.09;
 }
 
 function diffuseIdeas(w: World, c: Citizen, a: Settlement, b: Settlement) {
@@ -644,42 +661,55 @@ function think(w: World, c: Citizen, s: Settlement | undefined, age: number) {
   }
 
   // luxuries for the comfortable
+  c.lux *= 0.85;
   if (c.wealth > 40 && s.stock.luxury >= 1 && r.chance(0.4)) {
     s.stock.luxury -= 1;
     c.wealth -= s.price.luxury;
-    c.happy = Math.min(1, c.happy + 0.05);
+    c.lux = Math.min(1, c.lux + 0.35);
   }
   // money slowly circulates (upkeep, gifts, festivals)
   if (c.wealth > 100) {
     const spend = (c.wealth - 100) * 0.04;
     c.wealth -= spend;
     s.treasury += spend * 0.3;
+    book(s, 'gift', spend * 0.3);
   }
   c.renown *= 0.995;
+}
+
+/**
+ * Material comfort: food, room to live, standing relative to the neighbours,
+ * health and small luxuries. Happiness compares it with what the person has
+ * grown used to, so lasting plenty stops feeling special (hedonic adaptation)
+ * and a sudden fall hurts more than steady poverty.
+ */
+export function comfortOf(w: World, c: Citizen, s: Settlement) {
+  const crowd = (s._pop ?? 1) / housingOf(w, s);
+  const avgW = s.avgWealth ?? 10;
+  return clamp(0.4 * (1 - c.hunger) + 0.2 * clamp(1.5 - crowd * 0.6, 0, 1) + 0.2 * clamp(0.5 + ((c.wealth - avgW) / (avgW + 20)) * 0.5, 0, 1) + 0.1 * c.health + 0.1 * c.lux, 0, 1);
 }
 
 function updateHappiness(w: World, c: Citizen, s: Settlement | undefined) {
   if (!s) return;
   const fx = w.fxOf(c.faction);
   const crowd = (s._pop ?? 1) / housingOf(w, s);
-  const avgW = s.avgWealth ?? 10;
+  const comfort = comfortOf(w, c, s);
+  c.expect = clamp(c.expect + (comfort - c.expect) * 0.05, 0.1, 0.95);
   let memMood = 0;
   for (const m of c.mem) memMood += m.v * Math.min(1, m.w);
-  memMood = clamp(0.5 + memMood * 0.12, 0, 1);
+  memMood = clamp(memMood * 0.06, -0.2, 0.15);
   let friends = 0;
   for (const v of c.rel.values()) if (v > 40) friends++;
-  const faithBonus = c.religion >= 0 && c.religion === s.religion ? 0.05 + (s.buildings.some((b) => b.type === 'temple') ? 0.05 : 0) : 0;
+  const faithBonus = c.religion >= 0 && c.religion === s.religion ? 0.03 + (hasB(s, 'temple') ? 0.03 : 0) : 0;
   const f = w.fById.get(c.faction);
   const atWar = !!f?._atWar;
+  const t = c.traits;
+  const temper = (t.kind - 0.5) * 0.06 + (t.soc - 0.5) * 0.04 - (t.amb - 0.5) * 0.06; // content souls vs restless strivers
   const target =
-    0.26 * (1 - c.hunger) - c.hunger * 0.25 - s.famine * 0.15 +
-    0.1 * clamp(1.5 - crowd * 0.6, 0, 1) +
-    0.1 * clamp(0.5 + ((c.wealth - avgW) / (avgW + 20)) * 0.4, 0, 1) +
-    0.12 * c.health +
-    0.16 * memMood +
-    0.08 * Math.min(1, friends / 3) +
-    (c.spouse >= 0 ? 0.04 : 0) + (c.children.length ? 0.03 : 0) +
-    faithBonus + fx.happiness + (atWar ? -0.05 : 0) - 0.02 + (c.disease ? -0.1 : 0) - s.taxRate * 0.2;
+    0.44 + (comfort - c.expect) * 0.6 + (comfort - 0.6) * 0.15 + memMood + temper +
+    0.05 * Math.min(1, friends / 3) + (c.spouse >= 0 ? 0.04 : 0) + (c.children.length ? 0.02 : 0) +
+    faithBonus + fx.happiness * 0.5 - c.hunger * 0.3 - s.famine * 0.1 - (atWar ? 0.05 : 0) - (c.disease ? 0.1 : 0) -
+    s.taxRate * 0.25 - Math.max(0, crowd - 1.1) * 0.12;
   c.happy = clamp(c.happy + (target - c.happy) * 0.35, 0, 1);
 }
 
