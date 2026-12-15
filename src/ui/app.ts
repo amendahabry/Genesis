@@ -6,7 +6,7 @@ import { ERAS, eraOf } from '../sim/tech';
 import { Renderer, type MapMode, factionColor, PROF_COLOR } from '../render/renderer';
 import { $, esc, toast } from './dom';
 import { worldPanel, settlementPanel, citizenPanel, factionPanel, deadPanel } from './panels';
-import { newWorldDialog, saveLoadDialog, chronicleDialog, chartsDialog, techDialog, diplomacyDialog, helpDialog, modalOpen, closeModal } from './modals';
+import { newWorldDialog, saveLoadDialog, chronicleDialog, chartsDialog, techDialog, diplomacyDialog, peopleDialog, familyTreeDialog, helpDialog, modalOpen, closeModal } from './modals';
 import { saveSlot, loadSlot, listSlots, exportFile, gunzip } from './storage';
 import { fmt } from '../core/util';
 import { PROF_LABEL } from '../sim/world';
@@ -190,13 +190,30 @@ export class App {
     ins.addEventListener('click', (e) => {
       const b = (e.target as HTMLElement).closest('[data-act]') as HTMLElement | null;
       if (!b || this.sel.kind !== 'citizen') return;
-      const c = this.w.cById.get(this.sel.id);
+      const id = this.sel.id;
+      if (b.dataset.act === 'mark') {
+        const bm = this.w.ext.bookmarks;
+        const i = bm.indexOf(id);
+        if (i >= 0) bm.splice(i, 1); else bm.push(id);
+        this.insDirty = true;
+        return;
+      }
+      if (b.dataset.act === 'tree') { familyTreeDialog(this.w, id); return; }
+      const c = this.w.cById.get(id);
       if (!c) return;
       if (b.dataset.act === 'follow') { this.follow = !this.follow; toast(this.follow ? `Following ${esc(c.name)}` : 'Stopped following'); }
       if (b.dataset.act === 'bless') {
         c.health = 1; c.hunger = 0; c.disease = 0; c.wealth += 50; c.renown += 10;
         this.w.remember(c, { k: 'blessed', v: 0.9, w: 1.2, txt: 'Touched by the divine' });
         this.w.log('divine', 2, `${c.name} ${c.surname} was blessed by the heavens.`, { cit: c.id });
+        this.insDirty = true;
+      }
+      if (b.dataset.act === 'curse') {
+        c.health = Math.min(c.health, 0.45); c.wealth *= 0.4; c.renown = Math.max(0, c.renown - 10);
+        if (c.spouse >= 0) { const sp = this.w.cById.get(c.spouse); if (sp) { sp.rel.set(c.id, (sp.rel.get(c.id) ?? 0) - 30); } }
+        this.w.remember(c, { k: 'cursed', v: -0.9, w: 1.2, txt: 'Cursed by the heavens' });
+        this.w.hist(c, 'Was cursed by the heavens', 'deed');
+        this.w.log('divine', 2, `${c.name} ${c.surname} was cursed by the heavens: fortune and health fled.`, { cit: c.id });
         this.insDirty = true;
       }
       if (b.dataset.act === 'smite') {
@@ -270,6 +287,7 @@ export class App {
       else if (k === 'g') this.open('charts');
       else if (k === 't') this.open('tech');
       else if (k === 'r') this.open('diplo');
+      else if (k === 'p') this.open('people');
       else if (k === 'h' || k === '?') this.open('help');
       else if (k === '+' || k === '=') this.r.zoomAt(this.r.viewW / 2, this.r.viewH / 2, 1.25);
       else if (k === '-') this.r.zoomAt(this.r.viewW / 2, this.r.viewH / 2, 0.8);
@@ -441,6 +459,7 @@ export class App {
     if (what === 'charts') chartsDialog(this.w);
     if (what === 'tech') techDialog(this.w);
     if (what === 'diplo') diplomacyDialog(this.w);
+    if (what === 'people') peopleDialog(this.w);
     if (what === 'help') helpDialog();
     if (what === 'save') this.openSaves();
     if (what === 'new') newWorldDialog((s) => this.start(s), true);

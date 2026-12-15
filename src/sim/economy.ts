@@ -344,7 +344,7 @@ export function settlementGovern(w: World, s: Settlement) {
     s.treasury -= spend;
     book(s, 'festival', -spend);
     for (const c of s._res ?? []) if (c.prof !== 'child') w.remember(c, { k: 'prosperity', v: 0.35, w: 0.5, set: s.id, txt: `Celebrated a festival in ${s.name}` });
-    if (w.rng.chance(0.25)) w.log('social', 2, `${s.name} held a grand festival${L ? ` funded by ${L.name} ${L.surname}` : ''}.`, { set: s.id, cit: L?.id });
+    if (w.rng.chance(0.25)) w.log('social', pop > 60 ? 2 : 1, `${s.name} held a grand festival${L ? ` funded by ${L.name} ${L.surname}` : ''}.`, { set: s.id, cit: L?.id });
     if (L) L.renown += 3;
   }
   // loyalty & unrest

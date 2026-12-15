@@ -10,6 +10,9 @@ import { bar, citLink, setLink, facLink, relName, esc, portrait, stat, ago } fro
 import { sparkline, SERIES } from './charts';
 import { fmt } from '../core/util';
 import { storageCap, LEDGER_LABEL, type LedgerKey } from '../sim/finance';
+import { temperament, archetype, careerTitle, socialClass, CLASSES, ESTATES, AMBITION_TEXT, type AmbitionKind } from '../sim/persona';
+import { biography, countDescendants } from '../sim/biography';
+import { inJail } from '../sim/crime';
 
 const GOAL_TEXT: Record<string, string> = {
   survive: 'Survive the hunger', wealth: 'Grow rich', family: 'Find love and start a family', mastery: 'Master their craft',
@@ -118,18 +121,14 @@ function ledgerTable(L: Record<string, number>): string {
 const TRAIT_LABEL: [keyof Citizen['traits'], string][] = [['str', 'Strength'], ['int', 'Intellect'], ['cha', 'Charisma'], ['amb', 'Ambition'], ['soc', 'Sociability'], ['agg', 'Aggression'], ['kind', 'Kindness'], ['pie', 'Piety'], ['cur', 'Curiosity']];
 const SKILL_LABEL: [keyof Citizen['skills'], string][] = [['farm', 'Labour'], ['craft', 'Craft'], ['war', 'Warfare'], ['lore', 'Lore'], ['trade', 'Trade'], ['lead', 'Leadership']];
 
-function personality(c: Citizen): string {
-  const t = c.traits;
-  const words: string[] = [];
-  if (t.kind > 0.7) words.push('kind'); else if (t.kind < 0.3) words.push('ruthless');
-  if (t.agg > 0.7) words.push('hot-tempered'); else if (t.agg < 0.25) words.push('gentle');
-  if (t.amb > 0.72) words.push('ambitious');
-  if (t.int > 0.72) words.push('clever');
-  if (t.cha > 0.72) words.push('charming');
-  if (t.pie > 0.72) words.push('devout');
-  if (t.cur > 0.72) words.push('restless');
-  if (t.soc < 0.25) words.push('reclusive'); else if (t.soc > 0.75) words.push('gregarious');
-  return words.slice(0, 4).join(', ') || 'unremarkable';
+const EDU = ['unschooled', 'lettered', 'schooled', 'learned'];
+function bioSection(w: World, id: number) {
+  return section('Biography', `<div class="bio">${biography(w, id).map((p) => `<p>${esc(p)}</p>`).join('')}</div>`);
+}
+function dreamLine(a?: { k: string; done?: number; failed?: number }) {
+  if (!a) return '';
+  const txt = AMBITION_TEXT[a.k as AmbitionKind] ?? a.k;
+  return a.done ? `<span class="pos">✓ fulfilled the dream ${txt}</span>` : a.failed ? `<span class="muted">gave up ${txt}</span>` : `dreams ${txt}`;
 }
 
 export function citizenPanel(w: World, c: Citizen): string {
@@ -147,22 +146,28 @@ export function citizenPanel(w: World, c: Citizen): string {
   }).join('');
   const mem = c.mem.slice().sort((a, b) => b.t - a.t).map((m) => `<li class="${m.v >= 0 ? 'pos' : 'neg'}"><span class="mw" style="opacity:${Math.min(1, 0.35 + m.w * 0.6)}">${m.v >= 0 ? '◆' : '◇'}</span> ${esc(m.txt)} <span class="muted">· ${ago(w, m.t)}</span></li>`).join('');
   const goalTarget = c.goal.k === 'revenge' && c.goal.target !== undefined ? ` against ${citLink(w, c.goal.target)}` : '';
-  const doing = c.army !== undefined ? 'Marching with an army' : c.migration !== undefined ? 'Travelling with settlers to new land' : c.trip ? `Trading ${c.trip.good} ${c.trip.phase === 'out' ? 'to' : 'back from'} ${setLink(w, c.trip.to)}` : c.disease ? 'Lying sick' : c.hunger > 0.5 ? 'Starving' : '';
+  const doing = inJail(w, c) ? `In prison for another ${c.jailUntil - w.tick} days` : c.army !== undefined ? 'Marching with an army' : c.migration !== undefined ? 'Travelling with settlers to new land' : c.trip ? `Trading ${c.trip.good} ${c.trip.phase === 'out' ? 'to' : 'back from'} ${setLink(w, c.trip.to)}` : c.disease ? 'Lying sick' : c.hunger > 0.5 ? 'Starving' : '';
   return `
   <div class="ph">${portrait(w, c, 72)}<div><h2>${esc(c.name)} ${esc(c.surname)}</h2>
     ${c.title ? `<div class="title">${esc(c.title)}</div>` : ''}
-    <div class="muted">${c.sex ? 'Man' : 'Woman'}, ${Math.floor(age)} · ${PROF_LABEL[c.prof]}</div>
+    <div class="muted">${c.sex ? 'Man' : 'Woman'}, ${Math.floor(age)} · ${esc(careerTitle(c) ?? PROF_LABEL[c.prof])} · ${CLASSES[socialClass(w, c)]}</div>
     <div class="muted">${s ? setLink(w, s.id) : 'on the road'} · ${facLink(w, c.faction)}</div></div></div>
-  <div class="actions"><button data-act="follow">👁 Follow</button><button data-act="bless">✨ Bless</button><button data-act="smite" class="danger">⚡ Smite</button></div>
+  <div class="actions"><button data-act="follow">👁 Follow</button><button data-act="mark" class="${w.ext.bookmarks.includes(c.id) ? 'on' : ''}">${w.ext.bookmarks.includes(c.id) ? '★ Bookmarked' : '☆ Bookmark'}</button><button data-act="tree">🌳 Family</button><button data-act="bless">✨ Bless</button><button data-act="curse">🌑 Curse</button><button data-act="smite" class="danger">⚡ Smite</button></div>
   ${doing ? `<div class="doing">${doing}</div>` : ''}
-  <div class="goal">🎯 ${GOAL_TEXT[c.goal.k]}${goalTarget}</div>
-  <div class="kv"><span>Personality</span><b>${personality(c)}</b><span>Wealth</span><b>${fmt(c.wealth)} coins</b><span>Renown</span><b>${Math.round(c.renown)}</b><span>Faith</span><b>${relName(w, c.religion)}${c.religion >= 0 ? ` (${Math.round(c.faith * 100)}%)` : ''}</b></div>
+  <div class="goal">🎯 ${GOAL_TEXT[c.goal.k]}${goalTarget}${c.ambition ? `<div class="small muted">Lifelong: ${dreamLine(c.ambition)}</div>` : ''}</div>
+  <div class="kv"><span>Character</span><b>${archetype(c)}: ${temperament(c)}</b>
+  ${c.fear ? `<span>Fears · loves</span><b>${esc(c.fear)} · ${esc(c.likes)}</b>` : ''}
+  <span>Education</span><b>${EDU[c.edu] ?? 'unschooled'}${c.mentor !== undefined ? ` · taught by ${citLink(w, c.mentor)}` : ''}</b>
+  <span>Wealth</span><b>${fmt(c.wealth)} coins · ${ESTATES[c.estate]}</b><span>Renown</span><b>${Math.round(c.renown)}</b>
+  ${c.crimes || c.notoriety > 5 ? `<span>Record</span><b class="${c.notoriety > 30 ? 'warn' : ''}">${c.crimes} crime${c.crimes === 1 ? '' : 's'} · notoriety ${Math.round(c.notoriety)}</b>` : ''}
+  <span>Faith</span><b>${relName(w, c.religion)}${c.religion >= 0 ? ` (${Math.round(c.faith * 100)}%)` : ''}</b></div>
   ${bar(c.health, 'Health', 'good')}${bar(1 - c.hunger, 'Fed', 'gold')}${bar(c.happy, 'Happiness', 'blue')}
   ${section('Traits', TRAIT_LABEL.map(([k, l]) => bar(c.traits[k], l, 'trait')).join(''))}
   ${section('Skills', SKILL_LABEL.map(([k, l]) => bar(c.skills[k] / 100, l, 'skill', String(Math.round(c.skills[k])))).join(''))}
   ${fam.length ? section('Family', `<div class="fam">${fam.join('')}</div>`) : ''}
   ${rels.length ? section('Relationships', `<ul class="list rels">${relHtml}</ul>`) : ''}
   ${mem ? section('Memories', `<ul class="list mem">${mem}</ul>`) : ''}
+  ${bioSection(w, c.id)}
   ${section('Life', `<ul class="list hist">${c.hist.slice().reverse().map((h) => `<li><span class="muted">Y${Math.floor(h.t / DAYS_PER_YEAR) + 1}</span> ${esc(h.txt)}</li>`).join('')}</ul>`)}`;
 }
 
@@ -172,9 +177,13 @@ export function deadPanel(w: World, a: ArchivedCitizen): string {
   ${a.title ? `<div class="title">${esc(a.title)}</div>` : ''}
   <div class="muted">${w.dateStr(a.born)} – ${w.dateStr(a.died)} (${Math.floor((a.died - a.born) / DAYS_PER_YEAR)} years)</div>
   <div class="muted">Died of ${esc(a.cause)} · ${facLink(w, a.faction)}</div></div></div>
+  <div class="actions"><button data-act="mark" class="${w.ext.bookmarks.includes(a.id) ? 'on' : ''}">${w.ext.bookmarks.includes(a.id) ? '★ Bookmarked' : '☆ Bookmark'}</button><button data-act="tree">🌳 Family</button></div>
+  ${a.ambition ? `<div class="goal small">${dreamLine(a.ambition)}</div>` : ''}
+  <div class="kv"><span>Renown</span><b>${Math.round(a.renown)}</b><span>Living descendants</span><b>${countDescendants(w, a.id)}</b></div>
   ${a.parents?.length ? `<div class="fam"><div><span class="muted">Parents</span> ${a.parents.map((id) => citLink(w, id)).join(', ')}</div>` : '<div class="fam">'}
   ${a.spouse !== undefined && a.spouse >= 0 ? `<div><span class="muted">Spouse</span> ${citLink(w, a.spouse)}</div>` : ''}
   ${a.children?.length ? `<div><span class="muted">Children</span> ${a.children.map((id) => citLink(w, id)).join(', ')}</div>` : ''}</div>
+  ${bioSection(w, a.id)}
   ${section('Life', `<ul class="list hist">${(a.hist ?? []).slice().reverse().map((h) => `<li><span class="muted">Y${Math.floor(h.t / DAYS_PER_YEAR) + 1}</span> ${esc(h.txt)}</li>`).join('')}</ul>`)}`;
 }
 

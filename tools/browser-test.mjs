@@ -34,10 +34,16 @@ try {
   await page.evaluate(() => { const g = window.genesis; const c = g.w.citizens.slice().sort((a, b) => b.renown - a.renown)[0]; g.select({ kind: 'citizen', id: c.id }, true); });
   await new Promise((r) => setTimeout(r, 800));
   await page.screenshot({ path: `${out}/4-citizen.png` });
+  // bookmark the citizen and open their family tree
+  await page.click('[data-act="mark"]');
+  await page.click('[data-act="tree"]');
+  await new Promise((r) => setTimeout(r, 500));
+  await page.screenshot({ path: `${out}/4b-family.png` });
+  await page.keyboard.press('Escape');
   await page.evaluate(() => { const g = window.genesis; g.r.fit(); g.setMode('political'); const f = g.w.factions.find((x) => !x.dead); g.select({ kind: 'faction', id: f.id }, true); });
   await new Promise((r) => setTimeout(r, 800));
   await page.screenshot({ path: `${out}/5-political.png` });
-  for (const [k, name] of [['g', 'charts'], ['c', 'chronicle'], ['t', 'tech'], ['r', 'diplo']]) {
+  for (const [k, name] of [['g', 'charts'], ['c', 'chronicle'], ['t', 'tech'], ['r', 'diplo'], ['p', 'people']]) {
     await page.keyboard.press(k);
     await new Promise((r) => setTimeout(r, 700));
     await page.screenshot({ path: `${out}/6-${name}.png` });
@@ -54,6 +60,8 @@ try {
   await page.keyboard.press('2');
   await new Promise((r) => setTimeout(r, 2000));
   await page.screenshot({ path: `${out}/8-after-load.png` });
+} catch (e) {
+  errors.push('TEST STEP FAILED: ' + (e?.stack ?? e));
 } finally {
   console.log('errors:', errors.length ? '\n' + errors.join('\n') : 'none');
   await browser.close();

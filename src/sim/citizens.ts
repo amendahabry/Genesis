@@ -7,6 +7,8 @@ import {
 import { housingOf, toolsBonus, wageOf, sellGoods, chooseWorkTile, tileOutputValue, findTrade, hasB, bestTileEstimate, setWorkTile } from './economy';
 import { startMigration, relocate, maybeFoundReligion, tryConvert, infect } from './society';
 import { book } from './finance';
+import { comingOfAge, schooling, checkCareer, checkAmbition, considerHome, professionAffinity, ambitionGoalBonus, socialClass, placeAppeal, fearPush } from './persona';
+import { commitTheft, considerCrime, caravanRobbery, murderTrial } from './crime';
 
 const SEASON_FARM = [0.9, 1.3, 1.25, 0.15];
 const ADULT_AGE = 14;
@@ -23,6 +25,7 @@ export function updateCitizen(w: World, c: Citizen) {
     c.profSince = w.tick;
     c.nextThink = w.tick + 1;
     w.hist(c, `Came of age${s ? ' in ' + s.name : ''}`);
+    comingOfAge(w, c, s);
   } else if (c.prof !== 'child' && c.prof !== 'elder' && age > 58 + c.traits.str * 10 && c.army === undefined && !c.trip && c.migration === undefined) {
     c.prof = 'elder';
     c.profSince = w.tick;
@@ -72,17 +75,18 @@ export function updateCitizen(w: World, c: Citizen) {
   }
 
   // ── movement ──
-  move(w, c, s);
+  const jailed = c.jailUntil > w.tick;
+  if (!jailed) move(w, c, s);
 
   // ── work ──
-  if (s && c.army === undefined && !c.trip && c.migration === undefined) work(w, c, s, age);
+  if (s && !jailed && c.army === undefined && !c.trip && c.migration === undefined) work(w, c, s, age);
   if (c.trip) tripUpdate(w, c);
 
   // ── family ──
   if (s && c.sex === 0 && c.spouse >= 0 && age >= 16 && age <= 44 && (w.tick + c.id) % BIRTH_CHECK === 0) maybeBirth(w, c, s, age);
 
   // ── social life ──
-  if (s && c.prof !== 'child' && c.migration === undefined && w.rng.chance(0.05 + c.traits.soc * 0.12)) socialize(w, c, s);
+  if (s && !jailed && c.prof !== 'child' && c.migration === undefined && w.rng.chance(0.05 + c.traits.soc * 0.12)) socialize(w, c, s);
 
   // ── deliberate (staggered) ──
   if (w.tick >= c.nextThink) {
@@ -189,7 +193,8 @@ export function productivity(w: World, c: Citizen, s: Settlement, skill: number)
 }
 
 function gain(c: Citizen, k: keyof Citizen['skills'], amt: number) {
-  c.skills[k] = Math.min(100, c.skills[k] + amt * (0.5 + c.traits.int) * (c.goal.k === 'mastery' ? 1.6 : 1));
+  // diminishing returns: the last steps to mastery take the longest
+  c.skills[k] = Math.min(100, c.skills[k] + amt * (0.5 + c.traits.int) * (c.goal.k === 'mastery' ? 1.6 : 1) * Math.max(0.12, 1.15 - c.skills[k] / 110));
 }
 
 function work(w: World, c: Citizen, s: Settlement, age: number) {
@@ -349,6 +354,7 @@ function tripUpdate(w: World, c: Citizen) {
     }
     return;
   }
+  if (t.qty > 0 && caravanRobbery(w, c, here)) { /* the cargo is gone */ }
   if (t.qty > 0) {
     const revenue = t.qty * here.price[t.good];
     const tax = revenue * here.taxRate;
@@ -441,11 +447,11 @@ function maybeBirth(w: World, c: Citizen, s: Settlement, age: number) {
   baby.faith = c.religion >= 0 ? 0.4 : 0;
   w.counters.births++;
   w.totals.births++;
-  w.hist(baby, `Born in ${s.name} to ${c.name} and ${sp.name}`);
+  w.hist(baby, `Born in ${s.name} to ${c.name} and ${sp.name}`, 'born');
   w.remember(c, { k: 'child', v: 0.7, w: 0.8, who: baby.id, txt: `Gave birth to ${baby.name}` });
   w.remember(sp, { k: 'child', v: 0.7, w: 0.8, who: baby.id, txt: `Became father of ${baby.name}` });
-  w.hist(c, `Gave birth to ${baby.name}`);
-  w.hist(sp, `Became father of ${baby.name}`);
+  w.hist(c, `Gave birth to ${baby.name}`, 'child');
+  w.hist(sp, `Became father of ${baby.name}`, 'child');
   const royal = c.title || sp.title;
   w.log('birth', royal ? 3 : 1, `${baby.name} ${baby.surname} was born in ${s.name}${royal ? `, child of ${(sp.title ? sp : c).title}` : ''}.`, { cit: baby.id, set: s.id });
 }
@@ -482,13 +488,15 @@ export function pruneRel(c: Citizen) {
   }
 }
 
-function compatibility(a: Citizen, b: Citizen) {
+function compatibility(w: World, a: Citizen, b: Citizen) {
   const ta = a.traits, tb = b.traits;
   const diff = (Math.abs(ta.agg - tb.agg) + Math.abs(ta.kind - tb.kind) + Math.abs(ta.pie - tb.pie) + Math.abs(ta.soc - tb.soc) + Math.abs(ta.cur - tb.cur)) / 5;
   let comp = 1 - diff * 1.6;
   if (a.religion >= 0 && a.religion === b.religion) comp += 0.15;
   else if (a.religion >= 0 && b.religion >= 0) comp -= 0.1;
   if (a.surname === b.surname) comp += 0.1;
+  comp -= Math.abs(socialClass(w, a) - socialClass(w, b)) * 0.08; // people marry within their station
+  if (b.notoriety > 30) comp -= 0.2;
   return comp;
 }
 
@@ -505,7 +513,7 @@ function socialize(w: World, c: Citizen, s: Settlement) {
   }
   if (!o) o = r.pick(res);
   if (!o || o === c || o.prof === 'child' || o.migration !== undefined) return;
-  const comp = compatibility(c, o);
+  const comp = compatibility(w, c, o);
   let delta = (comp - 0.45) * 14 + o.traits.cha * 5 + r.gauss() * 5;
   const prior = opinionOf(c, o.id);
   // quarrels
@@ -547,25 +555,8 @@ function socialize(w: World, c: Citizen, s: Settlement) {
     w.remember(o, { k: 'helped', v: 0.6, w: 0.6, who: c.id, txt: `${c.name} ${c.surname} helped in a time of need` });
   }
 
-  // theft
-  if (c.hunger > 0.4 && c.traits.kind < 0.35 && o.wealth > 25 && r.chance(0.15)) {
-    const taken = o.wealth * 0.3;
-    o.wealth -= taken; c.wealth += taken;
-    const caught = r.chance(0.3 + (w.fxOf(s.faction).stability > 0.1 ? 0.25 : 0));
-    if (caught) {
-      adjustRel(o, c.id, -45);
-      w.remember(o, { k: 'robbed', v: -0.6, w: 0.7, who: c.id, txt: `Robbed by ${c.name} ${c.surname}` });
-      c.renown = Math.max(0, c.renown - 5);
-      const f = w.fById.get(s.faction)!;
-      if (r.chance(0.25 + f.culture.tradition * 0.3)) {
-        w.log('social', 2, `${c.name} ${c.surname} was caught stealing and exiled from ${s.name}.`, { cit: c.id, set: s.id });
-        w.remember(c, { k: 'exile', v: -0.8, w: 1, set: s.id, txt: `Exiled from ${s.name} for theft` });
-        w.hist(c, `Exiled from ${s.name} for theft`);
-        const dest = w.nearestSettlement(s.x, s.y, (x) => x !== s && w.reachable(c.faction, s.x, s.y, x.x, x.y));
-        if (dest) relocate(w, c, dest, false);
-      }
-    }
-  }
+  // desperate opportunism: a hungry, hard-hearted person may steal from a well-off acquaintance
+  if (c.hunger > 0.4 && c.traits.kind < 0.35 && o.wealth > 25 && o.jailUntil <= w.tick && r.chance(0.15)) commitTheft(w, c, o, s);
 }
 
 export function fight(w: World, a: Citizen, b: Citizen, s: Settlement, kind: 'brawl' | 'duel') {
@@ -580,14 +571,19 @@ export function fight(w: World, a: Citizen, b: Citizen, s: Settlement, kind: 'br
   const lethal = kind === 'duel' ? 0.45 : 0.08 * win.traits.agg;
   if (lose.health <= 0.05 || r.chance(lethal)) {
     w.log('death', 3, `${win.name} ${win.surname} killed ${lose.name} ${lose.surname} in a ${kind} in ${s.name}.`, { cit: win.id, set: s.id });
-    w.hist(win, `Killed ${lose.name} ${lose.surname} in a ${kind}`);
+    w.hist(win, `Killed ${lose.name} ${lose.surname} in a ${kind}`, 'deed');
     s.unrest += 0.05;
     win.renown += kind === 'duel' ? 6 : -2;
+    const victim = `${lose.name} ${lose.surname}`;
     w.kill(lose, `slain by ${win.name} ${win.surname}`, { killer: win, quiet: true });
     if (win.goal.k === 'revenge' && win.goal.target === lose.id) {
       win.goal = { k: 'content', since: w.tick, progress: 0 };
-      w.remember(win, { k: 'feud', v: 0.3, w: 0.6, who: lose.id, txt: `Avenged against ${lose.name} ${lose.surname}` });
+      w.remember(win, { k: 'feud', v: 0.3, w: 0.6, who: lose.id, txt: `Avenged against ${victim}` });
     }
+    // duels are lawful where honour culture holds sway; any other killing is murder
+    const f = w.fById.get(s.faction);
+    const honour = kind === 'duel' && !!f && (f.culture.tradition > 0.55 || f.culture.militarism > 0.6);
+    if (!honour) murderTrial(w, win, s, victim, kind === 'brawl' ? 0.8 : 0.6);
   } else if (kind === 'brawl') {
     w.log('social', 1, `${a.name} and ${b.name} came to blows in ${s.name}.`, { cit: a.id, set: s.id });
   }
@@ -605,8 +601,16 @@ function think(w: World, c: Citizen, s: Settlement | undefined, age: number) {
   pruneRel(c);
   c.mort = mortality(age, w.fxOf(c.faction).health);
   updateHappiness(w, c, s);
+  if (c.prof === 'child' && s) schooling(w, c, s, age);
   if (c.prof === 'child' || !s || c.migration !== undefined || c.army !== undefined) return;
+  if (!c.ambition) comingOfAge(w, c, s); // worlds from older saves
+  c.notoriety *= 0.993;
+  if (c.jailUntil > w.tick) return; // nothing to decide behind bars
   chooseGoal(w, c, s, age);
+  checkCareer(w, c);
+  checkAmbition(w, c, age);
+  considerHome(w, c, s);
+  considerCrime(w, c, s);
 
   if (c.prof !== 'elder' && !c.trip && (w.tick - c.profSince > 8 || c.prof === 'idle')) chooseProfession(w, c, s);
   if ((c.prof === 'farmer' || c.prof === 'fisher' || c.prof === 'hunter' || c.prof === 'woodcutter' || c.prof === 'miner') && (c.workTile < 0 || w.T.owner[c.workTile] !== s.id || r.chance(0.1))) {
@@ -651,6 +655,12 @@ function think(w: World, c: Citizen, s: Settlement | undefined, age: number) {
       break;
   }
 
+  // fear drives some away before things get desperate
+  const push = fearPush(w, c, s);
+  if (push && r.chance(0.08 + c.traits.cur * 0.1)) {
+    const dest = pickMigrationTarget(w, c, s);
+    if (dest) { relocateFamily(w, c, dest, push); return; }
+  }
   // leave a failing home
   const young = w.tick - s.founded < DAYS_PER_YEAR * 3;
   const desperate = young ? c.hunger > 0.75 : c.hunger > 0.4 || s.famine > 0.3;
@@ -686,7 +696,7 @@ function think(w: World, c: Citizen, s: Settlement | undefined, age: number) {
 export function comfortOf(w: World, c: Citizen, s: Settlement) {
   const crowd = (s._pop ?? 1) / housingOf(w, s);
   const avgW = s.avgWealth ?? 10;
-  return clamp(0.4 * (1 - c.hunger) + 0.2 * clamp(1.5 - crowd * 0.6, 0, 1) + 0.2 * clamp(0.5 + ((c.wealth - avgW) / (avgW + 20)) * 0.5, 0, 1) + 0.1 * c.health + 0.1 * c.lux, 0, 1);
+  return clamp(0.38 * (1 - c.hunger) + 0.17 * clamp(1.5 - crowd * 0.6 + c.estate * 0.12, 0, 1) + 0.2 * clamp(0.5 + ((c.wealth - avgW) / (avgW + 20)) * 0.5, 0, 1) + 0.1 * c.health + 0.1 * c.lux + 0.05 * (c.estate / 3), 0, 1);
 }
 
 function updateHappiness(w: World, c: Citizen, s: Settlement | undefined) {
@@ -732,6 +742,7 @@ function chooseGoal(w: World, c: Citizen, s: Settlement, age: number) {
     ['explore', age < 35 ? t.cur * 0.5 : 0],
     ['content', 0.5 + t.kind * 0.3 - t.amb * 0.3],
   ];
+  for (const o of opts) o[1] += ambitionGoalBonus(c, o[0]);
   const pick = r.weighted(opts, (o) => o[1] * o[1]);
   if (pick && pick[0] !== c.goal.k) {
     c.goal = { k: pick[0], since: w.tick, progress: 0 };
@@ -782,7 +793,7 @@ function chooseProfession(w: World, c: Citizen, s: Settlement) {
   const counts = professionCounts(s, w.tick);
   const canPay = (mult: number) => s.treasury > wage * mult * 15;
   if (counts.soldier < s.desiredSoldiers && canPay(1.2)) scored.push(['soldier', wage * 1.2 * (0.4 + t.str * 0.4 + t.agg * 0.4 + (c.goal.k === 'power' ? 0.25 : 0))]);
-  if (counts.scholar < s.desiredScholars && canPay(1.1) && (s._pop ?? 0) >= 12) scored.push(['scholar', wage * 1.1 * (0.3 + t.int * 0.8 + t.cur * 0.3 + (c.goal.k === 'mastery' ? 0.2 : 0))]);
+  if (counts.scholar < s.desiredScholars && canPay(1.1) && (s._pop ?? 0) >= 12 && (c.edu >= 1 || c.skills.lore > 20)) scored.push(['scholar', wage * 1.1 * (0.3 + t.int * 0.8 + t.cur * 0.3 + (c.goal.k === 'mastery' ? 0.2 : 0))]);
   if (counts.priest < s.desiredPriests && canPay(0.9) && s.religion >= 0 && c.religion === s.religion) scored.push(['priest', wage * 0.9 * (0.2 + t.pie * 1.1 + t.cha * 0.2 + (c.goal.k === 'faith' ? 0.4 : 0))]);
   // traders
   if ((s._pop ?? 0) >= 12 && counts.merchant < (s._pop ?? 0) * 0.08 + 1) {
@@ -792,7 +803,7 @@ function chooseProfession(w: World, c: Citizen, s: Settlement) {
   scored.push(['idle', 0.5 * s.price.food]);
   let best: Profession = c.prof, bs = -Infinity;
   for (const [p, sc] of scored) {
-    const v = sc * (p === c.prof ? 1.25 : 1) * r.range(0.85, 1.15);
+    const v = sc * (p === c.prof ? 1.25 : 1) * professionAffinity(c, p) * r.range(0.85, 1.15);
     if (v > bs) { bs = v; best = p; }
   }
   if (best !== c.prof) {
@@ -824,7 +835,7 @@ export function pickMigrationTarget(w: World, c: Citizen, s: Settlement): Settle
     const f = w.fById.get(o.faction);
     const rel = o.faction === c.faction ? 25 : f?.relations[c.faction]?.state === 'war' ? -100 : (f?.relations[c.faction]?.opinion ?? 0) * 0.2;
     const crowd = (o._pop ?? 1) / housingOf(w, o);
-    const sc = o.happiness * 50 - o.famine * 60 - Math.max(0, crowd - 1) * 40 + rel - d * 0.6 + (o.religion === c.religion && c.religion >= 0 ? 10 : 0) - (f ? (1 - f.culture.openness) * 15 : 0);
+    const sc = o.happiness * 50 - o.famine * 60 - Math.max(0, crowd - 1) * 40 + rel - d * 0.6 + (o.religion === c.religion && c.religion >= 0 ? 10 : 0) - (f ? (1 - f.culture.openness) * 15 : 0) + placeAppeal(w, c, o);
     if (sc > bs) { bs = sc; best = o; }
   }
   return bs > s.happiness * 50 - s.famine * 60 + 5 ? best : undefined;
@@ -835,7 +846,7 @@ function relocateFamily(w: World, c: Citizen, dest: Settlement, reason: string) 
   const fam = [c, w.cById.get(c.spouse), ...c.children.map((id) => w.cById.get(id)).filter((k) => k && k.prof === 'child')]
     .filter((x): x is Citizen => !!x && x.home === c.home && x.army === undefined && x.migration === undefined && !x.trip);
   for (const m of fam) relocate(w, m, dest, true);
-  w.hist(c, `Moved to ${dest.name}${from ? ' from ' + from.name : ''}, ${reason}`);
+  w.hist(c, `Moved to ${dest.name}${from ? ' from ' + from.name : ''}, ${reason}`, 'moved');
   w.remember(c, { k: 'migrated', v: 0.1, w: 0.5, set: dest.id, txt: `Left ${from?.name ?? 'home'} for ${dest.name}` });
   if (fam.length >= 3 || c.title) w.log('settlement', fam.length >= 5 || c.title ? 2 : 1, `The ${c.surname} family left ${from?.name ?? 'the wilds'} for ${dest.name}, ${reason}.`, { cit: c.id, set: dest.id });
 }

@@ -111,7 +111,7 @@ export function chooseLeader(w: World, s: Settlement) {
   pick.renown += 10;
   pick.skills.lead = Math.min(100, pick.skills.lead + 5);
   pick.title = `Governor of ${s.name}`;
-  w.hist(pick, `Became governor of ${s.name}`);
+  w.hist(pick, `Became governor of ${s.name}`, 'title');
   w.remember(pick, { k: 'promoted', v: 0.6, w: 0.7, set: s.id, txt: `Chosen to lead ${s.name}` });
   w.log('politics', 2, `${pick.name} ${pick.surname} now governs ${s.name}.`, { cit: pick.id, set: s.id, fac: s.faction });
 }
@@ -156,7 +156,7 @@ function succession(w: World, f: Faction) {
   ruler.skills.lead = Math.min(100, ruler.skills.lead + 10);
   f.rulerTitle = rulerTitle(f, ruler.sex);
   ruler.title = `${f.rulerTitle} of ${f.root ?? f.name}`;
-  w.hist(ruler, `Became ${ruler.title}`);
+  w.hist(ruler, `Became ${ruler.title}`, 'reign');
   w.hist(f, `${ruler.name} ${ruler.surname} became ${f.rulerTitle}`);
   w.remember(ruler, { k: 'promoted', v: 0.8, w: 1, fac: f.id, txt: `Took the throne of the ${f.name}` });
   const prev = w.archive.get(prevId) ?? w.cById.get(prevId);
@@ -182,7 +182,7 @@ function research(w: World, f: Faction) {
     const prevEra = eraOf(f.techs.filter((x) => x !== t.id));
     if (inventor) {
       inventor.renown += first ? 35 : 12;
-      w.hist(inventor, `${first ? 'Invented' : 'Mastered'} ${t.name}`);
+      w.hist(inventor, `${first ? 'Invented' : 'Mastered'} ${t.name}`, 'deed');
     }
     w.log('discovery', first ? 4 : 3, `${t.icon} The ${f.name} ${first ? 'discovered' : 'learned'} ${t.name}${inventor ? ` thanks to the scholar ${inventor.name} ${inventor.surname}` : ''}.${first ? ' A first in the world!' : ''}`, { fac: f.id, set: f.capital, cit: inventor?.id });
     w.hist(f, `Learned ${t.name}`);
@@ -542,7 +542,7 @@ function battle(w: World, a: Army, s: Settlement) {
   const survivors = att.filter((c) => w.cById.has(c.id));
   for (const c of survivors) {
     w.remember(c, { k: attackerWins ? 'battle_won' : 'battle_lost', v: attackerWins ? 0.4 : -0.6, w: 0.8, fac: fd.id, set: s.id, txt: `${attackerWins ? 'Victory' : 'Defeat'} at ${s.name}` });
-    w.hist(c, `Fought at the battle of ${s.name} (${attackerWins ? 'victory' : 'defeat'})`);
+    w.hist(c, `Fought at the battle of ${s.name} (${attackerWins ? 'victory' : 'defeat'})`, 'war');
     if (attackerWins) c.renown += 4;
   }
   for (const c of s._res ?? []) if (w.cById.has(c.id) && c.prof !== 'child') w.remember(c, { k: 'war', v: -0.6, w: 0.8, fac: fa.id, set: s.id, txt: `The ${fa.adjective} attacked ${s.name}` });
@@ -606,7 +606,7 @@ function conquer(w: World, a: Army, s: Settlement, survivors: Citizen[], fa: Fac
   w.hist(fa, `Conquered ${s.name}`);
   w.hist(fd, `Lost ${s.name} to the ${fa.name}`);
   const gen = w.cById.get(a.soldiers[0] ?? stay[0]?.id);
-  if (gen) { gen.renown += 20; w.hist(gen, `Led the conquest of ${s.name}`); }
+  if (gen) { gen.renown += 20; w.hist(gen, `Led the conquest of ${s.name}`, 'war'); }
   if (wasCapital) fd.capital = -1;
 }
 
@@ -643,11 +643,11 @@ export function checkRevolt(w: World, s: Settlement) {
       f.culture.collectivism = clamp(f.culture.collectivism + (leaderCand.traits.kind - 0.5) * 0.3, 0, 1);
       w.log('politics', 5, `🔥 Revolution in ${s.name}! ${leaderCand.name} ${leaderCand.surname} overthrew ${old ? old.name : 'the old order'} and now rules the ${f.name}.`, { cit: leaderCand.id, fac: f.id, set: s.id });
       w.hist(f, `Revolution led by ${leaderCand.name} ${leaderCand.surname}`);
-      w.hist(leaderCand, `Led the revolution of ${s.name}`);
+      w.hist(leaderCand, `Led the revolution of ${s.name}`, 'plot');
     } else {
       const nf = splinterFaction(w, f, leaderCand, s);
       w.log('politics', 5, `🔥 ${s.name} rose in revolt! Led by ${leaderCand.name} ${leaderCand.surname}, it broke away from the ${f.name} as the ${nf.name}.`, { cit: leaderCand.id, fac: nf.id, set: s.id });
-      w.hist(leaderCand, `Led ${s.name} to independence`);
+      w.hist(leaderCand, `Led ${s.name} to independence`, 'plot');
       const ra = ensureRelation(w, f, nf);
       ra.opinion = -50;
       const ruler = w.cById.get(f.ruler);

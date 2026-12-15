@@ -4,12 +4,13 @@ import { cap, clamp, dist } from '../core/util';
 import {
   type ArchivedCitizen, type Army, type Citizen, type Climate, type EventCat, type Faction, type LifeEvent, type Memory,
   type Migration, type Plague, type Religion, type Settlement, type StatPoint, type TechEffects, type WorldEvent,
-  type WorldSettings, type Good, type Profession, type WorldExt, defaultExt, DAYS_PER_YEAR, DAYS_PER_SEASON, GOODS, BASE_PRICE, SEASONS,
+  type WorldSettings, type Good, type Profession, type WorldExt, type LifeKind, defaultExt, DAYS_PER_YEAR, DAYS_PER_SEASON, GOODS, BASE_PRICE, SEASONS,
 } from './types';
 import { Tiles, generateTerrain } from './worldgen';
 import { familyName, makeLanguage, peopleName, personName, placeName, driftLanguage } from './names';
 import { computeFx } from './tech';
 import { updateCitizen } from './citizens';
+import { comingOfAge } from './persona';
 import { settlementDaily, recomputeTerritory, settlementGovern, buildingMask } from './economy';
 import { politicsTick, ensureRelation } from './politics';
 import { societyTick } from './society';
@@ -148,9 +149,16 @@ export class World {
     if (this.fx.length > 200) this.fx.shift();
   }
 
-  hist(target: { hist: LifeEvent[] }, txt: string, max = 40) {
-    target.hist.push({ t: this.tick, txt });
-    cap(target.hist, max);
+  hist(target: { hist: LifeEvent[] }, txt: string, k?: LifeKind) {
+    target.hist.push(k ? { t: this.tick, txt, k } : { t: this.tick, txt });
+    if (target.hist.length > 48) {
+      // forget an ordinary line before a structured life event
+      // ordinary lines go first, then the least defining structured ones; birth is kept
+      let i = target.hist.findIndex((h) => !h.k);
+      if (i < 0) i = target.hist.findIndex((h) => h.k === 'war' || h.k === 'child' || h.k === 'career' || h.k === 'moved');
+      if (i < 0) i = target.hist.findIndex((h) => h.k !== 'born');
+      target.hist.splice(i, 1);
+    }
   }
 
   remember(c: Citizen, m: Omit<Memory, 't'>) {
@@ -271,7 +279,9 @@ export class World {
     c.skills.farm = r.range(5, 30); c.skills.craft = r.range(2, 20); c.skills.war = r.range(2, 25);
     c.skills.lore = r.range(0, 10); c.skills.trade = r.range(0, 12); c.skills.lead = r.range(0, 15);
     c.religion = faction.religion;
+    c.estate = r.chance(0.6) ? 1 : 0;
     this.hist(c, `Came of age among the ${faction.adjective} people`);
+    comingOfAge(this, c, this.sById.get(home));
     return c;
   }
 
@@ -280,10 +290,11 @@ export class World {
     const a: ArchivedCitizen = {
       id: c.id, name: c.name, surname: c.surname, born: c.born, died: this.tick, cause, faction: c.faction, title: c.title,
       renown: c.renown, sex: c.sex, parents: c.parents, children: c.children, spouse: c.spouse,
-      hist: notable ? c.hist.slice(-25) : c.hist.slice(-6),
+      hist: notable ? c.hist.slice() : c.hist.filter((h) => h.k).slice(-12),
+      dynasty: c.dynasty, prof: c.prof, home: c.home, ambition: c.ambition, traits: notable ? c.traits : undefined, crimes: c.crimes || undefined,
     };
     this.archive.set(c.id, a);
-    if (this.archive.size > 9000) {
+    if (this.archive.size > 20000) {
       // forget the least remembered: oldest non-notable dead
       let removed = 0;
       for (const [id, x] of this.archive) {
@@ -295,7 +306,7 @@ export class World {
   kill(c: Citizen, cause: string, opts: { killer?: Citizen; byFaction?: number; quiet?: boolean } = {}) {
     if (!this.cById.has(c.id)) return;
     const age = this.ageOf(c);
-    this.hist(c, `Died: ${cause} (age ${Math.floor(age)})`);
+    this.hist(c, `Died: ${cause} (age ${Math.floor(age)})`, 'death');
     this.archiveCitizen(c, cause);
     this.cById.delete(c.id);
     c._dead = true;
@@ -311,6 +322,9 @@ export class World {
     if (heirs.length) {
       const share = (c.wealth + c.food * 0.5) / heirs.length;
       for (const h of heirs) h.wealth += share;
+      // the family home passes to the spouse, else the eldest child living there
+      const homeHeir = heirs.filter((h) => h.home === c.home).sort((a, b) => (a.id === c.spouse ? -1 : b.id === c.spouse ? 1 : a.born - b.born))[0];
+      if (homeHeir && c.estate > homeHeir.estate) { homeHeir.estate = c.estate; if (c.estate >= 2) this.hist(homeHeir, `Inherited the family ${c.estate === 3 ? 'manor' : 'house'}`, 'home'); }
     } else {
       const s = this.sById.get(c.home);
       if (s) { s.treasury += c.wealth; book(s, 'gift', c.wealth); } // heirless estates go to the town
@@ -331,7 +345,7 @@ export class World {
       }
     }
     const sp = this.cById.get(c.spouse);
-    if (sp) { sp.spouse = -1; this.hist(sp, `Widowed when ${c.name} died`); }
+    if (sp) { sp.spouse = -1; this.hist(sp, `Widowed when ${c.name} died`, 'married'); }
     // Remove from armies & migrations.
     if (c.army !== undefined) {
       const a = this.armies.find((x) => x.id === c.army);
@@ -374,8 +388,8 @@ export class World {
     if (this.rng.chance(0.75)) w.surname = h.surname; else h.surname = w.surname;
     this.remember(a, { k: 'married', v: 0.8, w: 1, who: b.id, txt: `Married ${b.name}` });
     this.remember(b, { k: 'married', v: 0.8, w: 1, who: a.id, txt: `Married ${a.name}` });
-    this.hist(a, `Married ${b.name} ${b.surname}`);
-    this.hist(b, `Married ${a.name} ${a.surname}`);
+    this.hist(a, `Married ${b.name} ${b.surname}`, 'married');
+    this.hist(b, `Married ${a.name} ${a.surname}`, 'married');
     if (b.home !== a.home && a.home >= 0) b.home = a.home;
     const imp = a.title || b.title ? 3 : 1;
     this.log('social', imp, `${a.name} and ${b.name} ${h.surname} were wed.`, { cit: a.id, set: a.home });
@@ -529,6 +543,7 @@ export function blankCitizen(): Citizen {
     spouse: -1, parents: [], children: [], rel: new Map(), goal: { k: 'content', since: 0, progress: 0 }, mem: [], hist: [],
     disease: 0, immune: [], nextThink: 0,
     trip: undefined, army: undefined, migration: undefined, title: undefined, mort: undefined, expect: 0.5, lux: 0,
+    fear: '', likes: '', ambition: undefined, edu: 0, rank: 0, mentor: undefined, estate: 0, crimes: 0, notoriety: 0, jailUntil: 0, dynasty: undefined,
     _s: undefined, _dead: false, _i: 0,
   };
 }

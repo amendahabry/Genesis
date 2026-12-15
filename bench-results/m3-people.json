@@ -1,0 +1,21 @@
+{
+  "date": "2026-12-15T08:22:11.567Z",
+  "node": "v24.14.0",
+  "measureTicks": 120,
+  "rows": [
+    {
+      "target": 500,
+      "startPop": 502,
+      "endPop": 510,
+      "settlements": 7,
+      "map": "176x110",
+      "msPerTick": 4.185,
+      "p95": 9.86,
+      "daysPerSec": 239,
+      "saveMB": 2.56,
+      "saveMs": 83,
+      "loadMs": 20,
+      "heapMB": 32
+    }
+  ]
+}

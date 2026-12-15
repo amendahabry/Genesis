@@ -3,7 +3,8 @@ import { DAYS_PER_YEAR, type WorldSettings, type EventCat } from '../sim/types';
 import { TECHS, ERAS, TECH_BY_ID } from '../sim/tech';
 import { factionColor } from '../render/renderer';
 import { drawChart, legend, SERIES, type Series } from './charts';
-import { esc, facLink, el } from './dom';
+import { esc, facLink, el, citLink as _citLink } from './dom';
+import { familyTree, type TreeNode } from '../sim/biography';
 import { listSlots, deleteSlot, type SaveMeta } from './storage';
 import { fmt } from '../core/util';
 
@@ -215,4 +216,58 @@ export function helpDialog() {
   <h4>Your role</h4>
   <p>You are not a ruler, you are the weather. The powers on the left shape the land: bless or blight soil, bring rain or drought, raise mountains, send plagues or miracles. The people will react, and remember.</p>
   </div>`, 'narrow');
+}
+
+// ─── family tree ────────────────────────────────────────────────────────────
+
+
+
+function treeCard(w: World, n: TreeNode, self = false) {
+  const yr = (t: number) => (t < 0 ? 'before Y1' : `Y${Math.floor(t / DAYS_PER_YEAR) + 1}`);
+  const life = `${yr(n.born)} – ${n.died !== undefined ? yr(n.died) : ''}`;
+  return `<div class="tnode ${n.living ? 'alive' : 'dead'} ${self ? 'self' : ''} ${n.sex ? 'm' : 'f'}">${_citLink(w, n.id)}<div class="small muted">${n.title ? esc(n.title) + ' · ' : ''}${life}</div></div>`;
+}
+
+export function familyTreeDialog(w: World, id: number) {
+  const t = familyTree(w, id);
+  if (!t.self) return;
+  const labelsUp = ['Parents', 'Grandparents', 'Great-grandparents'];
+  const labelsDown = ['Children', 'Grandchildren', 'Great-grandchildren'];
+  const up = t.up.map((row, i) => `<div class="trow"><div class="tlab">${labelsUp[i]}</div><div class="tcards">${row.map((n) => treeCard(w, n)).join('')}</div></div>`).reverse().join('');
+  const mid = `<div class="trow center"><div class="tlab"></div><div class="tcards">${treeCard(w, t.self, true)}${t.spouse ? `<span class="tmarry">⚭</span>${treeCard(w, t.spouse)}` : ''}</div></div>`;
+  const down = t.down.map((row, i) => `<div class="trow"><div class="tlab">${labelsDown[i]}</div><div class="tcards">${row.map((g) => `<div class="tgroup">${g.kids.map((n) => treeCard(w, n)).join('')}</div>`).join('')}</div></div>`).join('');
+  const m = openModal(`Family of ${esc(t.self.name)}`, `<div class="tree">${up}${mid}${down}</div><p class="muted small">Living relatives are bright; the departed are marked †. Click a name to inspect them.</p>`, 'wide');
+  return m;
+}
+
+// ─── people: bookmarks, the renowned, search ───────────────────────────────
+export function peopleDialog(w: World) {
+  const row = (id: number) => {
+    const c = w.cById.get(id), a = w.archive.get(id);
+    const p = c ?? a;
+    if (!p) return '';
+    const life = c ? `${Math.floor(w.ageOf(c))}y` : a ? `${a.born < 0 ? 'before Y1' : `Y${Math.floor(a.born / DAYS_PER_YEAR) + 1}`} – Y${Math.floor(a.died / DAYS_PER_YEAR) + 1}` : '';
+    return `<li>${_citLink(w, id)} <span class="muted">${p.title ? esc(p.title) + ' · ' : ''}${life} · renown ${Math.round(p.renown)}</span></li>`;
+  };
+  const marks = w.ext.bookmarks.map(row).join('') || '<li class="muted">Bookmark people from their panel (☆) to keep track of them here.</li>';
+  const living = w.citizens.slice().sort((a, b) => b.renown - a.renown).slice(0, 15).map((c) => row(c.id)).join('');
+  const legends = Array.from(w.archive.values()).filter((a) => a.renown > 40).sort((a, b) => b.renown - a.renown).slice(0, 15).map((a) => row(a.id)).join('') || '<li class="muted">None yet.</li>';
+  const m = openModal('People', `
+    <div class="form"><label>Find someone<input id="pp-q" placeholder="name or surname…" autocomplete="off"></label></div>
+    <ul class="list people" id="pp-res"></ul>
+    <div class="cols2"><section class="sec"><h3>★ Bookmarked</h3><ul class="list people">${marks}</ul></section>
+    <section class="sec"><h3>Most renowned living</h3><ul class="list people">${living}</ul></section></div>
+    <section class="sec"><h3>Legends of the past</h3><ul class="list people">${legends}</ul></section>`, 'wide');
+  const q = m.querySelector('#pp-q') as HTMLInputElement;
+  const res = m.querySelector('#pp-res')!;
+  q.addEventListener('input', () => {
+    const s = q.value.trim().toLowerCase();
+    if (s.length < 2) { res.innerHTML = ''; return; }
+    const hits: number[] = [];
+    for (const c of w.citizens) if (`${c.name} ${c.surname}`.toLowerCase().includes(s)) { hits.push(c.id); if (hits.length >= 20) break; }
+    if (hits.length < 20) for (const a of w.archive.values()) if (`${a.name} ${a.surname}`.toLowerCase().includes(s)) { hits.push(a.id); if (hits.length >= 30) break; }
+    res.innerHTML = hits.map(row).join('') || '<li class="muted">No one by that name.</li>';
+  });
+  setTimeout(() => q.focus(), 0);
+  return m;
 }

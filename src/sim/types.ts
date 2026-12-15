@@ -43,8 +43,8 @@ export interface Skills {
 
 export type MemoryKind =
   | 'famine' | 'plague' | 'war' | 'battle_won' | 'battle_lost' | 'lost_kin' | 'married' | 'child'
-  | 'robbed' | 'attacked' | 'helped' | 'migrated' | 'founded' | 'disaster' | 'conquered' | 'blessed'
-  | 'friend' | 'feud' | 'prosperity' | 'converted' | 'exile' | 'revolt' | 'promoted';
+  | 'robbed' | 'attacked' | 'helped' | 'migrated' | 'founded' | 'disaster' | 'conquered' | 'blessed' | 'cursed'
+  | 'friend' | 'feud' | 'prosperity' | 'converted' | 'exile' | 'revolt' | 'promoted' | 'dream' | 'crime' | 'jailed' | 'plot';
 
 export interface Memory {
   t: number; // tick
@@ -57,7 +57,8 @@ export interface Memory {
   txt: string;
 }
 
-export interface LifeEvent { t: number; txt: string; }
+export type LifeKind = 'born' | 'edu' | 'career' | 'married' | 'child' | 'moved' | 'title' | 'crime' | 'war' | 'faith' | 'found' | 'death' | 'ambition' | 'home' | 'plot' | 'reign' | 'deed';
+export interface LifeEvent { t: number; txt: string; k?: LifeKind; }
 
 export type GoalKind = 'survive' | 'wealth' | 'family' | 'mastery' | 'power' | 'found' | 'revenge' | 'faith' | 'explore' | 'content';
 export interface Goal { k: GoalKind; target?: number; since: number; progress: number; }
@@ -101,6 +102,17 @@ export interface Citizen {
   mort?: number; // cached daily mortality, refreshed when thinking
   expect: number; // material comfort this person has grown used to (hedonic adaptation)
   lux: number; // recent enjoyment of luxuries, decays
+  fear: string; // shaped by childhood (see persona.ts)
+  likes: string;
+  ambition?: { k: string; since: number; done?: number; failed?: number };
+  edu: number; // 0 unschooled .. 3 learned
+  rank: number; // career rank in the current profession
+  mentor?: number;
+  estate: number; // 0 shared roof, 1 hut, 2 house, 3 manor
+  crimes: number;
+  notoriety: number; // 0..100, decays
+  jailUntil: number;
+  dynasty?: number;
   // transient (derived every tick, never saved)
   _s?: Settlement;
   _dead?: boolean;
@@ -276,6 +288,7 @@ export interface StatPoint {
 export interface ArchivedCitizen {
   id: number; name: string; surname: string; born: number; died: number; cause: string; faction: number;
   title?: string; renown: number; hist?: LifeEvent[]; parents?: number[]; children?: number[]; spouse?: number; sex: 0 | 1;
+  dynasty?: number; prof?: string; home?: number; ambition?: { k: string; done?: number; failed?: number }; traits?: Traits; crimes?: number;
 }
 
 export interface Climate { temp: number; rain: number; tempDrift: number; volcanic: number; }
@@ -286,13 +299,16 @@ export interface WorldSettings {
 }
 
 /** Saved state of subsystems added after save format v3. */
+export interface Dynasty { id: number; name: string; founder: number; founded: number; faction: number; prestige: number; reigns: { ruler: number; faction: number; from: number; to?: number; how: string }[]; }
 export interface WorldExt {
   bookmarks: number[]; // citizen ids the player follows
+  crimeLog: { t: number; who: number; crime: string; sentence: string; set: number }[];
+  dynasties: Dynasty[];
   /** Causal memory: latest notable event per key (e.g. "set:12:famine") as [eventId, tick]. */
   causeIdx: Record<string, [number, number]>;
   /** Events cited as causes that would otherwise fall out of the bounded logs. */
   pinned: WorldEvent[];
 }
 export function defaultExt(): WorldExt {
-  return { bookmarks: [], causeIdx: {}, pinned: [] };
+  return { bookmarks: [], crimeLog: [], dynasties: [], causeIdx: {}, pinned: [] };
 }

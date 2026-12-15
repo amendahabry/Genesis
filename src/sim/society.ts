@@ -8,6 +8,8 @@ import { splinterFaction } from './politics';
 // ─── moving between settlements ────────────────────────────────────────────
 export function relocate(w: World, c: Citizen, dest: Settlement, walk: boolean) {
   setWorkTile(w, c, -1);
+  // a home cannot be carried: it is sold for half its worth
+  if (c.estate > 0 && dest.id !== c.home) { c.wealth += [0, 12, 45, 200][c.estate]; c.estate = c.estate >= 2 ? 1 : 0; }
   const changedFaction = c.faction !== dest.faction;
   c.home = dest.id;
   c.faction = dest.faction;
@@ -99,7 +101,7 @@ export function startMigration(w: World, leader: Citizen, s: Settlement) {
     if (c.prof !== 'child' && c.prof !== 'elder') c.prof = 'idle';
   }
   w.migrations.push(m);
-  w.hist(leader, `Led ${chosen.size} settlers out of ${s.name}`);
+  w.hist(leader, `Led ${chosen.size} settlers out of ${s.name}`, 'moved');
   w.log('settlement', 3, `${leader.name} ${leader.surname} leads ${chosen.size} settlers out of ${s.name} (${m.reason}) to seek new land${independent ? ', swearing allegiance to no one' : ''}.`, { cit: leader.id, set: s.id, fac: s.faction });
 }
 
@@ -176,7 +178,7 @@ function settle(w: World, m: Migration, idx: number, giveUp = false) {
   if (f.capital < 0 || !w.sById.has(f.capital)) f.capital = s.id;
   s.leader = leader.id;
   leader.renown += 25;
-  w.hist(leader, `Founded ${s.name}`);
+  w.hist(leader, `Founded ${s.name}`, 'found');
   if (m.independent || f.ruler === leader.id) {
     f.capital = s.id;
     f.ruler = leader.id;
@@ -217,7 +219,7 @@ export function maybeFoundReligion(w: World, c: Citizen, s: Settlement) {
   c.renown += 25;
   c.goal = { k: 'faith', since: w.tick, progress: 0 };
   const why = c.mem.filter((m) => m.v < 0).sort((a, b) => b.w - a.w)[0];
-  w.hist(c, `Received a revelation and founded ${rel.name}`);
+  w.hist(c, `Received a revelation and founded ${rel.name}`, 'faith');
   w.log('religion', 4, `🔆 ${c.name} ${c.surname} of ${s.name} proclaimed ${rel.name}${why ? `, after ${why.txt.charAt(0).toLowerCase() + why.txt.slice(1)}` : ''}.${old >= 0 ? ' A schism!' : ''}`, { cit: c.id, set: s.id, fac: c.faction });
   for (const id of [c.spouse, ...c.children]) {
     const k = w.cById.get(id);
