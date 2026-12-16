@@ -187,15 +187,15 @@ void main() { gl_FragColor = vec4(vec3(mix(0.78, 0.97, uSnow)) * uBright, vA * m
     const day = smoothstep(-0.06, 0.22, Math.sin(el));
     const dusk = day * (1 - smoothstep(0.12, 0.45, Math.sin(el)));
     this.light = { day, night: 1 - smoothstep(0.0, 0.35, Math.sin(el) + 0.1), dusk };
-    sun.color.setRGB(1, mixN(0.94, 0.62, dusk), mixN(0.86, 0.38, dusk));
+    sun.color.setRGB(1, mixN(0.94, 0.56, dusk), mixN(0.86, 0.3, dusk));
     sun.intensity = 2.7 * day;
     // the moon: a cool light from high in the north-east (no shadows)
     this.moon.position.set(0.5, 1, -0.6).multiplyScalar(100);
     this.moon.intensity = 0.75 * (1 - day);
     hemi.color.setRGB(mixN(0.22, 0.84, day), mixN(0.28, 0.88, day), mixN(0.48, 0.92, day));
     hemi.groundColor.setRGB(mixN(0.08, 0.35, day), mixN(0.08, 0.31, day), mixN(0.12, 0.25, day));
-    hemi.color.lerp(new THREE.Color().setRGB(0.95, 0.7, 0.55), dusk * 0.35);
-    hemi.intensity = (pbr ? 0.35 : 1.1) * mixN(0.6, 1, day);
+    hemi.color.lerp(new THREE.Color().setRGB(0.95, 0.66, 0.5), dusk * 0.5);
+    hemi.intensity = (pbr ? 0.35 : 1.1) * mixN(0.6, 1, day) * (1 - 0.3 * dusk); // the golden hour: the low sun dominates
     // the haze: blue by day, amber at dusk, deep blue at night; whiter in the morning mist
     const mist = smoothstep(4.5, 6.5, hour) * (1 - smoothstep(7.5, 9.5, hour));
     const hz = new THREE.Color().setRGB(mixN(0.04, 0.35, day), mixN(0.06, 0.45, day), mixN(0.13, 0.55, day));

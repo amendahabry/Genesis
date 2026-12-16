@@ -562,3 +562,34 @@ body.reduce-motion *:not(.dc-bar), body.reduce-motion *::before, body.reduce-mot
 .rabroad li.neg { color: #f19a8a; }
 .rplot .bar { display: inline-block; width: 140px; margin: 0 6px; vertical-align: middle; }
 .tbl.life tr.on td { background: rgba(226,180,90,.08); }
+
+/* ─── graphics panel, benchmark, clock and photo mode ─────────────────────── */
+.modal.graphics { width: min(860px, 96vw); }
+.gx-top { margin-bottom: 10px; }
+.gx-presets { display: flex; gap: 6px; margin: 8px 0 4px; }
+.gx-presets button { flex: 1; }
+.gx-presets button.on { border-color: var(--gold); color: var(--gold-2); background: rgba(226,180,90,.12); }
+.st-grid.gx-off { opacity: .55; }
+table.gx-bench { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; margin-top: 6px; }
+table.gx-bench th, table.gx-bench td { padding: 3px 4px; text-align: right; border-bottom: 1px solid var(--line); }
+table.gx-bench thead th { color: var(--text-2); font-weight: 500; }
+table.gx-bench tbody th { text-align: left; }
+.gx-good { color: #8fd18f; } .gx-ok { color: #e2c46a; } .gx-bad { color: #e48a7a; }
+.gx-benchbar { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 50; background: rgba(12,17,28,.94); border: 1px solid var(--line-2); border-radius: 10px; padding: 8px 14px; font-size: 13px; box-shadow: 0 8px 26px rgba(0,0,0,.5); }
+#skyclock { position: absolute; top: 12px; right: 12px; z-index: 3; background: rgba(12,17,28,.78); border: 1px solid var(--line); border-radius: 16px; padding: 3px 10px; font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums; cursor: pointer; }
+#skyclock:hover { color: var(--text); border-color: var(--line-2); }
+body.photo-mode #topbar, body.photo-mode #tools, body.photo-mode #inspector, body.photo-mode #feed, body.photo-mode #minimap,
+body.photo-mode #modelegend, body.photo-mode #lifehud, body.photo-mode #guide, body.photo-mode #toasts, body.photo-mode #maptip,
+body.photo-mode #skyclock, body.photo-mode #dircap { display: none !important; }
+body.photo-mode #mapwrap { position: fixed !important; inset: 0 !important; z-index: 20; }
+#photo { display: none; }
+body.photo-mode #photo { display: block; position: absolute; left: 12px; bottom: 12px; width: 300px; z-index: 21; background: rgba(12,17,28,.9); border: 1px solid var(--line-2); border-radius: 12px; padding: 8px 12px 10px; font-size: 12.5px; box-shadow: 0 10px 30px rgba(0,0,0,.5); }
+#photo header { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+#photo header button { margin-left: auto; padding: 1px 7px; }
+#photo h5 { margin: 10px 0 4px; font-size: 12.5px; font-family: var(--serif); }
+.ph-row { display: flex; flex-direction: column; gap: 3px; padding: 4px 0; }
+.ph-row > span { display: flex; justify-content: space-between; }
+.ph-row.ph-chk { flex-direction: row; align-items: center; gap: 6px; flex-wrap: wrap; }
+.ph-row.ph-btns, #photo .ph-row:has(> select) { flex-direction: row; gap: 6px; }
+.ph-row.ph-btns button { flex: 1; }
+#photo select { flex: 1; min-width: 0; }

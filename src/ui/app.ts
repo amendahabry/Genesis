@@ -32,6 +32,7 @@ import { Renderer, type MapMode, factionColor, PROF_COLOR } from '../render/rend
 import { GlRenderer, hideGlCanvas } from '../render/gl/glRenderer';
 import { chooseEngine, loadGfx, saveGfx, PRESETS, type Gfx } from '../render/gl/quality';
 import { $, esc, toast } from './dom';
+import { graphicsDialog, PhotoMode, SkyClock } from './graphics';
 import { worldPanel, settlementPanel, citizenPanel, factionPanel, deadPanel } from './panels';
 import { historyDialog } from './history';
 import { newWorldDialog, saveLoadDialog, chartsDialog, techDialog, diplomacyDialog, peopleDialog, familyTreeDialog, dynastyDialog, helpDialog, modalOpen, closeModal } from './modals';
@@ -170,6 +171,8 @@ export class App {
       if (k === 'save') this.quickSave();
       else if (k === 'saves') this.openSaves();
       else if (k === 'settings') this.openSettings();
+      else if (k === 'graphics') graphicsDialog(this);
+      else if (k === 'photo') this.photo?.show();
       else if (k === 'help') helpDialog();
       else if (k === 'tour') this.startTour();
       else if (k === 'new') newWorldDialog((s) => this.start(s), true);
@@ -210,24 +213,46 @@ export class App {
   /** Smoothed simulation time per frame (ms). */
   simMs = 0;
 
-  setWorld(w: World, keepUndo = false) {
-    this.w = w;
-    this.momentDecade = Math.floor(w.year / MOMENT_EVERY_YEARS);
-    if (!keepUndo) { this.undoStack = []; this.renderUndo(); }
+  /** Photo mode (O) and the picture's clock on the map. */
+  photo?: PhotoMode;
+  clock?: SkyClock;
+
+  /** Makes the map's renderer for a world: the WebGL one where the browser can run it (and the settings allow), else the Canvas one. */
+  private makeRenderer(w: World) {
     const canvas = $('#map') as HTMLCanvasElement;
     const mode = this.r?.mode ?? 'terrain';
+    const layers = this.r ? { showCitizens: this.r.showCitizens, showLabels: this.r.showLabels, showRoutes: this.r.showRoutes, showWeather: this.r.showWeather } : null;
     this.r?.dispose();
-    // the WebGL renderer where the browser can run it (and the settings allow), else the Canvas one
     if (chooseEngine(loadGfx()) === 'webgl') {
       try { this.r = new GlRenderer(canvas, w); } catch (e) { console.warn('WebGL renderer unavailable, using the Canvas one', e); hideGlCanvas(); this.r = new Renderer(canvas, w); }
     } else { hideGlCanvas(); this.r = new Renderer(canvas, w); }
     this.r.mode = mode;
+    if (layers) Object.assign(this.r, layers);
     this.r.instant = this.settings.reduceMotion;
     this.r.resize();
+  }
+
+  /** Remakes the renderer for the same world (a new engine or antialiasing), keeping the camera. */
+  rebuildRenderer() {
+    if (!this.w) return;
+    const cam = { ...this.r.cam };
+    this.makeRenderer(this.w);
+    Object.assign(this.r.cam, cam);
+    this.r.clampCam();
+    this.renderModes();
+  }
+
+  setWorld(w: World, keepUndo = false) {
+    this.w = w;
+    this.momentDecade = Math.floor(w.year / MOMENT_EVERY_YEARS);
+    if (!keepUndo) { this.undoStack = []; this.renderUndo(); }
+    this.makeRenderer(w);
     this.r.fit();
     if (!this.town) this.town = new TownOverlay($('#mapwrap'), w, (id) => this.select({ kind: 'citizen', id }, true));
     else this.town.setWorld(w);
     if (!this.director) this.director = new Director($('#mapwrap'), this);
+    if (!this.photo) { this.photo = new PhotoMode(this, $('#mapwrap')); this.clock = new SkyClock($('#mapwrap'), () => this.photo?.show()); }
+    else if (this.photo.open) this.photo.close();
     else this.director.setWorld();
     if (!this.guide) this.guide = new Guide($('#mapwrap'), (m, how) => this.guideEnded(m, how));
     else this.guide.stop();
@@ -723,6 +748,8 @@ export class App {
       if (k === ' ') { e.preventDefault(); this.setSpeed(this.speed ? 0 : this.prevSpeed); }
       else if (k >= '1' && k <= '5') this.setSpeed(+k);
       else if (k === '0') this.setSpeed(0);
+      else if (k === 'escape' && this.photo?.open) this.photo.close();
+      else if (k === 'o' && !this.town?.isOpen) this.photo?.toggle();
       else if (k === 'escape' && this.town?.isOpen) this.closeTown();
       else if (k === 'v') { if (this.town?.isOpen) this.closeTown(); else this.openTown(); }
       else if (k === 'escape') {
@@ -935,6 +962,7 @@ export class App {
     if (what === 'people') peopleDialog(this.w);
     if (what === 'help') helpDialog();
     if (what === 'menu') this.openMenu();
+    if (what === 'graphics') graphicsDialog(this);
     if (what === 'save') this.openSaves();
     if (what === 'moments') momentsDialog(this.w, {
       mark: async (name) => { await recordMoment(this.w, 'marked', name, (w) => this.snapshotJson(w)); toast(`📌 Marked: ${esc(name)}`); },
@@ -1041,10 +1069,11 @@ export class App {
       const marked = [playerCitizen(this.w)?.id, this.sel.kind === 'citizen' ? this.sel.id : undefined].filter((x): x is number => x !== undefined);
       this.town.frame(t, marked);
       if (!this.town.isOpen) document.body.classList.remove('town-open');
-    } else { this.r.running = this.speed > 0; this.r.draw(t); }
+    } else { this.photo?.frame(t); this.r.running = this.speed > 0; this.r.draw(t); }
     if (t - this.lastTop > 200) {
       this.renderTop();
       this.r.drawMinimap($('#minimap') as HTMLCanvasElement);
+      this.clock?.update(this.r);
       if (this.feedDirty) this.renderFeed();
       this.lastTop = t;
     }

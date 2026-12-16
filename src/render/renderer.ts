@@ -33,6 +33,8 @@ export class Renderer {
   mode: MapMode = 'terrain';
   showCitizens = true;
   showLabels = true;
+  /** The 2D layer over a 3D view (labels, markers, banners): off for clean photographs. The Canvas renderer draws everything there, so it ignores this. */
+  drawOverlay = true;
   showRoutes = true;
   dpr = 1;
   selectedSettlement: number | null = null;
@@ -109,9 +111,12 @@ export class Renderer {
     }
   }
 
+  /** Set while a screenshot is rendered larger than the screen (pixels per CSS pixel). */
+  protected dprOverride: number | null = null;
+
   resize() {
     const r = this.canvas.getBoundingClientRect();
-    this.dpr = Math.min(2, window.devicePixelRatio || 1);
+    this.dpr = this.dprOverride ?? Math.min(2, window.devicePixelRatio || 1);
     this.labelCache?.clear();
     this.canvas.width = Math.max(1, Math.floor(r.width * this.dpr));
     this.canvas.height = Math.max(1, Math.floor(r.height * this.dpr));
@@ -254,6 +259,35 @@ export class Renderer {
   }
 
   // ─── frame ────────────────────────────────────────────────────────────────
+  /** The largest screenshot width this renderer can make (the GPU's limit, at most 8K). */
+  maxCaptureWidth() { return 7680; }
+
+  /**
+   * Renders one frame `width` pixels wide (the view as it is framed now, at a higher resolution) and returns it.
+   * `overlay`: with the map's labels, markers and banners (the interface around the map is never in it).
+   */
+  capture(width: number, overlay = true): HTMLCanvasElement {
+    const k = Math.max(0.25, Math.min(this.maxCaptureWidth(), width) / this.viewW);
+    const was = this.showLabels;
+    this.dprOverride = k;
+    try {
+      this.resize();
+      if (!overlay) this.showLabels = false;
+      this.draw(performance.now());
+      const out = document.createElement('canvas');
+      out.width = this.canvas.width; out.height = this.canvas.height;
+      this.composeCapture(out.getContext('2d')!, overlay);
+      return out;
+    } finally {
+      this.showLabels = was;
+      this.dprOverride = null;
+      this.resize();
+    }
+  }
+
+  /** Puts the frame just drawn into a screenshot. */
+  protected composeCapture(g: CanvasRenderingContext2D, _overlay: boolean) { g.drawImage(this.canvas, 0, 0); }
+
   draw(time: number) {
     const w = this.w;
     const ctx = this.ctx;
@@ -262,7 +296,7 @@ export class Renderer {
     this.frameDt = dt;
     this.animateCamera(dt);
     this.drawGround(time);
-    this.drawObjects(time, dt);
+    if (this.drawOverlay || !this.objects3d) this.drawObjects(time, dt);
   }
 
   /** The land, the sea and the map-mode overlay. */

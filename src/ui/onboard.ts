@@ -112,7 +112,7 @@ export class Tour {
 }
 
 // ─── The menu ───────────────────────────────────────────────────────────────
-export type MenuItem = 'resume' | 'save' | 'saves' | 'settings' | 'help' | 'tour' | 'new' | 'title';
+export type MenuItem = 'resume' | 'save' | 'saves' | 'settings' | 'graphics' | 'photo' | 'help' | 'tour' | 'new' | 'title';
 export function menuDialog(w: World, onPick: (k: MenuItem) => void) {
   const item = (k: MenuItem, icon: string, label: string, sub = '') => `<button data-mn="${k}"><span>${icon}</span><b>${label}</b>${sub ? `<em class="small muted">${sub}</em>` : ''}</button>`;
   const m = openModal(`☰ ${esc(w.settings.name)} <span class="muted small">· ${esc(w.season)} of year ${w.year}</span>`, `<div class="mn-list">
@@ -120,6 +120,8 @@ export function menuDialog(w: World, onPick: (k: MenuItem) => void) {
     ${item('save', '💾', 'Save now', 'Ctrl+S')}
     ${item('saves', '📂', 'Saves and files', 'load, export, import')}
     ${item('settings', '⚙', 'Settings', 'sound, motion, autosave')}
+    ${item('graphics', '🖥', 'Graphics', 'presets, quality, benchmark')}
+    ${item('photo', '📷', 'Photo mode', 'O: screenshots, camera paths')}
     ${item('help', '❔', 'How to play', 'every key, every mode')}
     ${item('tour', '🧭', 'Take the tour')}
     ${item('new', '🌍', 'New world')}

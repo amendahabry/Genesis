@@ -937,7 +937,16 @@ The brief asks for a fundamentally better-looking GENESIS: GPU rendering, detail
 - Details and the defects fixed: `docs/GRAPHICS.md`, section 8.
 - Updated at the user's request in the same private Claude artifact (version `1797453069-240d`).
 
+### Milestone 5: settings and photography (done)
+- *Graphics panel* (menu → 🖥 Graphics, `src/ui/graphics.ts`): renderer, presets and every setting, live and kept in the browser; the renderer rebuilds in place when the engine or antialiasing changes.
+- *Benchmark* in the panel: every preset at four views of the world, measured from the browser's frame callbacks with the world paused, and a suggestion; settings restored after. `tools/gfx-bench.mjs` runs it headless (UHD 630, 1024×648 map: Low to High at the 60 fps refresh except High's world view; Medium suggested).
+- *The picture's clock* on the map, and *photo mode* (O): the map alone, with or without names and borders; the hour; depth of field; PNG pictures at the screen's size up to 8K; camera paths (keys, playback, save and open as JSON).
+- *Frames for video tools*: `tools/render-path.mjs` renders a saved path over a saved world as a numbered PNG sequence with a manifest, for Remotion or HyperFrames.
+- Fixed: the WebGL view ignored the Weather layer; dusk now looks like dusk.
+- Tests: `npm test` 110/110; hashes unchanged; all ten browser tests pass (the polish test's expected menu now lists Graphics and Photo mode). The simulation was not touched.
+- Details: `docs/GRAPHICS.md`, section 9.
+
 ## Continuation point
-Project Ultra milestones 0 to 4 are done; next is milestone 5, settings and photography: a graphics panel for the presets and each setting (with the clock and the new atmosphere settings), a hardware benchmark, high-resolution and HUD-free screenshots, depth of field and camera paths (`docs/GRAPHICS.md`, section 3). Performance on integrated GPUs needs work before milestone 7 (sections 6 to 8). GENESIS 3.0: Phases 0 to 6, Ruler Mode depth, the founding-line wording, town view depth, the first steps of each mode, Ruler Mode generals, the spymaster abroad, the director-test failure, the ruler-test spymaster and war sections, the cause of the war-time falls, the self-declared war check and surviving the end of a reign in the ruler test are done. Next, in order:
+Project Ultra milestones 0 to 5 are done; next is milestone 6, the interface: typography, panels, banners and emblems, portraits, a cinematic main menu and loading screen, fullscreen, minimal-HUD and screenshot modes (`docs/GRAPHICS.md`, section 3). Performance on integrated GPUs needs work before milestone 7 (sections 6 to 9). GENESIS 3.0: Phases 0 to 6, Ruler Mode depth, the founding-line wording, town view depth, the first steps of each mode, Ruler Mode generals, the spymaster abroad, the director-test failure, the ruler-test spymaster and war sections, the cause of the war-time falls, the self-declared war check and surviving the end of a reign in the ruler test are done. Next, in order:
 1. `tools/ruler-test.mjs`: split and join still miss about 1 run in 3, when no army of six takes the field (a small realm, or a war that ends first).
 2. The old continuation items: diff-based undo; the Web Worker, following the protocol above; removing the unused `chronicleDialog`.

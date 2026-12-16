@@ -24,6 +24,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { BokehPass } from 'three/examples/jsm/postprocessing/BokehPass.js';
 import { makeDetailTexture, WorldData, BIOME_PALETTE, CANOPY } from './textures';
 import { loadGfx, type Gfx } from './quality';
 
@@ -103,12 +104,17 @@ export class GlRenderer extends Renderer {
    * runs only while the simulation does, a day in `gfx.dayLength` seconds.
    */
   hour = 13;
+  /** The clock held where it is (photo mode, the clock's control). */
+  hourHeld = false;
+  /** Depth of field for photographs: 0 off, up to 1 (a shallow, miniature-like focus on the view's centre). */
+  dof = 0;
   /** The weather and light drawn this frame (for the HUD and the benchmarks). */
   sky3d = { hour: 13, night: 0, rain: 0, snow: false, storm: 0, post: false };
   private skyPatched = new WeakSet<THREE.Material>();
   /** Materials with their own reflections of the sky (water), and their daytime strength: dimmed at night. */
   private envMats = new Map<THREE.MeshStandardMaterial, number>();
-  private post: { composer: EffectComposer; bloom: UnrealBloomPass; grade: ShaderPass; target: THREE.WebGLRenderTarget } | null = null;
+  private post: { composer: EffectComposer; bloom: UnrealBloomPass; bokeh: BokehPass; grade: ShaderPass; target: THREE.WebGLRenderTarget } | null = null;
+  private camDist = 10;
   private riverTex: THREE.DataTexture;
   uniforms: Record<string, THREE.IUniform>;
   private elevTex: THREE.DataTexture;
@@ -317,8 +323,8 @@ export class GlRenderer extends Renderer {
   }
 
   private applyScale() {
-    const dpr = Math.min(window.devicePixelRatio || 1, this.gfx.maxDpr) * this.gfx.renderScale * this.dyn.k;
-    this.stats.scale = this.gfx.renderScale * this.dyn.k;
+    const dpr = this.dprOverride ?? Math.min(window.devicePixelRatio || 1, this.gfx.maxDpr) * this.gfx.renderScale * this.dyn.k;
+    this.stats.scale = this.dprOverride ? 1 : this.gfx.renderScale * this.dyn.k;
     this.gl.setPixelRatio(dpr);
     this.sizePost();
     this.gl.setSize(this.viewW, this.viewH, false);
@@ -406,6 +412,7 @@ export class GlRenderer extends Renderer {
     // atmospheric perspective: the distance fades only where the tilted view reaches far
     fog.near = dist * 1.25;
     fog.far = dist * 4.2;
+    this.camDist = dist;
     return { tilt, dist };
   }
 
@@ -492,11 +499,12 @@ export class GlRenderer extends Renderer {
     const fit = Math.min(this.viewW / w.T.W, this.viewH / w.T.H);
     u.uTownLines.value = own && this.cam.zoom > fit * 2 ? 1 : 0;
     u.uSelRealm.value = this.selectedFaction !== null ? this.data.realmIndex.get(this.selectedFaction) ?? -1 : -1;
+    if (!this.drawOverlay) { u.uBorders.value = 0; u.uRealmAlpha.value = 0; u.uTownLines.value = 0; } // a clean photograph
     u.uLineW.value = Math.max(1.5, Math.min(3, this.cam.zoom / fit * 0.6 + 1.2)) * Math.min(2, this.dpr);
     this.updateCamera();
     // the time of day, and the weather where the camera looks
     const g = this.gfx;
-    if (this.running && g.dayLength > 0) this.hour = (this.hour + Math.min(0.25, this.frameDt) * 24 / g.dayLength) % 24;
+    if (this.running && !this.hourHeld && g.dayLength > 0) this.hour = (this.hour + Math.min(0.25, this.frameDt) * 24 / g.dayLength) % 24;
     const fog = this.scene.fog as THREE.Fog;
     const mist = this.sky.setHour(this.hour, this.sun, this.hemi, fog, this.scene.background as THREE.Color, this.scene, g.pbrTerrain);
     const light = this.sky.light;
@@ -510,7 +518,7 @@ export class GlRenderer extends Renderer {
     const cold = tHere < 0.25 || (winter > 0.4 && tHere < 0.45);
     const windV = this.forest.uniforms.uWind.value as THREE.Vector3;
     const wx = new THREE.Vector2(windV.x || 0.8, windV.y || 0.6).normalize().multiplyScalar(0.6 + smoothstep(1.2, 1.55, rainHere));
-    const wea = this.sky.update(time, true, rainHere, cold, this.cam.zoom, new THREE.Vector3(this.cam.x, this.groundY, this.cam.y), this.camera.position, this.viewW, this.viewH, g.precip, wx);
+    const wea = this.sky.update(time, this.showWeather, rainHere, cold, this.cam.zoom, new THREE.Vector3(this.cam.x, this.groundY, this.cam.y), this.camera.position, this.viewW, this.viewH, g.precip, wx);
     // haze: thicker in the morning mist and in the rain; a lightning flash lights the land
     const thick = 1 - 0.45 * mist - 0.4 * wea.amount;
     fog.near *= thick; fog.far *= Math.max(0.5, thick);
@@ -542,7 +550,7 @@ export class GlRenderer extends Renderer {
     }
     if (time - this.dataAt < 1) this.patchSky(); // once with each data refresh: materials made since get the clouds' shadows
     const t0 = performance.now();
-    const usePost = g.post === 'always' || (g.post === 'night' && light.night > 0.04);
+    const usePost = g.post === 'always' || (g.post === 'night' && light.night > 0.04) || this.dof > 0;
     if (usePost) this.renderPost(light.night, mist);
     else this.gl.render(this.scene, this.camera);
     this.sky3d.post = usePost;
@@ -557,6 +565,18 @@ export class GlRenderer extends Renderer {
 
   /** The WebGL renderer draws its weather in the scene (`Sky`); the Canvas clouds are flat and would float wrongly. */
   protected override drawSkyLayer() { /* drawn in 3D */ }
+
+  override maxCaptureWidth() {
+    const c = this.gl.capabilities as unknown as { maxTextureSize: number };
+    const rb = this.gl.getContext().getParameter(this.gl.getContext().MAX_RENDERBUFFER_SIZE) as number;
+    return Math.min(7680, c.maxTextureSize, rb);
+  }
+
+  /** A screenshot: the GPU's picture, and over it the 2D layer's labels and markers if wanted. */
+  protected override composeCapture(g: CanvasRenderingContext2D, overlay: boolean) {
+    g.drawImage(this.glCanvas, 0, 0, g.canvas.width, g.canvas.height);
+    if (overlay) g.drawImage(this.canvas, 0, 0);
+  }
 
   /** Sets the picture's clock (screenshots and the time-of-day control). */
   setHour(h: number) { this.hour = ((h % 24) + 24) % 24; }
@@ -585,6 +605,9 @@ export class GlRenderer extends Renderer {
       composer.addPass(new RenderPass(this.scene, this.camera));
       const bloom = new UnrealBloomPass(new THREE.Vector2(size.x, size.y), 0.5, 0.5, 0.9);
       composer.addPass(bloom);
+      const bokeh = new BokehPass(this.scene, this.camera, { focus: 10, aperture: 0, maxblur: 0.01 });
+      bokeh.enabled = false;
+      composer.addPass(bokeh);
       const grade = new ShaderPass({
         uniforms: { tDiffuse: { value: null }, uNight: { value: 0 }, uMist: { value: 0 }, uDusk: { value: 0 }, uAspect: { value: 1 } },
         vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
@@ -595,7 +618,7 @@ void main() {
   // night: less colour, a moonlit blue in the shadows (lit windows keep their warmth)
   vec3 col = mix(c.rgb, vec3(l) * vec3(0.72, 0.85, 1.25), uNight * 0.45 * (1.0 - smoothstep(0.4, 1.2, l)));
   col = mix(col, vec3(l), uMist * 0.12);
-  col *= mix(vec3(1.0), vec3(1.1, 0.95, 0.8), uDusk * 0.5); // the low sun's warmth
+  col *= mix(vec3(1.0), vec3(1.12, 0.94, 0.76), uDusk * 0.7); // the low sun's warmth
   // a soft vignette
   vec2 d = (vUv - 0.5) * vec2(uAspect, 1.0);
   col *= 1.0 - 0.22 * smoothstep(0.35, 0.95, length(d));
@@ -604,7 +627,7 @@ void main() {
       });
       composer.addPass(grade);
       composer.addPass(new OutputPass());
-      this.post = { composer, bloom, grade, target };
+      this.post = { composer, bloom, bokeh, grade, target };
       this.sizePost();
     }
     const p = this.post;
@@ -614,6 +637,15 @@ void main() {
     p.grade.uniforms.uMist.value = mist;
     p.grade.uniforms.uDusk.value = this.sky.light.dusk;
     p.grade.uniforms.uAspect.value = this.viewW / Math.max(1, this.viewH);
+    // depth of field: sharp at the view's centre, softer nearer and farther (the bokeh's aperture is per unit of depth)
+    p.bokeh.enabled = this.dof > 0;
+    if (this.dof > 0) {
+      const bu = p.bokeh.uniforms as Record<string, THREE.IUniform>;
+      // full blur at a share of the camera's distance nearer or farther (80% at the lightest setting, 25% at the most)
+      bu.focus.value = this.camDist;
+      bu.maxblur.value = 0.003 + this.dof * 0.011;
+      bu.aperture.value = bu.maxblur.value / Math.max(0.05, this.camDist * (0.8 - 0.55 * this.dof));
+    }
     p.composer.render();
   }
 

@@ -291,3 +291,41 @@
 **Not yet**
 - There is no on-screen clock or time-of-day control yet, and the new settings (`dayLength`, `post`, `precip`) have no panel: both come with milestone 5's settings.
 - Freezing is unchanged from milestones 1 and 2: cold seas, lakes and rivers ice over in winter.
+
+## 9. Milestone 5: settings and photography
+
+**The graphics panel** (menu → 🖥 Graphics; `src/ui/graphics.ts`)
+- The renderer (Automatic, WebGL, or the original Canvas), the five presets, and every setting: render scale, high-DPI, dynamic resolution and its target, antialiasing, texture filtering, terrain detail, shadows and their detail, wet ground, trees, the picture's day length, bloom and grade, rain and snow. Each applies as it changes and is kept in this browser; the panel says which settings differ from the preset and offers to go back to it. Changing the renderer or antialiasing rebuilds the view in place (the camera and layers stay).
+
+**The benchmark** (in the panel)
+- Pauses the world, holds the picture's clock at 13:00, and measures each preset (dynamic resolution off, the current antialiasing throughout) at four views of the current world (whole world, kingdom, town, street of its largest town): each preset settles first, then 180 frames a view are timed from the browser's frame callbacks. Shows the average and the slowest 1% for every cell, the map's size and the GPU, and suggests the highest preset that averages 50 fps with its slowest 1% at 25 fps or better everywhere (else the highest at 28 fps, with dynamic resolution). Everything is put back afterwards; Esc stops it. `tools/gfx-bench.mjs` runs it headless.
+- Measured on the UHD 630, the map 1024×648 (a 1600×900 window; frames per second, average / slowest 1%; 120 seconds in all):
+
+| Preset | World | Kingdom | Town | Street |
+|---|---|---|---|---|
+| Low | 60 / 54 | 60 / 59 | 60 / 50 | 60 / 58 |
+| Medium | 52 / 30 | 60 / 58 | 60 / 54 | 60 / 54 |
+| High | 51 / 24 | 60 / 59 | 60 / 58 | 60 / 48 |
+| Ultra | 42 / 28 | 53 / 30 | 53 / 30 | 56 / 30 |
+| Cinematic | 19 / 14 | 21 / 16 | 22 / 18 | 22 / 15 |
+
+  It suggests Medium: High misses only at the world view, by its slowest frames. At this smaller map the presets up to High reach the 60 fps refresh, where at 1080p (sections 7 and 8) they do not. A 180-frame sample's slowest 1% is two frames, so that column varies from run to run (High's world view gave 29 in an earlier run, Cinematic's averages 27 to 34).
+
+**The clock** on the map (top right, WebGL): the picture's hour with the sun or moon; ⏸ when held. A click opens photo mode.
+
+**Photo mode** (O, or the menu)
+- The map fills the window; the interface goes. Optionally without names, markers and borders.
+- The picture's hour (held while set; the simulation is not touched), and depth of field: sharp at the view's centre, softer nearer and farther (Three.js `BokehPass`, its strength scaled with the camera's distance).
+- *Pictures*: the view as framed, rendered again at the screen's size, twice it, 4K or 8K wide (as far as the GPU allows), saved as PNG. The renderer draws one frame at the higher pixel ratio (labels and lines scale with it) and composes the GPU picture with the 2D layer if wanted.
+- *Camera paths*: keys (the view and its hour) added where the camera is, played back on a smooth curve (Catmull-Rom through the keys, the zoom eased in its logarithm, the hour the short way round the clock), at 1 to 12 seconds between keys; saved and opened as JSON (`genesis-camera-path`, version 1, with the world's name, seed, year and day).
+- *Frames for video tools*: `node tools/render-path.mjs <world.json> <path.json> <outdir> [--fps 30] [--width 1920] [--view 1920x1080] [--overlay]` renders the path over a saved world, paused, as `frame-00001.png`… with a `manifest.json` (fps, size, frame count, the path and the world). Remotion takes the sequence as images (`staticFile` and `<Img>` per frame, or ffmpeg into a video); HyperFrames as an image-sequence clip. Checked with a 2-key dusk-to-night path: 21 frames at 5 fps in 15 seconds.
+
+**Defects found in the screenshots and fixed**
+- Depth of field blurred the whole view: the aperture reached full blur half a tile from the focus. It now reaches it at 25 to 80% of the camera's distance.
+- The benchmark's first view of each preset caught that preset's start-up work (trees and towns rebuilt), and one slow frame ruled out Medium and High; each preset now settles before it is measured.
+- Dusk barely differed from day: the sky's fill light outshone the low sun. The golden hour now dims the fill and warms the sun and the grade.
+- The WebGL view drew its weather with the Weather layer off.
+
+**Not yet**
+- Depth of field ignores the trees' and buildings' growth when far away (the depth pass draws them at their true size); in close views, where it matters, they are at their true size anyway.
+- A recorded video in the browser itself (the frames are rendered by the tool).

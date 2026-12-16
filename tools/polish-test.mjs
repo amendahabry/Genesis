@@ -112,7 +112,7 @@ try {
   await page.keyboard.press('Escape');
   await wait(300);
   const menu = await page.$$eval('.modal.menu [data-mn]', (b) => b.map((x) => x.dataset.mn));
-  check(menu.join() === 'resume,save,saves,settings,help,tour,new,title', 'Esc with nothing to cancel opens the menu');
+  check(menu.join() === 'resume,save,saves,settings,graphics,photo,help,tour,new,title', 'Esc with nothing to cancel opens the menu');
   await page.screenshot({ path: `${out}/p5-menu.png` });
   await page.click('[data-mn="settings"]');
   await wait(300);
