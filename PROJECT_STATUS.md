@@ -59,7 +59,8 @@ All numbers below were measured on this machine (Windows 11, Node via `tsx`, Edg
 | 20895d1 | Director Mode: a town shot whose town empties is shown on the map (the rare director-test failure) |
 | 8a25990 | `tools/ruler-test.mjs`: the spymaster section no longer depends on chance deaths and tiny realms |
 | 2ab2d4b | `tools/ruler-test.mjs`: the march, terms, split and join run far more often; a dead spymaster can be replaced at once |
-| (this commit) | Why the throne falls in the test's war; a throne lost with its capital now says so |
+| fa3e70e | Why the throne falls in the test's war; a throne lost with its capital now says so |
+| (this commit) | The self-declared war: not the civil war; the test's check now matches by realm, not name |
 
 ## Features by area
 
@@ -857,7 +858,16 @@ The war in `tools/ruler-test.mjs` was reproduced in Node over 53 worlds. The tes
 
 **Unexplained, once in about 140 runs.** The Court tab offered a spymaster candidate the council then refused ("cannot serve"). Over 120 Court views in three worlds, every candidate offered met the rule's conditions, and the council pauses the world. So the list should not go stale, and the cause is not found. The check now prints the refused person's state.
 
+## The self-declared war: not the civil war (investigated)
+In one batch of 20 `tools/ruler-test.mjs` runs, twice the player's realm "declared war on its own" during the test's two quiet years. The text was not recorded. The question was whether this is the civil war after a failed coup.
+- *The paths.* Five places in the simulation declare war. The AI's war decisions, punishing a rebellion, restoring the realm and pressing a claim all skip the player's realm. The player's own decree is reachable only from the council's war button; the game raises no browser dialog that could start one (the only `confirm` is for abdication), and unanswered requests never declare war. The civil war after a failed coup is not skipped: it is logged as the realm declaring war on its rebels.
+- *Measured: not the civil war.* Over 120 ruler-held worlds for 6 years each (625 reign-years), with the test's 36% tax and highest levy, the player's realm declared no war at all, civil or other. A civil war needs a failed coup whose leader holds a town other than the capital, with a plot past 55% of the loyal strength.
+- *Not a gap in rule.* `playerRealm()` could, in principle, be undefined for a while and then return (a ruler whose capital is taken and later retaken), letting the AI govern in between. Over 81 reigns at war for 720 days each, the realm stopped being the player's 49 times and never became theirs again. In the one self-declared war seen, the realm's ruler had been executed a year before, so the AI rightly governed it.
+- *The check itself.* It matched wars by the realm's *name*. Splinter realms take random names from a drifted language with no check against names in use (in 60 worlds, no two living realms shared a name), and realms are renamed as they grow. A name can therefore be shared or change, counting another realm's war or missing ours. The check now matches the declaring realm's id, which `declareWar` records on the event, and quotes the text. In 10 runs after the change, the 8 that reached it passed; the other 2 lost their throne earlier to the ruler's natural death.
+
+**Conclusion.** The two failures are not explained by any path found, and they have not recurred in 118 runs since. A name collision is possible but unproven. If it recurs, the check will now quote the event.
+
 ## Continuation point
-GENESIS 3.0: Phases 0 to 6, Ruler Mode depth, the founding-line wording, town view depth, the first steps of each mode, Ruler Mode generals, the spymaster abroad, the director-test failure, the ruler-test spymaster and war sections, and the cause of the war-time falls are done. Next, in order:
-1. Whether the realm declaring war by itself (2 runs in 68, none since) is the civil war after a failed coup; the rare general-check and spymaster-candidate failures, using what they now print.
+GENESIS 3.0: Phases 0 to 6, Ruler Mode depth, the founding-line wording, town view depth, the first steps of each mode, Ruler Mode generals, the spymaster abroad, the director-test failure, the ruler-test spymaster and war sections, the cause of the war-time falls and the self-declared war check are done. Next, in order:
+1. `tools/ruler-test.mjs`: survive a natural death of the ruler before the war sections (2 runs in 10 in the latest batch: a wound, a fall); the rare general-check and spymaster-candidate failures, using what they now print.
 2. The old continuation items: diff-based undo; the Web Worker, following the protocol above; removing the unused `chronicleDialog`.

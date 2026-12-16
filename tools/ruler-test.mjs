@@ -426,7 +426,7 @@ try {
   // 8. the court does not decide for the player: run two years and look for wars the realm declared by itself
   const mark = await page.evaluate(() => window.genesis.w.events.at(-1)?.id ?? 0);
   await steps(page, 240);
-  const ownWars = await page.evaluate((mark) => { const w = window.genesis.w; const f = w.playerRealm(); return f ? w.events.filter((e) => e.id > mark && e.txt.startsWith(`⚔️ The ${f.name} declared war`)).map((e) => `Y${Math.floor(e.t / 120)} ${e.txt}`) : null; }, mark);
+  const ownWars = await page.evaluate((mark) => { const w = window.genesis.w; const f = w.playerRealm(); return f ? w.events.filter((e) => e.id > mark && e.fac === f.id && e.cat === 'war' && e.txt.startsWith('⚔️ The ') && e.txt.includes(' declared war on ')).map((e) => `Y${Math.floor(e.t / 120)} ${e.txt}`) : null; }, mark); // by the declaring realm's id, as declareWar records it: a name can be shared or change
   const own = ownWars ? ownWars.length : -1;
   check(own <= 0, `the realm declared no war on its own (${own < 0 ? 'throne lost meanwhile' : own}${own > 0 ? `: ${ownWars.join(' | ')}` : ''})`);
 
