@@ -915,6 +915,7 @@ The brief asks for a fundamentally better-looking GENESIS: GPU rendering, detail
 - *Trees* (`src/render/gl/trees.ts`): instanced broadleaves, conifers, palms and acacias by biome, as many as the simulation's wood, thinned by fields and roads, rebuilt as forests are felled and regrow. Autumn colours, bare snowy twigs in winter, snow on conifers, and a sway that strengthens in the simulation's storms. Each preset caps the count (6,000 to 80,000).
 - *Roads* drawn as linked worn paths with ruts close up, replacing a lattice of stripes.
 - Details, the defects found in the screenshots and fixed, and the measurements are in `docs/GRAPHICS.md`, section 6.
+- Republished at the user's request to the same private Claude artifact (version `1797430998-56d6`).
 - *Measured* on the Intel UHD 630 at 1080p, paused, High preset: 23 to 27 fps at full detail; with dynamic resolution, 53 fps at the world and kingdom views, 45 at the town and 42 at street level, at the 0.6 scale floor. That is 10 to 25% below milestone 1. 60 fps is not reached on this GPU at 1080p.
 - Tests: `npm test` 110/110; the 40-year hashes are unchanged (`e81e2471`, `d3d50f73`, `6b51f561`); the browser, guide, mortal, town, abroad, powers, polish, replay, ruler and director tests pass. The simulation was not touched.
 
