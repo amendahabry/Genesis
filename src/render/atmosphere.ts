@@ -108,7 +108,7 @@ export class Atmosphere {
   }
 
   /** Cloud cover from the simulated rain field. */
-  private refreshClouds() {
+  refreshClouds() {
     const w = this.w, T = w.T;
     const key = Math.floor(w.tick / 3);
     if (key === this.cloudKey) return;

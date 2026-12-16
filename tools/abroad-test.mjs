@@ -45,7 +45,9 @@ try {
     return ids.sort((a, b) => score(b) - score(a))[0];
   });
   await page.evaluate((id) => document.querySelector(`.modal [data-realm-pick="${id}"]`).click(), pick);
-  await wait(900);
+  // wait for the throne itself (a fixed wait failed about 1 run in 4 under the heavier WebGL frames)
+  await page.waitForFunction(() => !!window.genesis.w.playerRealm?.(), { timeout: 10000 }).catch(() => {});
+  await wait(300);
   await page.evaluate(() => { const g = window.genesis; g.setSpeed(0); const f = g.w.playerRealm(); g.w.sById.get(f.capital).treasury = 2000; });
   check(!(await lost(page)), 'a throne was taken');
 

@@ -29,6 +29,8 @@ const POWER_GROUPS = ['Observe', 'Nature', 'Terrain', 'Climate', 'Grace', 'Wrath
 const UNDO_DEPTH = 4;
 import { ERAS, eraOf } from '../sim/tech';
 import { Renderer, type MapMode, factionColor, PROF_COLOR } from '../render/renderer';
+import { GlRenderer, hideGlCanvas } from '../render/gl/glRenderer';
+import { chooseEngine, loadGfx, saveGfx, PRESETS, type Gfx } from '../render/gl/quality';
 import { $, esc, toast } from './dom';
 import { worldPanel, settlementPanel, citizenPanel, factionPanel, deadPanel } from './panels';
 import { historyDialog } from './history';
@@ -64,6 +66,16 @@ const CAT_ICON: Record<EventCat, string> = { birth: '👶', death: '⚰️', soc
 export class App {
   w!: World;
   r!: Renderer;
+  /** Graphics settings: read them, or change them (live where the renderer can; `save` keeps them for next time). */
+  gfx = {
+    get: (): Gfx => (this.r instanceof GlRenderer ? { ...this.r.gfx } : loadGfx()),
+    apply: (p: Partial<Gfx>, save = false) => {
+      const next: Gfx = { ...this.gfx.get(), ...(p.preset ? PRESETS[p.preset] : {}), ...p };
+      if (this.r instanceof GlRenderer) this.r.applyGfx(next);
+      if (save) saveGfx(next);
+      return next;
+    },
+  };
   speed = 2;
   prevSpeed = 2;
   acc = 0;
@@ -204,7 +216,11 @@ export class App {
     if (!keepUndo) { this.undoStack = []; this.renderUndo(); }
     const canvas = $('#map') as HTMLCanvasElement;
     const mode = this.r?.mode ?? 'terrain';
-    this.r = new Renderer(canvas, w);
+    this.r?.dispose();
+    // the WebGL renderer where the browser can run it (and the settings allow), else the Canvas one
+    if (chooseEngine(loadGfx()) === 'webgl') {
+      try { this.r = new GlRenderer(canvas, w); } catch (e) { console.warn('WebGL renderer unavailable, using the Canvas one', e); hideGlCanvas(); this.r = new Renderer(canvas, w); }
+    } else { hideGlCanvas(); this.r = new Renderer(canvas, w); }
     this.r.mode = mode;
     this.r.instant = this.settings.reduceMotion;
     this.r.resize();

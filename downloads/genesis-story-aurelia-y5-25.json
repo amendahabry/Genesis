@@ -5,8 +5,8 @@
  "title": "Aurelia: years 5 to 25",
  "world": {
   "name": "Aurelia",
-  "seed": 234298408,
-  "code": "G1.Aurelia.3vhtt4.176x110.7.0.100.100.100.100.0.0.100"
+  "seed": 367717572,
+  "code": "G1.Aurelia.62xgp0.176x110.7.0.100.100.100.100.0.0.100"
  },
  "source": "history",
  "range": {
@@ -18,7 +18,7 @@
  "fps": 30,
  "width": 1920,
  "height": 1080,
- "durationInFrames": 4311,
+ "durationInFrames": 5463,
  "scenes": [
   {
    "id": "o480",
@@ -29,11 +29,11 @@
    "importance": 3,
    "title": "Aurelia",
    "lines": [
-    "160 people lived in 9 settlements, under 8 peoples."
+    "182 people lived in 10 settlements, under 7 peoples."
    ],
    "why": [],
    "context": [],
-   "narration": "Spring of year 5. 160 people lived in 9 settlements, under 8 peoples.",
+   "narration": "Spring of year 5. 182 people lived in 10 settlements, under 7 peoples.",
    "camera": {
     "x": 88,
     "y": 55,
@@ -47,380 +47,413 @@
    "durationInFrames": 210
   },
   {
-   "id": "e412",
+   "id": "e411",
    "kind": "event",
-   "t": 510,
-   "date": "Summer, Year 5",
-   "category": "economy",
-   "importance": 4,
-   "title": "Famine · Jya League",
-   "lines": [
-    "📉 Hard times in the Jya League: output per person fell 17% in a year, with famine in Tsauabad."
-   ],
-   "why": [
-    {
-     "id": 392,
-     "t": 461,
-     "date": "Winter, Year 4",
-     "txt": "Famine grips Tsauabad. The granaries are empty."
-    }
-   ],
-   "context": [
-    "The Jya League then counted 35 people."
-   ],
-   "narration": "Summer of year 5. Hard times in the Jya League: output per person fell 17% in a year, with famine in Tsauabad. Earlier, in the winter of year 4: Famine grips Tsauabad. The granaries are empty. The Jya League then counted 35 people.",
-   "camera": {
-    "x": 120.5,
-    "y": 32.5,
-    "zoom": 9,
-    "view": "town",
-    "settlement": 139
-   },
-   "cast": [],
-   "events": [
-    412
-   ],
-   "seconds": 18.5,
-   "from": 210,
-   "durationInFrames": 555
-  },
-  {
-   "id": "e445",
-   "kind": "event",
-   "t": 600,
-   "date": "Spring, Year 6",
+   "t": 480,
+   "date": "Spring, Year 5",
    "category": "religion",
    "importance": 4,
-   "title": "Conversion · Shaphi Tribe",
+   "title": "Conversion · Staustshoagra",
    "lines": [
-    "The Shaphi Tribe adopted the Way of Stoultshuesteos as its faith."
+    "The Shidri Tribe adopted the Jauthauseos Mysteries as its faith."
    ],
    "why": [],
    "context": [
-    "The Shaphi Tribe then counted 27 people."
+    "The realm then counted 24 people."
    ],
-   "narration": "Spring of year 6. The Shaphi Tribe adopted the Way of Stoultshuesteos as its faith. The Shaphi Tribe then counted 27 people.",
+   "narration": "Year 5, spring. The Shidri Tribe adopted the Jauthauseos Mysteries as its faith. The realm then counted 24 people.",
    "camera": {
-    "x": 66.5,
-    "y": 80.5,
+    "x": 164.5,
+    "y": 36.5,
     "zoom": 8,
     "view": "map",
-    "settlement": 171
+    "settlement": 87
    },
    "cast": [],
    "events": [
-    445
-   ],
-   "seconds": 10.5,
-   "from": 765,
-   "durationInFrames": 315
-  },
-  {
-   "id": "e470",
-   "kind": "event",
-   "t": 692,
-   "date": "Winter, Year 6",
-   "category": "religion",
-   "importance": 4,
-   "title": "A new faith · Funtsuora",
-   "lines": [
-    "🔆 Puerouia Soaiis of Funtsuora proclaimed the Children of Poaudrouun, after living through the famine in Funtsuora."
-   ],
-   "why": [],
-   "context": [
-    "The realm then counted 23 people."
-   ],
-   "narration": "Winter of year 6. Puerouia Soaiis of Funtsuora proclaimed the Children of Poaudrouun, after living through the famine in Funtsuora. The realm then counted 23 people.",
-   "camera": {
-    "x": 140.5,
-    "y": 62.5,
-    "zoom": 8,
-    "view": "town",
-    "settlement": 51
-   },
-   "cast": [
-    {
-     "id": 67,
-     "name": "Puerouia Soaiis",
-     "role": "subject",
-     "alive": false
-    }
-   ],
-   "events": [
-    470
-   ],
-   "seconds": 12,
-   "from": 1080,
-   "durationInFrames": 360
-  },
-  {
-   "id": "e524",
-   "kind": "event",
-   "t": 967,
-   "date": "Spring, Year 9",
-   "category": "politics",
-   "importance": 4,
-   "title": "Conspiracy",
-   "lines": [
-    "Conspirators led by Nyuestuean Nyuezougreis moved against Gretsaa Lietsiin.",
-    "The coup of Nyuestuean Nyuezougreis against Gretsaa Lietsiin failed."
-   ],
-   "why": [],
-   "context": [
-    "The realm then counted 23 people."
-   ],
-   "narration": "Year 9, spring. Conspirators led by Nyuestuean Nyuezougreis moved against Gretsaa Lietsiin. The coup of Nyuestuean Nyuezougreis against Gretsaa Lietsiin failed. The realm then counted 23 people.",
-   "camera": {
-    "x": 77.11179040970858,
-    "y": 50.87910538103091,
-    "zoom": 7,
-    "view": "map"
-   },
-   "cast": [
-    {
-     "id": 27,
-     "name": "Nyuestuean Nyuezougreis",
-     "role": "subject",
-     "alive": false
-    }
-   ],
-   "events": [
-    523,
-    524
-   ],
-   "seconds": 12.4,
-   "from": 1440,
-   "durationInFrames": 372
-  },
-  {
-   "id": "e567",
-   "kind": "event",
-   "t": 1107,
-   "date": "Spring, Year 10",
-   "category": "death",
-   "importance": 4,
-   "title": "Famine",
-   "lines": [
-    "Governor of Groaton Krasuo Zhuirnshaio died at 37: starvation."
-   ],
-   "why": [],
-   "context": [
-    "The realm then counted 17 people."
-   ],
-   "narration": "Spring of year 10. Governor of Groaton Krasuo Zhuirnshaio died at 37: starvation. The realm then counted 17 people.",
-   "camera": {
-    "x": 70.30297730863094,
-    "y": 32.98303223662079,
-    "zoom": 9,
-    "view": "town",
-    "settlement": 535
-   },
-   "cast": [
-    {
-     "id": 183,
-     "name": "Krasuo Zhuirnshaio",
-     "role": "subject",
-     "alive": false
-    }
-   ],
-   "events": [
-    567
+    411
    ],
    "seconds": 9.3,
-   "from": 1812,
+   "from": 210,
    "durationInFrames": 279
   },
   {
-   "id": "e600",
+   "id": "e497",
    "kind": "event",
-   "t": 1261,
-   "date": "Autumn, Year 11",
-   "category": "settlement",
-   "importance": 4,
-   "title": "A new town · Stueshai Tribe",
+   "t": 645,
+   "date": "Summer, Year 6",
+   "category": "politics",
+   "importance": 5,
+   "title": "Power · Yeyae Commune",
    "lines": [
-    "🏕️ Broaith Nyuezougreis founded Tsuendvuburg, birthplace of the Stueshai Tribe."
+    "⚖️ The Yeyae Tribe became a republic: in hard times, merchants and commoners demanded a say. Succession: the citizens vote.",
+    "The Yeyae Tribe proclaims itself the Yeyae Commune.",
+    "🗳️ The Yeyae Commune held an election: Grailtsha Steichaea won with 100% of the vote."
    ],
    "why": [],
-   "context": [],
-   "narration": "Year 11, autumn. Broaith Nyuezougreis founded Tsuendvuburg, birthplace of the Stueshai Tribe.",
+   "context": [
+    "The Yeyae Commune then counted 7 people."
+   ],
+   "narration": "Year 6, summer. The Yeyae Tribe became a republic: in hard times, merchants and commoners demanded a say. Succession: the citizens vote. The Yeyae Tribe proclaims itself the Yeyae Commune. The Yeyae Commune held an election: Grailtsha Steichaea won with 100% of the vote. The Yeyae Commune then counted 7 people.",
    "camera": {
-    "x": 96.5,
-    "y": 82.5,
-    "zoom": 11,
+    "x": 127.5,
+    "y": 57.5,
+    "zoom": 7,
     "view": "town",
-    "settlement": 599
-   },
-   "cast": [
-    {
-     "id": 504,
-     "name": "Broaith Nyuezougreis",
-     "role": "subject",
-     "alive": false
-    }
-   ],
-   "events": [
-    600
-   ],
-   "seconds": 6.6,
-   "from": 2091,
-   "durationInFrames": 198
-  },
-  {
-   "id": "e670",
-   "kind": "event",
-   "t": 1589,
-   "date": "Spring, Year 14",
-   "category": "settlement",
-   "importance": 4,
-   "title": "A new town · Qeibou Tribe",
-   "lines": [
-    "🏕️ Jauqeiia Muekreiin founded Hevia, birthplace of the Qeibou Tribe.",
-    "Jauqeiia Muekreiin fulfilled a lifelong dream: to grow rich."
-   ],
-   "why": [],
-   "context": [],
-   "narration": "Spring of year 14. Jauqeiia Muekreiin founded Hevia, birthplace of the Qeibou Tribe. Jauqeiia Muekreiin fulfilled a lifelong dream: to grow rich.",
-   "camera": {
-    "x": 113.5,
-    "y": 37.5,
-    "zoom": 11,
-    "view": "town",
-    "settlement": 669
+    "settlement": 347
    },
    "cast": [
     {
      "id": 146,
-     "name": "Jauqeiia Thauxeia",
-     "role": "subject",
-     "alive": true
-    }
-   ],
-   "events": [
-    670,
-    675
-   ],
-   "seconds": 10.5,
-   "from": 2289,
-   "durationInFrames": 315
-  },
-  {
-   "id": "e745",
-   "kind": "event",
-   "t": 2010,
-   "date": "Winter, Year 17",
-   "category": "war",
-   "importance": 5,
-   "title": "War is declared",
-   "lines": [
-    "⚔️ The Poashri Tribe declared war on the Qeibou Tribe (religious zeal)."
-   ],
-   "why": [],
-   "context": [
-    "The realm then counted 32 people."
-   ],
-   "narration": "Year 17, winter. The Poashri Tribe declared war on the Qeibou Tribe (religious zeal). The realm then counted 32 people.",
-   "camera": {
-    "x": 113.5,
-    "y": 37.5,
-    "zoom": 9,
-    "view": "map",
-    "settlement": 669
-   },
-   "cast": [],
-   "events": [
-    745
-   ],
-   "seconds": 9.7,
-   "from": 2604,
-   "durationInFrames": 291
-  },
-  {
-   "id": "e813",
-   "kind": "event",
-   "t": 2445,
-   "date": "Summer, Year 21",
-   "category": "politics",
-   "importance": 5,
-   "title": "Power · Poashri Commune",
-   "lines": [
-    "⚖️ The Poashri Tribe became a republic: in hard times, merchants and commoners demanded a say. Succession: the citizens vote.",
-    "The Poashri Tribe proclaims itself the Poashri Commune.",
-    "🗳️ The Poashri Commune held an election: Voustpun Phauai won with 50% of the vote, ahead of Vioaa Tsapueus (33%). The sitting Elder was voted out after hard times."
-   ],
-   "why": [
-    {
-     "id": 739,
-     "t": 1980,
-     "date": "Autumn, Year 17",
-     "txt": "📉 Hard times in the Poashri Tribe: output per person fell 16% in a year."
-    }
-   ],
-   "context": [
-    "The Poashri Commune then counted 11 people."
-   ],
-   "narration": "Year 21, summer. The Poashri Tribe became a republic: in hard times, merchants and commoners demanded a say. Succession: the citizens vote. The Poashri Tribe proclaims itself the Poashri Commune. The Poashri Commune held an election: Voustpun Phauai won with 50% of the vote, ahead of Vioaa Tsapueus (33%). The sitting Elder was voted out after hard times. Earlier, in the autumn of year 17: Hard times in the Poashri Tribe: output per person fell 16% in a year. The Poashri Commune then counted 11 people.",
-   "camera": {
-    "x": 140.5,
-    "y": 62.5,
-    "zoom": 7,
-    "view": "town",
-    "settlement": 51
-   },
-   "cast": [
-    {
-     "id": 63,
-     "name": "Voustpun Phauai",
+     "name": "Grailtsha Steichaea",
      "role": "also",
      "alive": false
     }
    ],
    "events": [
-    813,
-    814,
-    815
+    497,
+    498,
+    499
    ],
-   "seconds": 24,
-   "from": 2895,
-   "durationInFrames": 720
+   "seconds": 21.6,
+   "from": 489,
+   "durationInFrames": 648
   },
   {
-   "id": "e873",
+   "id": "e576",
    "kind": "event",
-   "t": 2877,
-   "date": "Winter, Year 24",
-   "category": "discovery",
+   "t": 851,
+   "date": "Spring, Year 8",
+   "category": "death",
    "importance": 4,
-   "title": "Discovery · Fohoa Tribe",
+   "title": "Famine · Qouxo Tribe",
    "lines": [
-    "⛏️ The Fohoa Tribe discovered Mining thanks to the scholar Hoskiaus Gaigaeraeum. A first in the world!"
+    "Chief of Qouxo Faem Jaelouia died at 27: starvation.",
+    "Bouel Jaelouia becomes Chieftess of the Qouxo Tribe, succeeding Faem (acclaimed as the strongest)."
    ],
    "why": [],
    "context": [
-    "The Fohoa Tribe then counted 56 people."
+    "The Qouxo Tribe then counted 5 people."
    ],
-   "narration": "Year 24, winter. The Fohoa Tribe discovered Mining thanks to the scholar Hoskiaus Gaigaeraeum. A first in the world! The Fohoa Tribe then counted 56 people.",
+   "narration": "Spring of year 8. Chief of Qouxo Faem Jaelouia died at 27: starvation. Bouel Jaelouia becomes Chieftess of the Qouxo Tribe, succeeding Faem (acclaimed as the strongest). The Qouxo Tribe then counted 5 people.",
    "camera": {
-    "x": 6.5,
-    "y": 38.5,
+    "x": 119.4377162644626,
+    "y": 42.41313085482086,
+    "zoom": 9,
+    "view": "town",
+    "settlement": 553
+   },
+   "cast": [
+    {
+     "id": 4,
+     "name": "Faem Jaelouia",
+     "role": "subject",
+     "alive": false
+    },
+    {
+     "id": 11,
+     "name": "Bouel Jaelouia",
+     "role": "also",
+     "alive": false
+    }
+   ],
+   "events": [
+    576,
+    578
+   ],
+   "seconds": 15.1,
+   "from": 1137,
+   "durationInFrames": 453
+  },
+  {
+   "id": "e633",
+   "kind": "event",
+   "t": 1005,
+   "date": "Summer, Year 9",
+   "category": "politics",
+   "importance": 5,
+   "title": "Power · Stoskian",
+   "lines": [
+    "⚖️ The Gouskae Chiefdom became a republic: in hard times, merchants and commoners demanded a say. Succession: the citizens vote.",
+    "The Gouskae Chiefdom proclaims itself the Gouskae League.",
+    "🗳️ The Gouskae League held an election: Naeya Zugramaia won with 60% of the vote, ahead of Mougouia Staengpaeir (30%). The sitting Elder was voted out after hard times."
+   ],
+   "why": [
+    {
+     "id": 466,
+     "t": 591,
+     "date": "Winter, Year 5",
+     "txt": "Famine grips Gaean. The granaries are empty."
+    },
+    {
+     "id": 628,
+     "t": 990,
+     "date": "Summer, Year 9",
+     "txt": "📉 Hard times in the Gouskae Chiefdom: output per person fell 21% in a year."
+    }
+   ],
+   "context": [
+    "The realm then counted 61 people."
+   ],
+   "narration": "Year 9, summer. The Gouskae Chiefdom became a republic: in hard times, merchants and commoners demanded a say. Succession: the citizens vote. The Gouskae Chiefdom proclaims itself the Gouskae League. The Gouskae League held an election: Naeya Zugramaia won with 60% of the vote, ahead of Mougouia Staengpaeir (30%). The sitting Elder was voted out after hard times. Earlier, in the winter of year 5: Famine grips Gaean. The granaries are empty. Earlier, in the summer of year 9: Hard times in the Gouskae Chiefdom: output per person fell 21% in a year. The realm then counted 61 people.",
+   "camera": {
+    "x": 64.5,
+    "y": 68.5,
+    "zoom": 7,
+    "view": "town",
+    "settlement": 29
+   },
+   "cast": [
+    {
+     "id": 117,
+     "name": "Naeya Zugramaia",
+     "role": "also",
+     "alive": false
+    }
+   ],
+   "events": [
+    633,
+    634,
+    635
+   ],
+   "seconds": 24,
+   "from": 1590,
+   "durationInFrames": 720
+  },
+  {
+   "id": "e697",
+   "kind": "event",
+   "t": 1230,
+   "date": "Summer, Year 11",
+   "category": "economy",
+   "importance": 4,
+   "title": "Fortunes · Grebae Chiefdom",
+   "lines": [
+    "📉 Hard times in the Grebae Chiefdom: output per person fell 21% in a year."
+   ],
+   "why": [],
+   "context": [
+    "The Grebae Chiefdom then counted 43 people."
+   ],
+   "narration": "Year 11, summer. Hard times in the Grebae Chiefdom: output per person fell 21% in a year. The Grebae Chiefdom then counted 43 people.",
+   "camera": {
+    "x": 134.5,
+    "y": 62.5,
     "zoom": 9,
     "view": "town",
     "settlement": 2
    },
+   "cast": [],
+   "events": [
+    697
+   ],
+   "seconds": 11.2,
+   "from": 2310,
+   "durationInFrames": 336
+  },
+  {
+   "id": "e736",
+   "kind": "event",
+   "t": 1386,
+   "date": "Autumn, Year 12",
+   "category": "religion",
+   "importance": 4,
+   "title": "A new faith",
+   "lines": [
+    "🔆 Weoui Joloueth of Paimere proclaimed the Light of Breltzhaeael, after living through the famine in Paimere."
+   ],
+   "why": [],
+   "context": [
+    "The realm then counted 38 people."
+   ],
+   "narration": "Year 12, autumn. Weoui Joloueth of Paimere proclaimed the Light of Breltzhaeael, after living through the famine in Paimere. The realm then counted 38 people.",
+   "camera": {
+    "x": 104.5,
+    "y": 46.5,
+    "zoom": 8,
+    "view": "town",
+    "settlement": 138
+   },
    "cast": [
     {
-     "id": 434,
-     "name": "Hoskiaus Gaigaeraeum",
+     "id": 21,
+     "name": "Weoui Joloueth",
+     "role": "subject",
+     "alive": false
+    }
+   ],
+   "events": [
+    736
+   ],
+   "seconds": 11.6,
+   "from": 2646,
+   "durationInFrames": 348
+  },
+  {
+   "id": "e991",
+   "kind": "event",
+   "t": 2077,
+   "date": "Summer, Year 18",
+   "category": "settlement",
+   "importance": 4,
+   "title": "A new town · Draean",
+   "lines": [
+    "🏕️ Jelwouya Joloueth founded Draean, birthplace of the Jelo Tribe.",
+    "Chieftess of Jelo Jelwouya Joloueth died at 28: starvation.",
+    "Zhai Khaaepuis becomes Chief of the Jelo Tribe, succeeding Jelwouya (acclaimed as the strongest)."
+   ],
+   "why": [],
+   "context": [],
+   "narration": "Summer of year 18. Jelwouya Joloueth founded Draean, birthplace of the Jelo Tribe. Chieftess of Jelo Jelwouya Joloueth died at 28: starvation. Zhai Khaaepuis becomes Chief of the Jelo Tribe, succeeding Jelwouya (acclaimed as the strongest).",
+   "camera": {
+    "x": 155.5,
+    "y": 68.5,
+    "zoom": 11,
+    "view": "town",
+    "settlement": 990
+   },
+   "cast": [
+    {
+     "id": 25,
+     "name": "Jelwouya Joloueth",
+     "role": "subject",
+     "alive": false
+    },
+    {
+     "id": 142,
+     "name": "Zhai Khaaepuis",
+     "role": "also",
+     "alive": true
+    }
+   ],
+   "events": [
+    991,
+    995,
+    997
+   ],
+   "seconds": 15.8,
+   "from": 2994,
+   "durationInFrames": 474
+  },
+  {
+   "id": "e1090",
+   "kind": "event",
+   "t": 2620,
+   "date": "Winter, Year 22",
+   "category": "war",
+   "importance": 5,
+   "title": "War is declared · Thaukesh",
+   "lines": [
+    "⚔️ The Gouskae League declared war on the Drosthai Tribe (religious zeal).",
+    "An army of 3 marches from Thaukesh against Gaean."
+   ],
+   "why": [],
+   "context": [
+    "The realm then counted 56 people."
+   ],
+   "narration": "Winter of year 22. The Gouskae League declared war on the Drosthai Tribe (religious zeal). An army of 3 marches from Thaukesh against Gaean. The realm then counted 56 people.",
+   "camera": {
+    "x": 100.5,
+    "y": 78.5,
+    "zoom": 9,
+    "view": "map",
+    "settlement": 170
+   },
+   "cast": [],
+   "events": [
+    1090,
+    1092
+   ],
+   "seconds": 13.5,
+   "from": 3468,
+   "durationInFrames": 405
+  },
+  {
+   "id": "e1135",
+   "kind": "event",
+   "t": 2737,
+   "date": "Winter, Year 23",
+   "category": "politics",
+   "importance": 5,
+   "title": "Conspiracy · Staustshoagra",
+   "lines": [
+    "Conspirators led by Bruchaie Khaaepuis moved against Zheir Chueuai.",
+    "🗡️ Coup in the Shidri Chiefdom! Bruchaie Khaaepuis seized power; Zheir Chueuai was killed."
+   ],
+   "why": [
+    {
+     "id": 1134,
+     "t": 2737,
+     "date": "Winter, Year 23",
+     "txt": "The commoners of the Shidri Chiefdom were aggrieved: hunger."
+    }
+   ],
+   "context": [
+    "The realm then counted 33 people."
+   ],
+   "narration": "Year 23, winter. Conspirators led by Bruchaie Khaaepuis moved against Zheir Chueuai. Coup in the Shidri Chiefdom! Bruchaie Khaaepuis seized power; Zheir Chueuai was killed. Earlier, in the winter of year 23: The commoners of the Shidri Chiefdom were aggrieved: hunger. The realm then counted 33 people.",
+   "camera": {
+    "x": 165.03365533186602,
+    "y": 35.967740059723646,
+    "zoom": 7,
+    "view": "town",
+    "settlement": 87
+   },
+   "cast": [
+    {
+     "id": 147,
+     "name": "Bruchaie Khaaepuis",
      "role": "subject",
      "alive": true
     }
    ],
    "events": [
-    873
+    1133,
+    1135
    ],
-   "seconds": 12,
-   "from": 3615,
-   "durationInFrames": 360
+   "seconds": 20.1,
+   "from": 3873,
+   "durationInFrames": 603
+  },
+  {
+   "id": "e1170",
+   "kind": "event",
+   "t": 2925,
+   "date": "Summer, Year 25",
+   "category": "war",
+   "importance": 5,
+   "title": "War is declared · Zhaeimere",
+   "lines": [
+    "Bruchaie Khaaepuis of the Shidri Chiefdom resolved to press the claim of Zhezhaei Faetreius to the throne of the Chozhe Chiefdom.",
+    "⚔️ The Shidri Chiefdom declared war on the Chozhe Chiefdom (to press the claim of Zhezhaei Faetreius)."
+   ],
+   "why": [],
+   "context": [
+    "The realm then counted 31 people."
+   ],
+   "narration": "Year 25, summer. Bruchaie Khaaepuis of the Shidri Chiefdom resolved to press the claim of Zhezhaei Faetreius to the throne of the Chozhe Chiefdom. The Shidri Chiefdom declared war on the Chozhe Chiefdom (to press the claim of Zhezhaei Faetreius). The realm then counted 31 people.",
+   "camera": {
+    "x": 163.33568347235644,
+    "y": 37.28943783044119,
+    "zoom": 9,
+    "view": "map",
+    "settlement": 790
+   },
+   "cast": [
+    {
+     "id": 167,
+     "name": "Zhezhaei Faetreius",
+     "role": "also",
+     "alive": true
+    }
+   ],
+   "events": [
+    1169,
+    1170
+   ],
+   "seconds": 19.7,
+   "from": 4476,
+   "durationInFrames": 591
   },
   {
    "id": "c2970",
@@ -431,12 +464,13 @@
    "importance": 3,
    "title": "Aurelia, year 25",
    "lines": [
-    "138 people lived in 7 settlements, under 6 peoples.",
-    "In 21 years their number had fallen from 160 to 138."
+    "162 people lived in 13 settlements, under 6 peoples.",
+    "1 war was being fought.",
+    "In 21 years their number had fallen from 182 to 162."
    ],
    "why": [],
    "context": [],
-   "narration": "Winter of year 25. 138 people lived in 7 settlements, under 6 peoples. In 21 years their number had fallen from 160 to 138.",
+   "narration": "Winter of year 25. 162 people lived in 13 settlements, under 6 peoples. 1 war was being fought. In 21 years their number had fallen from 182 to 162.",
    "camera": {
     "x": 88,
     "y": 55,
@@ -445,9 +479,9 @@
    },
    "cast": [],
    "events": [],
-   "seconds": 11.2,
-   "from": 3975,
-   "durationInFrames": 336
+   "seconds": 13.2,
+   "from": 5067,
+   "durationInFrames": 396
   }
  ]
 }

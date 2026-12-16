@@ -64,7 +64,8 @@ async function recover(page, where) {
   const fallShown = () => page.evaluate(() => [...document.querySelectorAll('.modal')].some((m) => m.textContent.includes('The reign has ended')));
   let shown = false;
   for (let k = 0; k < 12 && !shown; k++) {
-    if (k) { await page.evaluate(() => document.querySelectorAll('.modal [data-close]').forEach((b) => b.click())); if (!(await fallShown())) await page.keyboard.press('Escape'); }
+    // Escape only while some dialog is still open: with none open it opens the pause menu, which would hide the fall
+    if (k) { await page.evaluate(() => document.querySelectorAll('.modal [data-close]').forEach((b) => b.click())); if (!(await fallShown()) && await page.evaluate(() => !!document.querySelector('.modal'))) await page.keyboard.press('Escape'); }
     else await page.evaluate(() => document.querySelectorAll('.modal [data-close]').forEach((b) => b.click()));
     await wait(500);
     shown = await fallShown();

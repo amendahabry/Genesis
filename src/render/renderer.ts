@@ -19,6 +19,10 @@ export function factionColor(hue: number, l = 55, a = 1) { return `hsl(${hue} 62
 export interface Camera { x: number; y: number; zoom: number; }
 
 export class Renderer {
+  /** Which renderer this is: the Canvas 2D map, or the WebGL one built on it (gl/glRenderer.ts). */
+  engine: 'classic' | 'webgl' = 'classic';
+  /** The closest the camera may come, in screen pixels per tile. */
+  maxZoom = 48;
   canvas: HTMLCanvasElement;
   ctx: CanvasRenderingContext2D;
   terrain: TerrainPainter;
@@ -58,13 +62,19 @@ export class Renderer {
     this.atmo = new Atmosphere(w);
   }
 
+  /** Whether the picture is still being refined; the Canvas renderer never is. */
+  busy() { return false; }
+
+  /** Frees what this renderer holds on the GPU (the WebGL renderer); nothing for the Canvas one. */
+  dispose() { /* nothing to free */ }
+
   /** Reduce motion: the camera jumps instead of gliding. */
   instant = false;
   /** Zoom smoothly around a screen point (wheel, keys). */
   smoothZoomAt(sx: number, sy: number, factor: number) {
-    if (this.instant) { this.zoomAt(sx, sy, clamp(this.cam.zoom * factor, this.minZoom(), 48) / this.cam.zoom); this.clampCam(); return; }
+    if (this.instant) { this.zoomAt(sx, sy, clamp(this.cam.zoom * factor, this.minZoom(), this.maxZoom) / this.cam.zoom); this.clampCam(); return; }
     const base = this.zoomTarget?.z ?? this.cam.zoom;
-    this.zoomTarget = { z: clamp(base * factor, this.minZoom(), 48), sx, sy };
+    this.zoomTarget = { z: clamp(base * factor, this.minZoom(), this.maxZoom), sx, sy };
     this.flyTarget = null;
   }
   /** Glide the camera to a place. */
@@ -74,7 +84,7 @@ export class Renderer {
     this.zoomTarget = null;
   }
   stopCamera() { this.flyTarget = null; this.zoomTarget = null; }
-  private animateCamera(dt: number) {
+  protected animateCamera(dt: number) {
     const k = 1 - Math.exp(-dt * 11);
     if (this.zoomTarget) {
       const zt = this.zoomTarget;
@@ -112,7 +122,7 @@ export class Renderer {
   minZoom() { return Math.min(this.viewW / this.w.T.W, this.viewH / this.w.T.H) * 0.8; }
   clampCam() {
     const T = this.w.T;
-    this.cam.zoom = clamp(this.cam.zoom, this.minZoom(), 48);
+    this.cam.zoom = clamp(this.cam.zoom, this.minZoom(), this.maxZoom);
     this.cam.x = clamp(this.cam.x, 0, T.W);
     this.cam.y = clamp(this.cam.y, 0, T.H);
   }
@@ -135,12 +145,13 @@ export class Renderer {
   }
 
   // ─── overlays ─────────────────────────────────────────────────────────────
-  private refreshOverlay(force = false) {
+  /** Repaints the map-mode overlay when it changed; true when it did. */
+  protected refreshOverlay(force = false): boolean {
     const w = this.w;
     const key = `${this.mode}|${w.territoryVersion}|${this.selectedFaction}`;
     const now = performance.now();
     const periodic = (this.mode === 'fertility' || this.mode === 'resources' || this.mode === 'mood') && now - this.lastOverlay > 1500;
-    if (!force && key === this.overlayKey && !periodic) return;
+    if (!force && key === this.overlayKey && !periodic) return false;
     this.overlayKey = key;
     this.lastOverlay = now;
     const T = w.T;
@@ -227,6 +238,13 @@ export class Renderer {
       }
     }
     ctx.putImageData(img, 0, 0);
+    return true;
+  }
+
+  /** The ground in view, as a box in tile coordinates. */
+  viewBounds(): { x0: number; y0: number; x1: number; y1: number } {
+    const tl = this.toWorld(0, 0), br = this.toWorld(this.viewW, this.viewH);
+    return { x0: tl.x, y0: tl.y, x1: br.x, y1: br.y };
   }
 
   // ─── frame ────────────────────────────────────────────────────────────────
@@ -236,6 +254,13 @@ export class Renderer {
     const dt = this.lastDraw ? Math.min(0.1, (time - this.lastDraw) / 1000) : 0.016;
     this.lastDraw = time;
     this.animateCamera(dt);
+    this.drawGround(time);
+    this.drawObjects(time, dt);
+  }
+
+  /** The land, the sea and the map-mode overlay. */
+  protected drawGround(time: number) {
+    const w = this.w, ctx = this.ctx;
     this.terrain.update();
     this.refreshOverlay();
     const z = this.cam.zoom;
@@ -250,9 +275,20 @@ export class Renderer {
     if (this.mode === 'terrain' || this.mode === 'political') this.atmo.drawGround(ctx, o.x, o.y, z);
     if (this.mode === 'trade') { ctx.fillStyle = 'rgba(5,10,20,0.45)'; ctx.fillRect(o.x, o.y, w.T.W * z, w.T.H * z); }
     ctx.drawImage(this.overlay, o.x, o.y, w.T.W * z, w.T.H * z);
-    // view bounds in world coords
-    const tl = this.toWorld(0, 0), br = this.toWorld(this.viewW, this.viewH);
-    const inView = (x: number, y: number, m = 2) => x > tl.x - m && x < br.x + m && y > tl.y - m && y < br.y + m;
+  }
+
+  /** Clouds and rain over the map (the WebGL renderer draws its own sky). */
+  protected drawSkyLayer(time: number, vb: { x0: number; y0: number; x1: number; y1: number }) {
+    if (!this.showWeather || (this.mode !== 'terrain' && this.mode !== 'political')) return;
+    const o = this.toScreen(0, 0);
+    this.atmo.drawSky(this.ctx, o.x, o.y, this.cam.zoom, time, vb, (x, y) => this.toScreen(x, y));
+  }
+
+  /** Everything on the land: routes, people, towns, armies, the sky, labels, effects and selections. */
+  protected drawObjects(time: number, dt: number) {
+    const ctx = this.ctx, z = this.cam.zoom;
+    const vb = this.viewBounds();
+    const inView = (x: number, y: number, m = 2) => x > vb.x0 - m && x < vb.x1 + m && y > vb.y0 - m && y < vb.y1 + m;
 
     if (this.showRoutes || this.mode === 'trade') this.drawRoutes(inView);
     this.drawMigrations();
@@ -261,9 +297,7 @@ export class Renderer {
     if (this.showCitizens && z >= 4) this.drawCitizens(inView, z);
     this.drawSettlements(inView, z, time);
     this.drawArmies(time, z);
-    if (this.showWeather && (this.mode === 'terrain' || this.mode === 'political')) {
-      this.atmo.drawSky(ctx, o.x, o.y, z, time, { x0: tl.x, y0: tl.y, x1: br.x, y1: br.y }, (x, y) => this.toScreen(x, y));
-    }
+    this.drawSkyLayer(time, vb);
     if (this.showLabels) { this.drawRealmLabels(z); this.drawSettlementLabels(inView, z); }
     this.drawFx(time);
     this.drawSelection(time);
@@ -392,7 +426,7 @@ export class Renderer {
     }
     // far away: one path per colour instead of a style change per person
     const buckets = new Map<string, Path2D>();
-    const o = this.toScreen(0, 0), zz = this.cam.zoom, h = r / 2;
+    const h = r / 2;
     // level of detail: from afar a crowd is a texture; draw a stable sample (by id) of at most ~3,000
     const stride = z < 9 ? Math.max(1, Math.ceil(this.onScreen.length / 3000)) : 1;
     for (const c of this.onScreen) {
@@ -400,7 +434,8 @@ export class Renderer {
       const col = c.disease ? '#9be36a' : PROF_COLOR[c.prof];
       let path = buckets.get(col);
       if (!path) { path = new Path2D(); buckets.set(col, path); }
-      path.rect(o.x + c._rx! * zz - h, o.y + c._ry! * zz - h, r, r);
+      const p = this.toScreen(c._rx!, c._ry!);
+      path.rect(p.x - h, p.y - h, r, r);
     }
     for (const [col, path] of buckets) { ctx.fillStyle = col; ctx.fill(path); }
     void inView;

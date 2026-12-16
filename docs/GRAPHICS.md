@@ -68,3 +68,76 @@
 - every scene averaged 60 fps paused;
 - the 1% lows were 30 to 59 fps (the worst was the winter kingdom, at 29.8);
 - the default world holds 614 people.
+
+## 5. Milestone 1: the WebGL foundation
+`src/render/gl/` holds the new renderer. `GlRenderer` extends the Canvas `Renderer` and replaces only the ground. The 2D canvas stays on top for labels, markers, people and armies until milestone 3. `?renderer=classic` (or the `engine` setting) selects the old renderer. If WebGL2 is missing or fails, the app falls back to it.
+
+**What is drawn**
+- *Elevation* (`elevation.ts`), from the simulation's heights:
+  - a cubic B-spline through the tile centres, which never overshoots, so no land sinks below the sea between land tiles;
+  - ridged noise in the mountains and rolling noise in the hills;
+  - an irregular coastline;
+  - river channels that meander slightly within their own tiles. The simulation's rivers are straight, and the picture never moves them off their tiles.
+  - The sea floor deepens with the simulation's depth.
+- *Terrain mesh* (`terrainMesh.ts`): chunks of 32×32 tiles at 1, 2, 4 or 8 vertices per tile, chosen for about 7 px per vertex and built within a time budget each frame. Skirts hide the cracks between levels, and the vertices carry ambient occlusion.
+- *Terrain shader* (`shaders.ts`), on a Lambert material:
+  - biomes blend along noise-warped lines;
+  - desert dunes;
+  - fields: parcels turned their own way, in strips sown according to the season, with furrows and hedgerows;
+  - forest canopy in crowns, autumn colour and bare winter trees;
+  - swamp pools, rock with strata on steep ground, beaches by the real distance to the sea, roads as packed earth;
+  - snow by height, temperature, glacier and winter, sliding off steep rock;
+  - realms and towns as smooth regions with constant-width borders; the other map modes are draped over the terrain.
+  - All colours are written in sRGB and converted to linear.
+- *Water*:
+  - colour by depth, with transparent shallows and an opaque deep sea;
+  - scrolling waves, rougher in the simulation's storms;
+  - foam on the shore and whitecaps in storms;
+  - sea ice where the simulation's temperature freezes it in winter, with a ragged front;
+  - the sea continues past the map's edge.
+- *Light*: a sun at about 32° with shadows fitted to the view, sky fill light, distance haze when the camera tilts, and ACES tone mapping.
+- *Camera*: straight down over the whole world, tilting up to 52° as you zoom in. Zoom now reaches street level (220 px per tile; the Canvas renderer stops at 48).
+
+**Performance work, measured on the Intel UHD 630 at 1920×1080**
+- Measured with a probe script: GPU time per frame, from timed renders read back with `readPixels`.
+- The physically based terrain material cost about 31 ms per frame; the Lambert material with the same layers costs about 22 ms. The difference is mostly specular and image-based lighting. The physically based material is kept for Ultra and Cinematic (`pbrTerrain`).
+- The terrain layers (realm borders, fields, canopy, warp, bump, rock) together cost about 7 ms.
+- Anisotropic filtering costs under 1 ms.
+- Triangle counts are small: 88 thousand at the world view, 1.3 million at street level, shadow pass included.
+- The water's `discard` had disabled early depth rejection, so it was shaded under the whole land. It was removed.
+- **Result with dynamic resolution off (the gallery's setting, full detail):** about 28 to 32 fps average and 15 to 20 fps 1% lows in most scenes. This GPU cannot run the full-detail shader at 60 fps at 1080p.
+- *Dynamic resolution* (`dynamicRes`, on in every preset except Cinematic) therefore lowers the render scale, by steps, while frames miss the target (60 fps by default, down to `minScale`). It raises the scale again after a calm spell, and retries a failed scale only after a longer wait. Measured with `tools/gfx-dynres.mjs` (300 frames per view, paused, after 10 s to settle):
+
+| View | Dynamic off: avg / 1% low | Dynamic on: avg / 1% low | Scale reached |
+|---|---|---|---|
+| World | 29.3 / 17.9 fps | 58.3 / 20.0 fps | 0.60 |
+| Kingdom | 30.0 / 19.9 fps | 57.9 / 19.8 fps | 0.60 |
+| Town | 31.5 / 22.4 fps | 60.0 / 58.7 fps | 0.66 |
+| Street | 26.4 / 19.7 fps | 48.8 / 28.9 fps | 0.60 (the floor) |
+
+  The 1% lows stay near 20 fps because the scale tries to climb back up from time to time and drops a few frames. Street level hits the 0.6 floor and stays under 60 fps. The machine's GTX 1050 was not used: headless Edge picks the integrated GPU. Milestone 7 measures the other resolutions, presets and world sizes.
+- Screenshots are always taken at full scale.
+
+**Graphics settings** (`quality.ts`)
+- Presets Low, Medium, High (the default), Ultra and Cinematic.
+- Settings: render scale, maximum pixel ratio, shadows and shadow size, terrain detail, anisotropy, antialiasing, physically based terrain, dynamic resolution, minimum scale and target fps.
+- `window.genesis.gfx.get()` and `.apply(settings, save)` change them while the game runs. Antialiasing waits for the next world. The settings screen is milestone 5.
+
+**Defects found in the screenshots and fixed**
+- lowlands drawn as sand;
+- canopy that was pixel noise;
+- flat, blown-out snow;
+- shallows too clear;
+- river ends that became sea inlets with surf;
+- blocky borders;
+- land dipping under the sea between tiles (the old spline overshot);
+- a shader that drowned low plains;
+- the field pattern rippling in rings;
+- grey towns, from a blue realm tint over dark roads;
+- a seam where the sea met the map's edge;
+- ice bands with straight edges.
+
+**Known, for later milestones**
+- The simulation's rivers run in straight lines. They are drawn faithfully; smooth ribbons and waterfalls come in milestone 2.
+- In the staged fixture, Shoost's ring and label stand in the sea. That is the fixture's settlement position, the same in the Canvas baseline.
+- Buildings, people and armies are still the 2D sprites (milestone 3). There are no clouds or rain in the 3D view yet (milestone 4). The minimap still uses the Canvas terrain.
