@@ -20,6 +20,9 @@ const gdir = opt('gallery', 'test-output/gallery');
 const parse = (v) => (v === 'true' ? true : v === 'false' ? false : v !== '' && isFinite(+v) ? +v : v);
 const settings = { dynamicRes: false, ...Object.fromEntries(opt('set', '').split(',').filter(Boolean).map((kv) => { const [k, v] = kv.split('='); return [k, parse(v)]; })) };
 const engine = opt('renderer', '');
+const T0 = Date.now();
+// GALLERY_TRACE=1 prints each step with its time (to find where a run is slow)
+const trace = (m) => { if (process.env.GALLERY_TRACE) console.log(`  [${((Date.now() - T0) / 1000).toFixed(1)}s] ${m}`); };
 const { scenes } = JSON.parse(fs.readFileSync(`${gdir}/scenes.json`, 'utf8'));
 fs.mkdirSync(out, { recursive: true });
 
@@ -50,6 +53,7 @@ try {
     for (const sc of scenes) {
       if (only.length && !only.some((o) => sc.name.startsWith(o))) continue;
       if (loaded !== sc.world) {
+        trace(`importing ${sc.world}`);
         await page.evaluate(async (wname) => { const t = await (await fetch(`/__gallery-${wname}.json`)).text(); window.genesis.importJson(t); window.genesis.setSpeed(0); }, sc.world);
         await page.evaluate(() => document.querySelectorAll('.modal [data-close], .toast').forEach((b) => b.click?.()));
         loaded = sc.world;
@@ -65,18 +69,22 @@ try {
         // a renderer with a time of day shows the scene's hour (noon unless the scene says otherwise)
         r.setHour?.(sc.hour ?? 12);
       }, sc, settings);
+      trace(`${sc.name}: camera set`);
       await wait(1000); // terrain repaints and overlays settle
       // and the renderer has built the detail this view needs (at most 20 s)
       const t0 = Date.now();
       while (Date.now() - t0 < 20000 && await page.evaluate(() => window.genesis.r.busy?.() ?? false)) await wait(250);
       const settle = Date.now() - t0;
+      trace(`${sc.name}: settled in ${settle} ms`);
       await wait(400);
       const frames = await page.evaluate(() => new Promise((res) => { const ts = []; const tick = (t) => { ts.push(t); if (ts.length < 91) requestAnimationFrame(tick); else res(ts); }; requestAnimationFrame(tick); }));
       const d = frames.slice(1).map((t, i) => t - frames[i]).sort((a, b) => a - b);
       const avg = d.reduce((s, x) => s + x, 0) / d.length;
       const low1 = d[Math.min(d.length - 1, Math.floor(d.length * 0.99))];
       const file = `${out}/${sc.name}-${W}x${H}${dpr !== 1 ? `@${dpr}x` : ''}.png`;
+      trace(`${sc.name}: frames timed`);
       await page.screenshot({ path: file });
+      trace(`${sc.name}: screenshot taken`);
       const row = { scene: sc.name, res: `${W}x${H}`, dpr, engine: await page.evaluate(() => window.genesis.r.engine), settleMs: settle, avgFps: +(1000 / avg).toFixed(1), low1Fps: +(1000 / low1).toFixed(1), medianMs: +d[Math.floor(d.length / 2)].toFixed(1), p99Ms: +low1.toFixed(1), file };
       report.push(row);
       console.log(`${sc.name.padEnd(20)} ${row.res}${dpr !== 1 ? `@${dpr}x` : ''} ${row.engine}  detail built in ${settle} ms; avg ${row.avgFps} fps, 1% low ${row.low1Fps} fps (median ${row.medianMs} ms, p99 ${row.p99Ms} ms)`);

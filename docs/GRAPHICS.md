@@ -141,3 +141,54 @@
 - The simulation's rivers run in straight lines. They are drawn faithfully; smooth ribbons and waterfalls come in milestone 2.
 - In the staged fixture, Shoost's ring and label stand in the sea. That is the fixture's settlement position, the same in the Canvas baseline.
 - Buildings, people and armies are still the 2D sprites (milestone 3). There are no clouds or rain in the 3D view yet (milestone 4). The minimap still uses the Canvas terrain.
+
+## 6. Milestone 2: landscape detail
+
+**Rivers** (`rivers.ts`)
+- The simulation's river tiles are traced into lines: each tile flows to its lowest river neighbour, sources are taken longest first, and a tributary ends where it meets a river already traced. Flow is accumulated down each line, so rivers widen as they gather water.
+- Each line is a smooth curve: the tile centres meander within their tiles (a noise field, never more than 0.42 tile off centre) and are rounded by Chaikin smoothing. The river ends 0.95 tile out into the sea or lake it runs into.
+- *Water level.* The level never rises downstream. It follows the ground, eases down to the sea or lake past the last land, and meets a tributary's junction at the same height. Where the level drops sharply the river has rapids (foam in streaks along the flow) and, past a drop of 0.7 per tile, a waterfall (white water in streaks).
+- A spring high in the mountains starts past the last fall in its first third, so a river shows from where it has come down into its valley. Falls further along are drawn as waterfalls.
+- *Terrain.* A grid of 4 cells per tile holds each point's distance to the nearest river bank and that river's level. The ground is cut down into a bed under the water, with banks that rise ever steeper away from it. The cut fades out before the grid's reach ends, so the land never steps up in a wall, and never goes below the sea, so a mouth never opens an inlet the sea floods.
+- *The ribbon.* A mesh along each line, a little wider than the bed, with its own material: water that flows downstream (faster on steep stretches), foam on rapids, streaks down falls, ice in a cold winter. It fades in at the spring and out at the mouth.
+
+**Highland lakes**
+- The simulation's lake tiles that do not touch the sea and lie among land higher than the lowlands are highland lakes. Each holds its water just below the lowest land around it, in a basin carved for it. Lakes by the coast stay at the sea's level, as before.
+- A lake's surface covers only the cells of its own basin, so its water never floods a neighbouring valley or another lake's basin at a different level.
+- The water shader tells dry land from water by the surface's own height, not the sea's.
+
+**Trees** (`trees.ts`)
+- Four kinds, each one instanced mesh: broadleaf, conifer, palm and acacia, chosen by biome (conifers in the taiga and mountains, acacias on the savanna, palms on warm beaches, deserts and in rainforests).
+- The number of trees on a tile follows the simulation's wood, thinned where fields and roads have cleared the land, so felling and regrowth show as they happen. Chunks of 16 by 16 tiles are rebuilt when their wood changes (checked every 2 s), nearest first, within 8 ms a frame.
+- They grow in as the camera comes close, replacing the canopy painted on the terrain at far zoom.
+- *Seasons.* Broadleaves turn in autumn, tree by tree, and stand bare in a cold winter: a light haze of grey-brown twigs dusted with snow. Conifers carry snow on the faces turned up. A cold beach or desert has no trees.
+- *Wind.* The trees sway gently, more in the simulation's storms (by its rain field). The sway is decoration; the storm that drives it is real.
+- Each preset caps how many trees are drawn: Low 6,000, Medium 15,000, High 30,000, Ultra 50,000, Cinematic 80,000. Trees cast and receive shadows when shadows are on.
+
+**Roads and fields up close**
+- Each road tile links to its two best neighbours, diagonals included, and the terrain shader draws the links as worn paths, wider where traffic is heavier, with ruts close up. They replaced the old stripes along tile rows, which formed a lattice.
+- Worn ground around busy roads is tinted. Beaches have surf and foam (milestone 1). Fields are parcels with crop rows at a fixed angle per parcel (milestone 1).
+
+**Defects found in the screenshots and fixed**
+- a waterfall at a spring drawn as a white pillar;
+- a white triangle where a river met the sea, and mouths that opened inlets;
+- roads drawn as a lattice of stripes;
+- highland lakes drawn as dark hollows: the water shader discarded every fragment above sea level;
+- a lake's surface drawn as a rectangle over the neighbouring lake's basin, and over a little river's channel beside it;
+- a lake level compared as a double against a Float32Array, which hid every lake;
+- bare winter trees as dark blobs on the snow;
+- broadleaves standing on cold beaches (the palm's fallback).
+
+**Performance** (Intel UHD 630 at 1920×1080, headless Edge, paused; `tools/gfx-dynres.mjs`, 300 frames per view after 10 s to settle; the High preset, 30,000 trees)
+
+| View | Dynamic off: avg / 1% low | Dynamic on: avg / 1% low | Scale reached | M1, dynamic on |
+|---|---|---|---|---|
+| World | 26.0 / 19.2 fps | 52.5 / 28.8 fps | 0.60 | 58.3 fps |
+| Kingdom | 27.1 / 17.6 fps | 53.3 / 29.6 fps | 0.60 | 57.9 fps |
+| Town | 25.6 / 18.1 fps | 45.4 / 29.5 fps | 0.60 | 60.0 fps |
+| Street | 22.9 / 17.3 fps | 41.6 / 21.3 fps | 0.60 (the floor) | 48.8 fps |
+
+- The landscape detail costs about 10 to 25% of the frame rate. With it, no view reaches 60 fps on this integrated GPU at 1080p, even at the 0.6 scale floor. The 1% lows improved (fewer climbs back up the scale).
+- The Medium and Low presets (fewer trees, smaller shadows) and lower resolutions were not measured in this milestone; milestone 7 measures them, and the GTX 1050.
+
+**Gallery tracing.** `GALLERY_TRACE=1 node tools/gfx-gallery.mjs …` prints each step with its time. Early in this milestone two gallery runs were extremely slow (one took about 10 minutes for 4 scenes, another produced no scene in 25 minutes). The cause was not identified: once rebuilt, every later run, traced, took about 7 s a scene, and a probe of the first frames found no stall (each camera move's detail was built within a few frames). If it recurs, the trace shows which step is slow.

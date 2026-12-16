@@ -26,14 +26,16 @@ export interface Gfx {
   minScale: number;
   /** The frame rate dynamic resolution aims for. */
   targetFps: number;
+  /** The most trees drawn close up (0: the painted canopy only). */
+  trees: number;
 }
 
 export const PRESETS: Record<Preset, Omit<Gfx, 'engine' | 'preset'>> = {
-  low: { renderScale: 0.75, maxDpr: 1, shadows: false, shadowSize: 1024, terrainLod: 2, anisotropy: 1, antialias: false, pbrTerrain: false, dynamicRes: true, minScale: 0.5, targetFps: 60 },
-  medium: { renderScale: 1, maxDpr: 1.5, shadows: true, shadowSize: 1024, terrainLod: 4, anisotropy: 4, antialias: true, pbrTerrain: false, dynamicRes: true, minScale: 0.6, targetFps: 60 },
-  high: { renderScale: 1, maxDpr: 2, shadows: true, shadowSize: 2048, terrainLod: 8, anisotropy: 8, antialias: true, pbrTerrain: false, dynamicRes: true, minScale: 0.6, targetFps: 60 },
-  ultra: { renderScale: 1, maxDpr: 2, shadows: true, shadowSize: 4096, terrainLod: 8, anisotropy: 16, antialias: true, pbrTerrain: true, dynamicRes: true, minScale: 0.7, targetFps: 60 },
-  cinematic: { renderScale: 1.5, maxDpr: 2, shadows: true, shadowSize: 4096, terrainLod: 8, anisotropy: 16, antialias: true, pbrTerrain: true, dynamicRes: false, minScale: 1, targetFps: 30 },
+  low: { renderScale: 0.75, maxDpr: 1, shadows: false, shadowSize: 1024, terrainLod: 2, anisotropy: 1, antialias: false, pbrTerrain: false, dynamicRes: true, minScale: 0.5, targetFps: 60, trees: 6000 },
+  medium: { renderScale: 1, maxDpr: 1.5, shadows: true, shadowSize: 1024, terrainLod: 4, anisotropy: 4, antialias: true, pbrTerrain: false, dynamicRes: true, minScale: 0.6, targetFps: 60, trees: 15000 },
+  high: { renderScale: 1, maxDpr: 2, shadows: true, shadowSize: 2048, terrainLod: 8, anisotropy: 8, antialias: true, pbrTerrain: false, dynamicRes: true, minScale: 0.6, targetFps: 60, trees: 30000 },
+  ultra: { renderScale: 1, maxDpr: 2, shadows: true, shadowSize: 4096, terrainLod: 8, anisotropy: 16, antialias: true, pbrTerrain: true, dynamicRes: true, minScale: 0.7, targetFps: 60, trees: 50000 },
+  cinematic: { renderScale: 1.5, maxDpr: 2, shadows: true, shadowSize: 4096, terrainLod: 8, anisotropy: 16, antialias: true, pbrTerrain: true, dynamicRes: false, minScale: 1, targetFps: 30, trees: 80000 },
 };
 
 const KEY = 'genesis.gfx.v1';
@@ -45,7 +47,7 @@ export function loadGfx(): Gfx {
     const p = r.preset && r.preset in PRESETS ? r.preset : base.preset;
     const out: Gfx = { ...base, preset: p, ...PRESETS[p] };
     if (r.engine === 'auto' || r.engine === 'webgl' || r.engine === 'classic') out.engine = r.engine;
-    for (const k of ['renderScale', 'maxDpr', 'shadowSize', 'terrainLod', 'anisotropy', 'minScale', 'targetFps'] as const) if (typeof r[k] === 'number' && isFinite(r[k]!)) out[k] = r[k]!;
+    for (const k of ['renderScale', 'maxDpr', 'shadowSize', 'terrainLod', 'anisotropy', 'minScale', 'targetFps', 'trees'] as const) if (typeof r[k] === 'number' && isFinite(r[k]!)) out[k] = r[k]!;
     for (const k of ['shadows', 'antialias', 'pbrTerrain', 'dynamicRes'] as const) if (typeof r[k] === 'boolean') out[k] = r[k]!;
     return out;
   } catch { return base; }

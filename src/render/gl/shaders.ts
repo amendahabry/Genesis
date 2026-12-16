@@ -46,7 +46,12 @@ varying float vAO;
 // ─── terrain ────────────────────────────────────────────────────────────────
 const TERRAIN_FRAG_PARS = COMMON + /* glsl */`
 uniform sampler2D uTile;     // R biome, G forest, B fields, A roads
-uniform sampler2D uClim;     // R moisture, G temperature, B fertility, A river
+uniform sampler2D uClim;     // R moisture, G temperature, B fertility, A the road links (a bitmask, see textures.ts)
+uniform sampler2D uRiverDist; // the signed distance to the nearest river's bank (rivers.ts), 4 cells per tile
+uniform vec3 uCamPos;
+uniform float uPxK;          // pixels per tile at distance 1
+uniform vec2 uGrow;          // the 3D trees grow in between these many pixels per tile
+uniform float uTrees;        // 1 when 3D trees are drawn
 uniform sampler2D uOverlay;  // the map mode's colours (religions, moods, fertility, resources)
 uniform float uOverlayMix;
 uniform sampler2D uRealm;    // R realm, G+B town, A distance to the sea (exact texels)
@@ -109,6 +114,33 @@ vec4 realmLayer(vec2 P, vec4 dMid) {
   c = mix(c, col * 0.55, town);
   a = max(a, town * 0.45);
   return vec4(c, a * dim);
+}
+
+float roadAt(ivec2 c) { c = clamp(c, ivec2(0), ivec2(uMapSize) - 1); return texelFetch(uTile, c, 0).a; }
+float segDist(vec2 p, vec2 a, vec2 b) { vec2 pa = p - a, ba = b - a; return length(pa - ba * clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0)); }
+
+int linksAt(ivec2 c) { c = clamp(c, ivec2(0), ivec2(uMapSize) - 1); return int(texelFetch(uClim, c, 0).a * 255.0 + 0.5); }
+
+// Roads as paths: a road runs between the centres of linked road tiles (each tile links to its busiest road
+// neighbours). A point lies in the square of four tile centres around it, and only that square's edges and
+// diagonals can pass through it: so four lookups find every road nearby.
+// Returns the distance outside the road's edge (negative on it), its traffic, and its half width (tiles).
+vec3 roadNet(vec2 P) {
+  vec2 g = P - 0.5;
+  ivec2 i0 = ivec2(floor(g));
+  float r00 = roadAt(i0), r10 = roadAt(i0 + ivec2(1, 0)), r01 = roadAt(i0 + ivec2(0, 1)), r11 = roadAt(i0 + ivec2(1, 1));
+  vec2 c00 = vec2(i0) + 0.5, c10 = c00 + vec2(1.0, 0.0), c01 = c00 + vec2(0.0, 1.0), c11 = c00 + vec2(1.0, 1.0);
+  int m00 = linksAt(i0), m10 = linksAt(i0 + ivec2(1, 0)), m01 = linksAt(i0 + ivec2(0, 1));
+  vec3 best = vec3(9.0, 0.0, 0.05);
+  float t, hw, s;
+#define ROADSEG(on, A, B, ra, rb) if (on) { t = min(ra, rb); hw = 0.03 + 0.05 * t; s = segDist(P, A, B) - hw; if (s < best.x) best = vec3(s, t, hw); }
+  ROADSEG((m00 & 1) != 0, c00, c10, r00, r10)    // east of the top-left tile
+  ROADSEG((m01 & 1) != 0, c01, c11, r01, r11)    // east of the bottom-left
+  ROADSEG((m00 & 4) != 0, c00, c01, r00, r01)    // south of the top-left
+  ROADSEG((m10 & 4) != 0, c10, c11, r10, r11)    // south of the top-right
+  ROADSEG((m00 & 16) != 0, c00, c11, r00, r11)   // south-east of the top-left
+  ROADSEG((m10 & 32) != 0, c10, c01, r10, r01)   // south-west of the top-right
+  return best;
 }
 
 int biomeAt(ivec2 c) { c = clamp(c, ivec2(0), ivec2(uMapSize) - 1); return int(texelFetch(uTile, c, 0).r * 255.0 + 0.5); }
@@ -218,6 +250,10 @@ void terrainMaterial(float faceDir) {
 #ifdef NO_CANOPY
   canopy = 0.0;
 #endif
+  // where the 3D trees stand, the painted crowns give way to the forest floor under them
+  float g3 = uTrees * smoothstep(uGrow.x, uGrow.y, uPxK / max(0.01, length(uCamPos - vWPos)));
+  ground = mix(ground, ground * srgb(vec3(0.62, 0.62, 0.5)), cover * g3 * 0.75);
+  canopy *= 1.0 - g3;
   if (canopy > 0.001) {
     vec3 cc = canopyC * (0.72 + 0.45 * crowns) * (0.9 + 0.2 * dMid.b);
     // autumn turns the broadleaf crowns, tree by tree; winter leaves them bare
@@ -266,19 +302,37 @@ void terrainMaterial(float faceDir) {
     ground *= 0.92 + 0.16 * dMid.r;
     bump = (dMid.r - 0.5) * 0.05;
   }
-  // roads: packed earth worn where people walk
-  float road = smoothstep(0.5, 0.72, td.a + (dFine.r - 0.5) * 0.3 + (dMid.g - 0.5) * 0.25) * step(0.0, elev);
-  // packed earth where people walk; worn paler where it is busiest
+  // ground worn bare where many people pass
+  float worn = smoothstep(0.45, 0.9, td.a + (dFine.r - 0.5) * 0.3) * step(0.0, elev);
   vec3 roadC = mix(srgb(vec3(0.56, 0.47, 0.34)), srgb(vec3(0.66, 0.57, 0.42)), dMicro.b * 0.6 + dFine.g * 0.4);
-  ground = mix(ground, roadC, road * 0.75);
-  bump = mix(bump, (dMicro.r - 0.5) * 0.01, road);
-  // rivers
-  vec2 rp = P + (dMid.rg - 0.5) * 0.25;
-  float river = smoothstep(0.62, 0.78, texture(uClim, rp / uMapSize).a) * step(0.0, elev);
-  vec3 riverC = mix(srgb(vec3(0.10, 0.28, 0.36)), srgb(vec3(0.18, 0.40, 0.46)), dFine.r);
-  ground = mix(ground, riverC, river);
-  rough = mix(rough, 0.08, river); wet = max(wet, river);
-  bump = mix(bump, (det(P * 0.8 + vec2(uTime * 0.05, 0.0)).r - 0.5) * 0.01, river);
+  ground = mix(ground, mix(ground, roadC, 0.6), worn * 0.35);
+  // roads: paths of packed earth between road tiles, wandering a little, with wheel ruts close up
+  vec3 rn = roadNet(P + (dMid.gb - 0.5) * 0.14);
+  float aaR = max(fwidth(rn.x), 1e-4);
+  float road = (1.0 - smoothstep(-aaR, aaR, rn.x)) * step(0.0, elev);
+  // a road thinner than a pixel fades rather than shimmering
+  road *= smoothstep(0.3, 1.2, rn.z * 2.0 / aaR * 0.5);
+  if (road > 0.001) {
+    float dc = rn.x + rn.z;                       // distance from the road's centre line
+    float near = 1.0 - smoothstep(0.02, 0.08, aaR); // ruts only where a road is many pixels wide
+    float rut = (1.0 - smoothstep(0.0, rn.z * 0.16, abs(dc - rn.z * 0.5))) * near;
+    vec3 rc = roadC * (1.0 - 0.22 * rut) * (0.92 + 0.12 * smoothstep(0.0, rn.z, dc));
+    ground = mix(ground, rc, road);
+    bump = mix(bump, (dMicro.r - 0.5) * 0.006 - rut * 0.01, road);
+    rough = mix(rough, 0.95, road);
+  }
+  // river banks: damp, dark earth and lusher growth beside the water; the bed under it
+  float rs = (texture(uRiverDist, P / uMapSize).r * 255.0 - 128.0) / 64.0;
+  if (rs < 1.2) {
+    float bed = 1.0 - smoothstep(-0.05, 0.08, rs);
+    float damp = 1.0 - smoothstep(0.0, 0.35 + dFine.r * 0.2, rs);
+    ground = mix(ground, ground * vec3(0.78, 0.84, 0.74), (1.0 - smoothstep(0.2, 1.2, rs)) * 0.35); // lusher, darker
+    ground = mix(ground, ground * 0.62, damp * 0.8);
+    ground = mix(ground, mix(srgb(vec3(0.30, 0.27, 0.22)), srgb(vec3(0.45, 0.42, 0.36)), dFine.g), bed); // pebbles
+    wet = max(wet, damp);
+    rough = mix(rough, 0.35, damp);
+    bump = mix(bump, (dMicro.g - 0.5) * 0.02, bed);
+  }
   // snow: on the peaks and glaciers all year, on cold lowlands in winter
   float peak = smoothstep(4.0, 5.3, elev + (0.45 - temp) * 3.2 + (dMid.r - 0.5) * 0.9);
   float winterSnow = uSeason.w * smoothstep(0.0, 0.18, 0.52 - temp + (dFine.r - 0.5) * 0.08);
@@ -319,7 +373,7 @@ function patchTerrain(mat: THREE.MeshStandardMaterial | THREE.MeshLambertMateria
       .replace('#include <normal_fragment_maps>', '#ifndef NO_BUMP\n normal = bumpNormal(normal, gBump, faceDirection);\n#endif')
       .replace('#include <aomap_fragment>', 'reflectedLight.indirectDiffuse *= vAO; reflectedLight.indirectSpecular *= vAO; reflectedLight.directDiffuse *= mix(1.0, vAO, 0.35);');
   };
-  mat.customProgramCacheKey = () => 'genesis-terrain-3' + JSON.stringify(TERRAIN_FLAGS);
+  mat.customProgramCacheKey = () => 'genesis-terrain-4' + JSON.stringify(TERRAIN_FLAGS);
 }
 
 // ─── water ──────────────────────────────────────────────────────────────────
@@ -338,8 +392,9 @@ void waterMaterial() {
   vec2 uv = P / uMapSize;
   float outside = max(max(-uv.x, uv.x - 1.0), max(-uv.y, uv.y - 1.0)) * max(uMapSize.x, uMapSize.y);
   float ground = texture(uElev, clamp(uv, vec2(0.0), vec2(1.0))).r;
-  if (ground > 0.02 && outside <= 0.0) discard;
-  float depth = max(-ground, 0.0) + max(outside, 0.0) * 0.08;
+  if (ground > vWPos.y + 0.02 && outside <= 0.0) discard; // dry land (a highland lake's surface stands above the sea)
+  // the depth below this surface: the sea's at 0, a highland lake's at its own level
+  float depth = max(vWPos.y - ground, 0.0) + max(outside, 0.0) * 0.08;
   float storm = smoothstep(1.2, 1.5, texture(uRain, P / uRainSize).r);
   float temp = texture(uClim, uv).g - uWarm * 0.3;
   // colour by depth: clear turquoise shallows, deep blue sea
@@ -381,6 +436,70 @@ void waterMaterial() {
   gWBump = mix(h, (det(P * 1.5).r - 0.5) * 0.01, ice);
 }
 `;
+
+// ─── rivers ─────────────────────────────────────────────────────────────────
+const RIVER_FRAG_PARS = COMMON + /* glsl */`
+uniform sampler2D uClim;
+varying vec2 vRUV;     // along the river (tiles), across it (0..1)
+varying float vSteep;  // how fast its level falls: cascades and falls
+varying float vFade;
+vec3 gWater; float gAlpha; float gWRough; float gWBump;
+
+void riverMaterial() {
+  vec2 P = vWPos.xz;
+  float across = vRUV.y;
+  float mid = 1.0 - abs(across - 0.5) * 2.0;           // 0 at the edges, 1 in the middle
+  float casc = smoothstep(0.25, 0.8, vSteep);
+  float fall = smoothstep(1.0, 1.8, vSteep);
+  float speed = 0.3 + min(vSteep, 2.0) * 1.4;
+  vec2 f = vec2(vRUV.x - uTime * speed, across * 0.6);
+  float r1 = det(f * vec2(0.8, 1.0) + vec2(0.0, 0.31)).r;
+  float r2 = det(f * vec2(2.2, 1.8) + 0.53).b;
+  float h = (r1 * 0.6 + r2 * 0.4) * (0.025 + casc * 0.06);
+  vec3 c = mix(srgb(vec3(0.24, 0.45, 0.42)), srgb(vec3(0.08, 0.25, 0.31)), smoothstep(0.15, 0.85, mid));
+  // white water: streaks down a cascade, all foam over a fall, a little at the banks
+  // foam in streaks drawn out along the flow (a coarse sample: fine noise would only speckle)
+  vec2 st = vec2(across * 1.3, vRUV.x * 0.22 - uTime * speed * 0.3);
+  float streak = det(st + 0.17).g * 0.7 + det(st * vec2(2.1, 1.0) + 0.41).r * 0.3;
+  float foam = casc * smoothstep(0.42, 0.7, streak + casc * 0.18);
+  foam = max(foam, fall * smoothstep(0.25, 0.55, streak)); // a fall is mostly white, in streaks
+  foam = max(foam, (1.0 - smoothstep(0.0, 0.35, mid)) * 0.3 * smoothstep(0.55, 0.8, r2));
+  c = mix(c, srgb(vec3(0.88, 0.92, 0.94)), foam);
+  // still water freezes in deep winter where it is cold; falls keep running
+  float temp = texture(uClim, P / uMapSize).g - uWarm * 0.3;
+  float ice = uSeason.w * smoothstep(0.0, 0.08, 0.2 - temp) * (1.0 - casc);
+  c = mix(c, mix(srgb(vec3(0.74, 0.82, 0.88)), srgb(vec3(0.88, 0.92, 0.95)), r1), ice);
+  float alpha = smoothstep(0.0, 0.3, mid) * mix(0.8, 0.95, mid);
+  alpha = max(alpha, foam * smoothstep(0.0, 0.25, mid));
+  alpha = mix(alpha, smoothstep(0.0, 0.25, mid), ice);
+  gWater = c;
+  gAlpha = alpha * vFade;
+  gWRough = mix(0.08, 0.45, max(foam, ice));
+  gWBump = mix(h, 0.0, ice);
+}
+`;
+
+function patchRiver(mat: THREE.MeshStandardMaterial, uniforms: Record<string, THREE.IUniform>) {
+  mat.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, uniforms);
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\n' + VERT_PARS + 'attribute vec2 aRUV; attribute float aSteep; attribute float aFade; varying vec2 vRUV; varying float vSteep; varying float vFade;\n')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\n  vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\n  vWNormal = vec3(0.0, 1.0, 0.0);\n  vRUV = aRUV; vSteep = aSteep; vFade = aFade;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\n' + RIVER_FRAG_PARS)
+      .replace('#include <map_fragment>', 'riverMaterial();\n  diffuseColor.rgb = gWater;\n  diffuseColor.a *= gAlpha;')
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = gWRough;')
+      .replace('#include <normal_fragment_maps>', 'normal = bumpNormal(normal, gWBump, faceDirection);');
+  };
+  mat.customProgramCacheKey = () => 'genesis-river-1';
+}
+
+/** The rivers' water: flowing, foaming down cascades and falls, frozen in a cold winter. */
+export function riverMaterial(uniforms: Record<string, THREE.IUniform>) {
+  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.1, metalness: 0, transparent: true, depthWrite: false, side: THREE.DoubleSide, envMapIntensity: 0.9 });
+  patchRiver(m, uniforms);
+  return m;
+}
 
 function patchWater(mat: THREE.MeshStandardMaterial, uniforms: Record<string, THREE.IUniform>) {
   mat.onBeforeCompile = (sh) => {

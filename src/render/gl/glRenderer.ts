@@ -13,7 +13,9 @@ import type { World } from '../../sim/world';
 import { DAYS_PER_YEAR } from '../../sim/types';
 import { Elevation } from './elevation';
 import { TerrainMesh } from './terrainMesh';
-import { terrainMaterial, waterMaterial, TERRAIN_FLAGS } from './shaders';
+import { terrainMaterial, waterMaterial, riverMaterial, TERRAIN_FLAGS } from './shaders';
+import { riverGeometry } from './rivers';
+import { Forest } from './trees';
 import { makeDetailTexture, WorldData, BIOME_PALETTE, CANOPY } from './textures';
 import { loadGfx, type Gfx } from './quality';
 
@@ -81,6 +83,11 @@ export class GlRenderer extends Renderer {
   data: WorldData;
   terrainMesh: TerrainMesh;
   water: THREE.Mesh;
+  rivers: THREE.Mesh;
+  /** The highland lakes' water, each at its own level. */
+  lakes = new THREE.Group();
+  forest: Forest;
+  private riverTex: THREE.DataTexture;
   uniforms: Record<string, THREE.IUniform>;
   private elevTex: THREE.DataTexture;
   /** The ground's elevation on a grid of 2 samples per tile, for fast lookups (labels, picking, people). */
@@ -114,6 +121,9 @@ export class GlRenderer extends Renderer {
     this.elevTex = new THREE.DataTexture(new Uint16Array((T.W * 2 + 1) * (T.H * 2 + 1)), T.W * 2 + 1, T.H * 2 + 1, THREE.RedFormat, THREE.HalfFloatType);
     this.elevTex.magFilter = this.elevTex.minFilter = THREE.LinearFilter;
     this.fillElevation();
+    const rg = this.el.riverGrid;
+    this.riverTex = new THREE.DataTexture(new Uint8Array(rg.GW * rg.GH), rg.GW, rg.GH, THREE.RedFormat, THREE.UnsignedByteType);
+    this.riverTex.magFilter = this.riverTex.minFilter = THREE.LinearFilter;
     this.atmo.refreshClouds();
     const cw = this.atmo.clouds.width, ch = this.atmo.clouds.height;
     this.rainBytes = new Uint8Array(cw * ch);
@@ -132,6 +142,11 @@ export class GlRenderer extends Renderer {
       uClim: { value: this.data.clim },
       uOverlay: { value: this.overlayTex },
       uElev: { value: this.elevTex },
+      uRiverDist: { value: this.riverTex },
+      uCamPos: { value: new THREE.Vector3() },
+      uPxK: { value: 500 },
+      uGrow: { value: new THREE.Vector2(13, 22) },
+      uTrees: { value: this.gfx.trees > 0 ? 1 : 0 },
       uRain: { value: this.rainTex },
       uRainSize: { value: new THREE.Vector2(cw * this.atmo.cloudScale, ch * this.atmo.cloudScale) },
       uMapSize: { value: new THREE.Vector2(T.W, T.H) },
@@ -165,6 +180,19 @@ export class GlRenderer extends Renderer {
     this.water.receiveShadow = true;
     this.water.renderOrder = 2;
     this.scene.add(this.water);
+    this.scene.add(this.lakes);
+    // the rivers' water, over their carved channels (drawn before the sea, which it runs into)
+    const rMat = riverMaterial(this.uniforms);
+    rMat.envMap = sh.env;
+    this.rivers = new THREE.Mesh(new THREE.BufferGeometry(), rMat);
+    this.rivers.receiveShadow = true;
+    this.rivers.renderOrder = 1;
+    this.rivers.frustumCulled = false;
+    this.scene.add(this.rivers);
+    this.fillRivers();
+    this.forest = new Forest(w, this.el, this.uniforms, this.gfx.shadows);
+    this.forest.budget = this.gfx.trees;
+    this.scene.add(this.forest.group);
     this.scene.environment = sh.env;
     this.sun.castShadow = this.gfx.shadows;
     this.sun.shadow.mapSize.set(this.gfx.shadowSize, this.gfx.shadowSize);
@@ -191,6 +219,43 @@ export class GlRenderer extends Renderer {
       half[j * GW + i] = THREE.DataUtils.toHalfFloat(e);
     }
     this.elevTex.needsUpdate = true;
+  }
+
+  /** The rivers' grid for the terrain shader, and their water's mesh, from the elevation's river lines. */
+  private fillRivers() {
+    const g = this.el.riverGrid, bytes = this.riverTex.image.data as Uint8Array;
+    for (let i = 0; i < bytes.length; i++) bytes[i] = Math.max(0, Math.min(255, Math.round(128 + g.dist[i] * 64)));
+    this.riverTex.needsUpdate = true;
+    this.rivers.geometry.dispose();
+    this.rivers.geometry = riverGeometry(this.el.rivers);
+    // a water surface over each highland lake's basin (the land around hides its edges)
+    for (const c of [...this.lakes.children]) { (c as THREE.Mesh).geometry.dispose(); this.lakes.remove(c); }
+    // a lake's water covers the cells (quarter tiles) of its own basin, whose shore lies about a third of the
+    // way in (so the land around hides the cells' square edges), and no other valley it would flood
+    this.el.lakes.forEach((l) => {
+      const pos: number[] = [];
+      const R = 4;
+      for (let y = (l.y0 - 1) * R; y < (l.y1 + 1) * R; y++) for (let x = (l.x0 - 1) * R; x < (l.x1 + 1) * R; x++) {
+        if (this.el.lakeShare((x + 0.5) / R, (y + 0.5) / R, l.level) < 0.14) continue;
+        const a = x / R, b = y / R, c = (x + 1) / R, d = (y + 1) / R;
+        pos.push(a, 0, b, a, 0, d, c, 0, b, c, 0, b, a, 0, d, c, 0, d);
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute('normal', new THREE.Float32BufferAttribute(pos.map((_, k) => (k % 3 === 1 ? 1 : 0)), 3));
+      const m = new THREE.Mesh(g, this.water.material as THREE.Material);
+      m.position.y = l.level;
+      m.receiveShadow = true;
+      m.renderOrder = 2;
+      this.lakes.add(m);
+    });
+  }
+
+  /** The simulation's rain at a point (about 1 is ordinary weather, above 1.3 a storm). */
+  private rainAt(x: number, y: number) {
+    const cs = this.atmo.cloudScale, cw = this.atmo.clouds.width, ch = this.atmo.clouds.height;
+    const i = Math.max(0, Math.min(cw - 1, Math.floor(x / cs))), j = Math.max(0, Math.min(ch - 1, Math.floor(y / cs)));
+    return this.atmo.rainGrid[j * cw + i] ?? 0;
   }
 
   private fillRain() {
@@ -265,6 +330,8 @@ export class GlRenderer extends Renderer {
     if (p.dynamicRes === false) this.dyn.k = 1;
     this.applyScale();
     this.sun.castShadow = g.shadows;
+    this.forest.setShadows(g.shadows);
+    this.forest.budget = g.trees;
     if (this.sun.shadow.mapSize.x !== g.shadowSize) {
       this.sun.shadow.mapSize.set(g.shadowSize, g.shadowSize);
       this.sun.shadow.map?.dispose();
@@ -363,6 +430,8 @@ export class GlRenderer extends Renderer {
       this.elevVersion = w.terrainVersion;
       this.el.refresh();
       this.fillElevation();
+      this.fillRivers();
+      this.forest.rebuild();
       this.terrainMesh.rebuild();
     }
     if (this.refreshOverlay()) this.overlayTex.needsUpdate = true;
@@ -392,6 +461,17 @@ export class GlRenderer extends Renderer {
     const frustum = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse));
     const halfH = Math.tan((FOV * Math.PI) / 360);
     this.terrainMesh.update((p) => this.viewH / (2 * Math.max(0.01, p.distanceTo(this.camera.position)) * halfH), frustum);
+    // trees: near enough to show, and swaying in the wind of the weather where the view is
+    (u.uCamPos.value as THREE.Vector3).copy(this.camera.position);
+    u.uPxK.value = this.viewH / (2 * halfH);
+    u.uTrees.value = this.gfx.trees > 0 ? 1 : 0;
+    this.forest.group.visible = this.gfx.trees > 0;
+    if (this.gfx.trees > 0) {
+      const rain = this.rainAt(this.cam.x, this.cam.y);
+      const wind = this.forest.uniforms.uWind.value as THREE.Vector3;
+      wind.z = 0.3 + 1.1 * smoothstep(0.9, 1.6, rain); // a breeze, a gale in a storm
+      this.forest.update(time, this.camera.position, frustum, u.uPxK.value, (u.uGrow.value as THREE.Vector2).x, w.terrainVersion);
+    }
     const t0 = performance.now();
     this.gl.render(this.scene, this.camera);
     this.stats.gpuMs = performance.now() - t0;
@@ -432,6 +512,11 @@ export class GlRenderer extends Renderer {
     for (const m of new Set(this.terrainMesh.group.children.map((c) => (c as THREE.Mesh).material as THREE.Material))) m.dispose();
     this.data.dispose();
     this.elevTex.dispose();
+    this.riverTex.dispose();
+    for (const c of this.lakes.children) (c as THREE.Mesh).geometry.dispose();
+    this.forest.dispose();
+    this.rivers.geometry.dispose();
+    (this.rivers.material as THREE.Material).dispose();
     this.rainTex.dispose();
     this.overlayTex.dispose();
     this.sun.shadow.map?.dispose();

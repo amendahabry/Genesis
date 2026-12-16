@@ -909,7 +909,16 @@ The brief asks for a fundamentally better-looking GENESIS: GPU rendering, detail
   - Giving up the throne now asks on the button itself (click twice): browsers refuse `confirm()` in sandboxed pages.
   - The ruler test never closes the fall dialog while clearing other dialogs. Closing it lost it, since the game shows the fall once.
 
+### Milestone 2: landscape detail (done)
+- *Rivers* (`src/render/gl/rivers.ts`): the simulation's river tiles traced into smooth, meandering lines that widen downstream, with a water level that never rises, a bed and banks carved into the terrain, and a flowing ribbon with rapids, waterfalls, winter ice and soft ends at the spring and mouth.
+- *Highland lakes*: inland lakes in the hills hold their water at their own level in a carved basin; coastal lakes stay at the sea's level.
+- *Trees* (`src/render/gl/trees.ts`): instanced broadleaves, conifers, palms and acacias by biome, as many as the simulation's wood, thinned by fields and roads, rebuilt as forests are felled and regrow. Autumn colours, bare snowy twigs in winter, snow on conifers, and a sway that strengthens in the simulation's storms. Each preset caps the count (6,000 to 80,000).
+- *Roads* drawn as linked worn paths with ruts close up, replacing a lattice of stripes.
+- Details, the defects found in the screenshots and fixed, and the measurements are in `docs/GRAPHICS.md`, section 6.
+- *Measured* on the Intel UHD 630 at 1080p, paused, High preset: 23 to 27 fps at full detail; with dynamic resolution, 53 fps at the world and kingdom views, 45 at the town and 42 at street level, at the 0.6 scale floor. That is 10 to 25% below milestone 1. 60 fps is not reached on this GPU at 1080p.
+- Tests: `npm test` 110/110; the 40-year hashes are unchanged (`e81e2471`, `d3d50f73`, `6b51f561`); the browser, guide, mortal, town, abroad, powers, polish, replay, ruler and director tests pass. The simulation was not touched.
+
 ## Continuation point
-Project Ultra milestones 0 and 1 are done; next is milestone 2, landscape detail: instanced trees with wind, river ribbons and waterfalls, beaches, fields and roads up close (`docs/GRAPHICS.md`, section 3). GENESIS 3.0: Phases 0 to 6, Ruler Mode depth, the founding-line wording, town view depth, the first steps of each mode, Ruler Mode generals, the spymaster abroad, the director-test failure, the ruler-test spymaster and war sections, the cause of the war-time falls, the self-declared war check and surviving the end of a reign in the ruler test are done. Next, in order:
+Project Ultra milestones 0 to 2 are done; next is milestone 3, architecture and life: buildings by era, culture, wealth and climate, and people, animals, boats and armies as 3D objects (`docs/GRAPHICS.md`, section 3). Performance on integrated GPUs needs work before milestone 7 (see section 6). GENESIS 3.0: Phases 0 to 6, Ruler Mode depth, the founding-line wording, town view depth, the first steps of each mode, Ruler Mode generals, the spymaster abroad, the director-test failure, the ruler-test spymaster and war sections, the cause of the war-time falls, the self-declared war check and surviving the end of a reign in the ruler test are done. Next, in order:
 1. `tools/ruler-test.mjs`: split and join still miss about 1 run in 3, when no army of six takes the field (a small realm, or a war that ends first).
 2. The old continuation items: diff-based undo; the Web Worker, following the protocol above; removing the unused `chronicleDialog`.

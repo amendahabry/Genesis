@@ -171,8 +171,42 @@ export class WorldData {
     this.palette.needsUpdate = true;
   }
 
+  /**
+   * Which neighbours each road tile's path runs to (a bitmask: E W S N SE SW NE NW). Every tile people travel
+   * links to its two busiest road neighbours, so roads branch and wind as paths do, instead of joining every
+   * pair of road tiles into a lattice.
+   */
+  private roadLinks(out: Uint8Array) {
+    const T = this.w.T, W = T.W, ON = 0.3;
+    out.fill(0);
+    const D = [[1, 0, 1, 2], [-1, 0, 2, 1], [0, 1, 4, 8], [0, -1, 8, 4], [1, 1, 16, 128], [-1, 1, 32, 64], [1, -1, 64, 32], [-1, -1, 128, 16]];
+    for (let i = 0; i < T.N; i++) {
+      if (T.road[i] <= ON || !T.land(i)) continue;
+      const x = i % W, y = (i / W) | 0;
+      let b1 = -1, s1 = -1, b2 = -1, s2 = -1;
+      for (let d = 0; d < 8; d++) {
+        const nx = x + D[d][0], ny = y + D[d][1];
+        if (!T.inb(nx, ny)) continue;
+        const j = ny * W + nx;
+        if (T.road[j] <= ON || !T.land(j)) continue;
+        // diagonals a little less, and a fixed tie-break per pair so equal roads still choose
+        const h = (((Math.min(i, j) * 73856093) ^ (Math.max(i, j) * 19349663)) >>> 0) % 1000 / 1000;
+        const s = T.road[j] * (d >= 4 ? 0.9 : 1) + h * 0.03;
+        if (s > s1) { b2 = b1; s2 = s1; b1 = d; s1 = s; } else if (s > s2) { b2 = d; s2 = s; }
+      }
+      for (const d of [b1, b2]) {
+        if (d < 0) continue;
+        const j = (y + D[d][1]) * W + x + D[d][0];
+        out[i] |= D[d][2]; out[j] |= D[d][3];
+      }
+    }
+  }
+  private links = new Uint8Array(0);
+
   refresh() {
     if (this.coastVersion !== this.w.terrainVersion) { this.refreshCoast(); this.realmKey = ''; }
+    if (this.links.length !== this.w.T.N) this.links = new Uint8Array(this.w.T.N);
+    this.roadLinks(this.links);
     this.refreshRealms();
     const T = this.w.T, a = this.tileBytes, c = this.climBytes;
     const q = (v: number) => Math.max(0, Math.min(255, Math.round(v * 255)));
@@ -185,7 +219,7 @@ export class WorldData {
       c[o] = q(T.moist[i]);
       c[o + 1] = q(T.temp[i]);
       c[o + 2] = q(T.fert[i] / 1.4);
-      c[o + 3] = T.river[i] ? 255 : 0;
+      c[o + 3] = this.links[i];
     }
     this.tile.needsUpdate = true;
     this.clim.needsUpdate = true;
