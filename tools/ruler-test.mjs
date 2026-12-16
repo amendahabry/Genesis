@@ -53,7 +53,9 @@ try {
     const foeOf = (f) => w.factions.some((o) => !o.dead && o !== f && f.relations[o.id]?.state !== 'alliance' && (o._settlements ?? []).some((s) => s.id !== o.capital) && (o._settlements ?? []).some((s) => (f._settlements ?? []).some((m) => Math.hypot(s.x - m.x, s.y - m.y) < 75 * w.fxOf(f.id).travel && w.reachable(f.id, m.x, m.y, s.x, s.y))));
     const score = (id) => { const f = w.fById.get(id), c = w.cById.get(f.ruler); return (f.law === 'election' || f.law === 'elective' || f.nextElection !== undefined || /League|Republic/.test(f.name) ? -100 : 0) + (foeOf(f) ? 60 : 0) - (c ? w.ageOf(c) : 99) + (f._settlements?.length ?? 0) * 3 + (f._settlements ?? []).reduce((a, s) => a + (s._pop ?? 0), 0) * 2
       - (Object.values(f.relations).some((r) => r.state === 'war') ? 80 : 0); };
-    return ids.sort((a, b) => score(b) - score(a))[0];
+    const adults = (id) => (w.fById.get(id)._settlements ?? []).flatMap((s) => s._res ?? []).filter((c) => c.prof !== 'child').length;
+    const big = ids.filter((id) => adults(id) >= 10);
+    return (big.length ? big : ids).sort((a, b) => score(b) - score(a))[0];
   });
   // a great moment may be held on screen just now: the council waits for it, as a player would
   await page.waitForFunction(() => !window.genesis.hold, { timeout: 15000 }).catch(() => {});
@@ -113,7 +115,7 @@ try {
   // a season and a half passes: taxes follow, the order is begun
   await steps(page, 50);
   r = await realm(page);
-  if (!r) throw new Error('the throne was lost while the decrees took effect (a natural fall, not a test of these decrees)');
+  if (!r) throw new Error(`the throne was lost while the decrees took effect (a natural fall, not a test of these decrees): ${await page.evaluate(() => JSON.stringify(window.genesis.w.ext.player?.fell ?? null))}`);
   check(r.tax > tax0 + 0.08, `towns raised taxes after the decree (${tax0.toFixed(3)} → ${r.tax.toFixed(3)})`);
   // a town already building finishes its current work first: wait for it, for at most two more years
   const begun = await page.evaluate((capId) => {
@@ -135,37 +137,52 @@ try {
   if (smId === undefined) console.log('     court state:', await page.evaluate(() => { const w = window.genesis.w, f = w.playerRealm(); const res = (f?._settlements ?? []).flatMap((s) => s._res ?? []); return JSON.stringify({ fid: f?.id, towns: f?._settlements?.length, pops: f?._settlements?.map((s) => s._pop), res: res.length, adults: res.filter((c) => c.prof !== 'child').length, tick: w.tick }); }));
   if (!(await realm(page))) throw new Error(`the throne was lost before the court: ${await page.evaluate(() => JSON.stringify({ fell: window.genesis.w.ext.player?.fell, tick: window.genesis.w.tick, speed: window.genesis.speed }))}`);
   check(n?.ok && smId !== undefined, `a spymaster was named (${n?.txt ?? await page.evaluate(() => JSON.stringify({ btn: document.querySelector('.modal.realm [data-from="spym"]')?.outerHTML.slice(0, 200), opts: document.querySelectorAll('.modal.realm [data-in="spym"] option').length, modals: [...document.querySelectorAll('.modal')].map((m) => m.className), tab: document.querySelector('.modal.realm [data-rtab].on')?.dataset.rtab }))})`);
-  const found = await page.evaluate((smId) => {
-    const w = window.genesis.w, f = w.playerRealm();
-    const plant = () => {
-      const adults = f._settlements.flatMap((s) => s._res ?? []).filter((c) => w.cById.has(c.id) && c.faction === f.id && c.prof !== 'child' && c.id !== f.ruler && c.id !== smId && c.jailUntil <= w.tick && c.army === undefined)
-        .sort((a, b) => Number(a.prof === 'soldier') - Number(b.prof === 'soldier') || w.ageOf(a) - w.ageOf(b) || a.id - b.id).slice(0, 6).map((c) => c.id);
-      if (adults.length < 3) return false;
-      w.ext.plots = w.ext.plots.filter((p) => p.faction !== f.id);
-      w.ext.plots.push({ id: w.id(), faction: f.id, leader: adults[0], members: adults, since: w.tick, aim: 'throne', bloc: 'commoners' });
-    };
+  // a sharp spymaster, so the plot is found in a season or two (the odds themselves are unit-tested): the longer
+  // the world runs here, the likelier a chance death or a lost throne cuts the test short
+  const sharpen = () => page.evaluate(() => { const w = window.genesis.w, c = w.cById.get(w.playerRealm()?.decree?.spymaster); if (c) { c.traits.int = 1; c.skills.lore = 100; c.skills.lead = 100; c.renown = 100; } return c?.id; });
+  await sharpen();
+  let found = null, renamed = 0;
+  for (let s = 0; s < 12 && !found; s++) {
+    // a spymaster who died or left is replaced from the court tab, as a player would
+    if (await page.evaluate(() => { const w = window.genesis.w, f = w.playerRealm(); return !!f && !w.cById.has(f.decree?.spymaster ?? -1); })) {
+      await page.evaluate(() => window.genesis.openRealm('court'));
+      await wait(200);
+      await page.evaluate(() => [...document.querySelectorAll('.modal.realm [data-ra]')].find((x) => x.dataset.from === 'spym')?.click());
+      await wait(200);
+      if (await sharpen()) renamed++;
+    }
     // the planted plot lives only from just after the season's plot day (t%30 = 7) to just after the
     // spymaster's watch (t%30 = 0), so it can never grow or strike: the test cannot topple the throne itself
-    for (let s = 0; s < 40; s++) {
+    const r = await page.evaluate(() => {
+      const w = window.genesis.w;
       while (w.tick % 30 !== 8) w.step();
-      if (!w.playerRealm()) return { lost: true };
-      if (plant() === false) {
-        const res = f._settlements.flatMap((s) => s._res ?? []);
-        return { tooSmall: true, towns: f._settlements.length, pop: f._settlements.map((s) => s._pop), res: res.length, live: res.filter((c) => w.cById.has(c.id)).length, fac: res.filter((c) => c.faction === f.id).length, kids: res.filter((c) => c.prof === 'child').length, armed: res.filter((c) => c.army !== undefined).length, jailed: res.filter((c) => c.jailUntil > w.tick).length, tick: w.tick, fid: f.id, realm: w.playerRealm()?.id };
-      }
-      const id = w.ext.plots.at(-1).id;
+      const f = w.playerRealm();
+      if (!f) return { lost: true };
+      const smId = f.decree?.spymaster;
+      if (!w.cById.has(smId ?? -1)) return { noSpy: true };
+      const adults = f._settlements.flatMap((s) => s._res ?? []).filter((c) => w.cById.has(c.id) && c.faction === f.id && c.prof !== 'child' && c.id !== f.ruler && c.id !== smId && c.jailUntil <= w.tick && c.army === undefined)
+        .sort((a, b) => Number(a.prof === 'soldier') - Number(b.prof === 'soldier') || w.ageOf(a) - w.ageOf(b) || a.id - b.id).slice(0, 6).map((c) => c.id);
+      if (adults.length < 2) { const res = f._settlements.flatMap((s) => s._res ?? []); return { tooSmall: true, people: res.length, kids: res.filter((c) => c.prof === 'child').length, armed: res.filter((c) => c.army !== undefined).length, jailed: res.filter((c) => c.jailUntil > w.tick).length }; }
+      w.ext.plots = w.ext.plots.filter((p) => p.faction !== f.id);
+      const id = w.id();
+      w.ext.plots.push({ id, faction: f.id, leader: adults[0], members: adults, since: w.tick, aim: 'throne', bloc: 'commoners' });
       while (w.tick % 30 !== 1) w.step();
+      if (!w.playerRealm()) return { lost: true };
       const x = f.decree?.intel?.find((q) => q.plot === id);
-      if (x) { const p = w.ext.plots.find((q) => q.id === x.plot); return { plot: x.plot, truthful: !!p && x.known.every((m) => p.members.includes(m)), t: w.tick, lead: p?.leader }; }
+      if (x) { const p = w.ext.plots.find((q) => q.id === x.plot); return { plot: x.plot, truthful: !!p && x.known.every((m) => p.members.includes(m)), known: x.known.length, members: p?.members.length, t: w.tick, lead: p?.leader }; }
       w.ext.plots = w.ext.plots.filter((p) => p.id !== id);
-    }
-    const sm = w.cById.get(smId);
-    return { none: true, spymaster: f.decree?.spymaster ?? null, alive: !!sm, smFac: sm?.faction, fid: f.id, deeds: w.ext.player.deeds.slice(-3).map((d) => d.txt) };
-  }, smId);
-  if (found.lost) throw new Error(`the throne fell while the spymaster watched: ${await page.evaluate(() => window.genesis.w.ext.player?.fell?.how)}`);
-  check(!!found.plot && found.truthful, `the spymaster uncovered a plot and named only its members (${JSON.stringify(found)})`);
-  if (found.plot) {
-    await page.click('.modal.realm [data-rtab="court"]');
+      return null;
+    });
+    if (r?.lost) throw new Error(`the throne fell while the spymaster watched: ${await page.evaluate(() => window.genesis.w.ext.player?.fell?.how)}`);
+    if (r?.noSpy) continue;
+    found = r;
+    if (r?.tooSmall) break;
+  }
+  if (renamed) console.log(`     (the spymaster was lost and replaced ${renamed} time${renamed > 1 ? 's' : ''})`);
+  if (found?.tooSmall) console.log(`     (too few grown people to conspire, so the plot and arrest are not exercised: ${JSON.stringify(found)})`);
+  else check(!!found?.plot && found.truthful, `the spymaster uncovered a plot and named only its members (${JSON.stringify(found)})`);
+  if (found?.plot) {
+    await page.evaluate(() => window.genesis.openRealm('court'));
     await wait(200);
     await page.screenshot({ path: `${out}/r4b-court.png` });
     await page.evaluate((plot) => [...document.querySelectorAll('.modal.realm [data-ra]')].find((x) => { const a = JSON.parse(x.dataset.ra); return a.k === 'plot' && a.plot === plot && a.how === 'arrest'; }).click(), found.plot);

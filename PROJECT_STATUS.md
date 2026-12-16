@@ -56,7 +56,8 @@ All numbers below were measured on this machine (Windows 11, Node via `tsx`, Edg
 | 0317359 | First steps: a short guided first action in Mortal, Ruler and Director Mode |
 | c37874c | Ruler Mode: generals, and orders for each army (split, send, join) |
 | 31d2ac6 | Ruler Mode: the spymaster's agents abroad (reports, warnings, foreign plots and funding them) |
-| (this commit) | Director Mode: a town shot whose town empties is shown on the map (the rare director-test failure) |
+| 20895d1 | Director Mode: a town shot whose town empties is shown on the map (the rare director-test failure) |
+| (this commit) | `tools/ruler-test.mjs`: the spymaster section no longer depends on chance deaths and tiny realms |
 
 ## Features by area
 
@@ -813,7 +814,15 @@ The spymaster now works beyond the realm (🗝 Court tab, "Agents abroad"; `src/
 - *Results.* After the fix, the shot checker found no misplaced shot in 53. The director test passed 10 runs out of 10. The guide, polish, browser and replay tests pass, and `npm test` passes 105 of 105. The simulation was not touched.
 - *Limit.* A one-in-25 failure cannot be ruled out by 10 runs. The evidence is the identified cause, the checks that fail without the fix, and the shot checker.
 
+## ruler-test: the spymaster section made robust (done)
+The section planted a plot each season and waited up to 40 seasons for the realm's best spymaster to find it, which failed about 1 run in 5. There were three causes:
+- *The long wait.* The longer the world ran, the likelier the ruler died or the throne was lost. The test now makes its spymaster sharp (skill 0.9), so the plot is found in a season or two. This is a test of the court's controls and of the truth of what is reported; the odds themselves are covered by `tests/ruler-depth.test.ts` and `tests/abroad.test.ts`.
+- *A dead spymaster.* The loop used to run all 40 seasons for nothing. Now the test names a new spymaster from the Court tab, as a player would, and says so.
+- *Tiny realms.* A realm of 6 people, 4 of them children, had too few to conspire. Thrones with fewer than 10 grown people are now passed over when a larger one is offered. If the realm still has fewer than two eligible conspirators, the test reports the plot and arrest as not exercised instead of failing.
+
+**Results.** In 20 runs, every run that reached the section passed it (19 of 19); the plot was found within one to five seasons. One run lost its throne earlier, 50 days after its first decrees. That is the same kind of natural fall, in a different section, and its message did not say how the throne fell; it now does. Outside the section, in those 20 runs the march on a town and the peace terms were not exercised 9 times (no reachable town besides a capital), and split and join 5 times (no army of six). These are reported, not failed.
+
 ## Continuation point
-GENESIS 3.0: Phases 0 to 6, Ruler Mode depth, the founding-line wording, town view depth, the first steps of each mode, Ruler Mode generals, the spymaster abroad and the director-test failure are done. Next, in order:
-1. `tools/ruler-test.mjs`: make the spymaster section independent of chance deaths and tiny realms (about 1 run in 5 fails there in a random world).
+GENESIS 3.0: Phases 0 to 6, Ruler Mode depth, the founding-line wording, town view depth, the first steps of each mode, Ruler Mode generals, the spymaster abroad, the director-test failure and the ruler-test spymaster section are done. Next, in order:
+1. `tools/ruler-test.mjs`: exercise the march, peace terms, split and join more often (each was skipped in a quarter to a half of runs for want of a reachable town or an army of six), and survive an early natural fall of the throne (1 run in 20).
 2. The old continuation items: diff-based undo; the Web Worker, following the protocol above; removing the unused `chronicleDialog`.
