@@ -926,6 +926,7 @@ The brief asks for a fundamentally better-looking GENESIS: GPU rendering, detail
 - *Measured* on the Intel UHD 630 at 1080p, paused, High preset, GPU otherwise idle: with dynamic resolution 50 fps at the world and kingdom views, 44 at the town and 40 at street level, 2 to 5% below milestone 2.
 - Tests: `npm test` 110/110; hashes unchanged (`e81e2471`, `d3d50f73`, `6b51f561`); all ten browser tests pass. The simulation was not touched.
 - Details and the defects fixed: `docs/GRAPHICS.md`, section 7.
+- Republished at the user's request to the same private Claude artifact (version `1797439434-a052`).
 
 ## Continuation point
 Project Ultra milestones 0 to 3 are done; next is milestone 4, atmosphere: a day and night cycle with night lights, weather from the rain field (clouds, rain, snow, fog, storms), and post-processing (`docs/GRAPHICS.md`, section 3). Performance on integrated GPUs needs work before milestone 7 (sections 6 and 7). GENESIS 3.0: Phases 0 to 6, Ruler Mode depth, the founding-line wording, town view depth, the first steps of each mode, Ruler Mode generals, the spymaster abroad, the director-test failure, the ruler-test spymaster and war sections, the cause of the war-time falls, the self-declared war check and surviving the end of a reign in the ruler test are done. Next, in order:
