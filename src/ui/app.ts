@@ -8,6 +8,7 @@ import { possess, release, act, playerCitizen, type Act } from '../sim/mortal';
 import { lifeHud, lifeDialog, chooseLifeDialog, deathDialog, type LifeTab } from './mortal';
 import { TownOverlay } from './townview';
 import { Director, directorHud, storyDialog } from './director';
+import { Guide, GUIDE_MODES, guideReady, type GuideMode } from './firststeps';
 import { loadSettings, storeSettings, type Settings } from './settings';
 import { Sound } from './audio';
 import { welcomeDialog, menuDialog, settingsDialog, Tour, TOUR, type MenuItem } from './onboard';
@@ -97,6 +98,7 @@ export class App {
   settings: Settings = loadSettings();
   sound = new Sound(this.settings, () => this.w);
   tour?: Tour;
+  guide?: Guide;
 
   async boot() {
     this.buildStatic();
@@ -211,6 +213,8 @@ export class App {
     else this.town.setWorld(w);
     if (!this.director) this.director = new Director($('#mapwrap'), this);
     else this.director.setWorld();
+    if (!this.guide) this.guide = new Guide($('#mapwrap'), (m, how) => this.guideEnded(m, how));
+    else this.guide.stop();
     w.onEvent = (e) => this.onEvent(e);
     this.sel = { kind: 'world' };
     this.back = [];
@@ -303,7 +307,10 @@ export class App {
 
   realmAct(a: RulerAct) {
     if (this.hold) return { ok: false, msg: 'A moment is being kept… try again in an instant.' };
+    const before = this.w.ext.player?.deeds.length ?? 0;
+    const cap = throneOf(this.w) && this.w.sById.get(throneOf(this.w)!.capital);
     const res = rule(this.w, a);
+    if (res.ok) this.markDeed(a.k === 'build' && !a.type ? 'unbuild' : a.k, before, { treasury: cap?.treasury, ...(a.k === 'build' && a.type ? { set: a.set, type: a.type } : {}) });
     this.insDirty = true;
     this.hudHtml = '';
     this.feedDirty = true;
@@ -332,11 +339,43 @@ export class App {
   directorAct(k: string) {
     const d = this.director;
     if (!d) return;
-    if (k === 'next') d.next(performance.now(), true);
-    else if (k === 'hold') d.hold();
-    else if (k === 'town') { d.townCuts = !d.townCuts; if (!d.townCuts && this.town?.isOpen) this.closeTown(); }
-    else if (k === 'reel') storyDialog(this.w, d);
+    const shots = d.shots;
+    if (k === 'next') {
+      d.next(performance.now(), true);
+      if (d.shots > shots && d.shot) this.guide?.mark({ k, t: this.w.tick, txt: `Cut to “${d.shot.scene.title}” (shot ${d.shots})` });
+    } else if (k === 'hold') {
+      d.hold();
+      if (d.held && d.shot) this.guide?.mark({ k, t: this.w.tick, txt: `Held on “${d.shot.scene.title}”` });
+    } else if (k === 'town') { d.townCuts = !d.townCuts; if (!d.townCuts && this.town?.isOpen) this.closeTown(); }
+    else if (k === 'reel') storyDialog(this.w, d, (txt) => { this.guide?.mark({ k: 'export', t: this.w.tick, txt }); this.renderHud(); });
     this.renderHud();
+  }
+
+  /** A mode's first steps were all done, or hidden: they are not offered again in this browser. */
+  guideEnded(m: GuideMode, how: 'done' | 'hidden') {
+    if (!this.settings.guided.includes(m)) this.applySettings({ ...this.settings, guided: [...this.settings.guided, m] });
+    if (how === 'hidden') toast('First steps hidden. Settings can show them again.', 'dim');
+    else this.sound.sfx('click');
+  }
+
+  /** Show, refresh or put away the first-steps card for the mode the player is in. */
+  renderGuide() {
+    const g = this.guide;
+    if (!g || !this.w) return;
+    const m = (GUIDE_MODES as string[]).includes(this.gameMode) ? this.gameMode as GuideMode : undefined;
+    const ready = !!m && guideReady(this.w, m, !!this.director?.on);
+    if (g.mode && (g.mode !== m || !ready) && !g.finished) g.stop();
+    else if (g.mode && g.finished && g.mode !== m) g.stop();
+    if (!g.mode && m && ready && !this.settings.guided.includes(m)) g.start(m);
+    if (g.mode) g.update({ w: this.w, marks: g.marks, shots: this.director?.shots ?? 0, reel: this.director?.reel.length ?? 0 }, document.getElementById('lifehud'));
+  }
+
+  /** Keep what an action the world accepted recorded, for the first steps. */
+  private markDeed(k: string, before: number, extra: Partial<import('./firststeps').Mark> = {}) {
+    const P = this.w.ext.player;
+    if (!P || !this.guide?.active || P.deeds.length <= before) return;
+    const i = P.deeds.length - 1;
+    this.guide.mark({ k, t: P.deeds[i].t, deed: i, txt: P.deeds[i].txt, ...extra });
   }
   closeTown() { this.town?.close(); document.body.classList.remove('town-open'); }
 
@@ -350,7 +389,9 @@ export class App {
 
   lifeAct(a: Act) {
     if (this.hold) return { ok: false, msg: 'A moment is being kept… try again in an instant.' };
+    const before = this.w.ext.player?.deeds.length ?? 0;
     const res = act(this.w, a);
+    if (res.ok) this.markDeed(a.k, before);
     this.insDirty = true;
     this.hudHtml = '';
     this.feedDirty = true;
@@ -370,6 +411,7 @@ export class App {
     box.classList.toggle('on', !!html);
     box.classList.toggle('realm', this.gameMode === 'ruler');
     box.classList.toggle('dir', this.gameMode === 'director');
+    this.renderGuide();
     this.r && (this.r.playerCitizen = this.gameMode === 'mortal' || this.gameMode === 'ruler' ? playerCitizen(this.w)?.id ?? null : null);
   }
 

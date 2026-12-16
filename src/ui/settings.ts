@@ -10,6 +10,7 @@ export interface Settings {
   startSpeed: number; // 1..3, the speed a new or loaded world starts at
   askMode: boolean; // ask how to enter each new world
   toured: boolean; // the guided tour was taken or skipped
+  guided: string[]; // modes whose first steps were done or hidden
 }
 
 const KEY = 'genesis.settings.v1';
@@ -19,7 +20,7 @@ export function defaults(): Settings {
   const reduce = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
   return {
     volume: 0.6, music: true, musicVol: 0.5, sfx: true, sfxVol: 0.7,
-    reduceMotion: reduce, autosaveMin: 3, eventToasts: true, pauseOnWar: false, startSpeed: 2, askMode: true, toured: false,
+    reduceMotion: reduce, autosaveMin: 3, eventToasts: true, pauseOnWar: false, startSpeed: 2, askMode: true, toured: false, guided: [],
   };
 }
 
@@ -32,6 +33,7 @@ export function sanitize(raw: unknown, base: Settings = defaults()): Settings {
   num('volume'); num('musicVol'); num('sfxVol');
   for (const k of ['music', 'sfx', 'reduceMotion', 'eventToasts', 'pauseOnWar', 'askMode', 'toured'] as const) if (typeof r[k] === 'boolean') out[k] = r[k] as boolean;
   if (typeof r.autosaveMin === 'number' && AUTOSAVE_CHOICES.includes(r.autosaveMin)) out.autosaveMin = r.autosaveMin;
+  if (Array.isArray(r.guided)) out.guided = [...new Set(r.guided.filter((m): m is string => m === 'mortal' || m === 'ruler' || m === 'director'))];
   if (typeof r.startSpeed === 'number' && [1, 2, 3].includes(r.startSpeed)) out.startSpeed = r.startSpeed;
   return out;
 }

@@ -8,7 +8,7 @@ All numbers below were measured on this machine (Windows 11, Node via `tsx`, Edg
 | Command | What it checks |
 |---|---|
 | `npx tsc --noEmit` | Typecheck (src, tools, tests) |
-| `npm test` | 85 tests: determinism, save/load continuity, invariants, migration (v3/v4 to v5), split-day equivalence, economy, individuals, politics, history, divine powers, world codes, snapshots, municipal budgets, Mortal Mode, Ruler Mode (with army orders, peace terms and the spymaster), town plans (with streets, the land and a day's walks), Director stories, settings and the music's response to the world |
+| `npm test` | 91 tests: determinism, save/load continuity, invariants, migration (v3/v4 to v5), split-day equivalence, economy, individuals, politics, history, divine powers, world codes, snapshots, municipal budgets, Mortal Mode, Ruler Mode (with army orders, peace terms and the spymaster), town plans (with streets, the land and a day's walks), Director stories, the first steps of each mode, settings and the music's response to the world |
 | `npm run build` | Production bundle |
 | `npm run balance -- [years] [seeds] [aggression]` | Multi-seed long run with warnings for runaway food, saturated mood, hunger, collapse; optional rulers' temper |
 | `npm run bench -- 500,2000,5000,10000,25000 --ticks 200 --json out.json` | Scaling benchmark |
@@ -23,6 +23,7 @@ All numbers below were measured on this machine (Windows 11, Node via `tsx`, Edg
 | `node tools/ruler-test.mjs <outdir>` | Plays Ruler Mode in the real app: take a throne, tax, budget, levy and building decrees (checked against the towns a season later), a spymaster who uncovers a plot and an arrest, a gift, war and envoys for peace, an ordered march, peace that cedes a town, save/reload, no war declared by the court on its own, abdication and living on |
 | `node tools/town-test.mjs <outdir>` | Walks a town in the real app: opens it from the panel, its hours (running, held, the morning walk, night), clicks a home, a person, a building and a field and checks each against the world, zoom, frame rate with the town open while the world runs, Esc and V |
 | `node tools/director-test.mjs <outdir>` | Plays Director Mode in the real app: captions and camera checked against the events, town cuts, hold and skip, interludes, pictures, reel and history exported as story files and checked against the world, frame rate, leaving the mode |
+| `node tools/guide-test.mjs <outdir>` | The first steps of Mortal, Ruler and Director in the real app: the card appears and points at the right button, each step ticks only once the world shows the result and quotes it (a refused action ticks nothing; the season's report is checked against the capital and the ordered town), kept as done across a reload, hidden for good, brought back from Settings |
 | `node tools/polish-test.mjs <outdir>` | A first-time player in the real app: title screen and settings, sound on the first click, welcome screen and tour, music following the world, event sounds, frame rate with sound, every setting taking effect and surviving a reload, the menu, title screen and back |
 | `node tools/replay-test.mjs <outdir>` | Presets, world codes, starting conditions; marks a Moment, returns to it and checks the same history replays |
 
@@ -49,7 +50,8 @@ All numbers below were measured on this machine (Windows 11, Node via `tsx`, Edg
 | 4eace40 | 3.0 Phase 6: menus, onboarding, settings, sound |
 | 396c746 | 3.0 Ruler Mode depth: army orders, peace terms with towns, spymaster and plots |
 | d32ca2f | Prophet founding lines read as prose ("after living through the famine") |
-| (this commit) | Town view depth: a layout that follows the land, streets, the town's hours and people walking them |
+| 8fc444b | Town view depth: a layout that follows the land, streets, the town's hours and people walking them |
+| (this commit) | First steps: a short guided first action in Mortal, Ruler and Director Mode |
 
 ## Features by area
 
@@ -666,9 +668,43 @@ When someone founds a faith, the chronicle names the hardship behind it, taken f
 - Lots on a slope stand level at their centre's height, with no terracing drawn.
 - A person's walk goes by way of where their two ways to the square meet, which isn't always the shortest way between the two doors.
 
+## First steps in Mortal, Ruler and Director (done)
+The tour shows where things are; it doesn't show what to do first in a mode. Now, the first time a player enters Mortal, Ruler or Director Mode in this browser, a "First steps" card sits under the mode's own card with three things to try (`src/ui/firststeps.ts`):
+
+| Mode | Steps | Ticked when |
+|---|---|---|
+| Mortal ("Your first days") | Choose how to spend your days (Work or Learn); spend time with someone (People); buy or sell at the market | the life records the deed (a job, a season of study, a visit, gift or proposal, a purchase or sale) |
+| Ruler ("Your first season") | Set a tax or the budget; order a town to build; let a season pass | the reign records the decree; for the season, 30 days after the first decree |
+| Director ("Your first cut") | Hold on a shot; cut to the next story; export what you filmed | the director holds a shot, cuts to a new one (its shot count rises), or a story file or script is written |
+
+- The button for the next step glows; the card shows its key. Each ticked step shows its result **quoted from the world**: the deed's text, the shot's title, the scenes and seconds exported.
+- The season step reports the capital's treasury then and now, and what the ordered town did with the order, read from the world: building it (with how far along), began it (the event's own words), waiting for current work, or could not start it.
+- A step ticks only if the action succeeded and the player's life still holds the deed it recorded. A refused action ticks nothing. Withdrawing a building order doesn't count as giving one.
+- The steps of a mode are kept as done in the browser's settings (`guided`) once all three are done, or when the card is hidden (✕). They are not offered again; Settings has "First steps again" to bring them back.
+- The card waits while the player's person is a child, since a child can't choose yet. If a grown person can't act for now (in jail, with the army, on the road), the card says why, with the world's own reason.
+- The card only reads the world. The simulation was not touched: 40-year hashes are unchanged (`e81e2471`, `d3d50f73`, `6b51f561`).
+
+**Checks**:
+- `tests/firststeps.test.ts`, 6 tests:
+  - Mortal steps tick only on recorded deeds and quote them; a refused visit ticks nothing; a mark with no deed behind it never ticks; the purchase adds food;
+  - the card waits for a child, and gives the jail as the reason a grown person can't act;
+  - Ruler: a tax, an order and a season, with the season not ticked a day early; the report's treasury figures are the capital's and what it says of the town is true of the world; withdrawing an order doesn't tick;
+  - Director steps tick only by their own kind;
+  - reading the guide leaves the state hash unchanged;
+  - stored `guided` values are cleaned.
+- `npm test`: 91 of 91 pass.
+- `tools/guide-test.mjs`: 34 checks in the real app, through all three modes, then reload, Settings, a new world and hiding. On its first runs it failed 1 in 6: the test raised the capital's treasury just before clicking a button on the throne card, and the card redrew with the new figure in between. The test now waits for the redraw (a player's click can't fall in that gap). 10 of 10 runs then pass.
+- The other browser tests run with the card showing, as a new player would see it: browser, replay, powers, polish, town, mortal, ruler and director all pass, and mortal, ruler and director then passed 4 of 4 runs each.
+- 60 fps in Director Mode with the card up (headless Edge).
+
+**Limits**:
+- Three steps per mode, the same for everyone. They don't adapt to what the player already knows.
+- The Director steps are ticked by the director's own controls, which the world doesn't record; their results are what the director showed and wrote.
+- Progress within a mode lasts for the session: leaving a mode half done and coming back later starts its steps again.
+- God and Observer have no first steps of their own; the tour covers them.
+
 ## Continuation point
-GENESIS 3.0: Phases 0 to 6, Ruler Mode depth, the founding-line wording and town view depth are done. Next, in order:
-1. Mode-specific first steps: a short guided first action in Mortal, Ruler and Director modes.
-2. Ruler Mode: generals and splitting armies; the spymaster's reach abroad.
-3. Find the rare director-test failure (1 in 23 runs) and make it report which check failed.
-4. The old continuation items: diff-based undo; the Web Worker, following the protocol above; removing the unused `chronicleDialog`.
+GENESIS 3.0: Phases 0 to 6, Ruler Mode depth, the founding-line wording, town view depth and the first steps of each mode are done. Next, in order:
+1. Ruler Mode: generals and splitting armies; the spymaster's reach abroad.
+2. Find the rare director-test failure (1 in 23 runs) and make it report which check failed.
+3. The old continuation items: diff-based undo; the Web Worker, following the protocol above; removing the unused `chronicleDialog`.

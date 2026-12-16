@@ -136,6 +136,7 @@ export function menuDialog(w: World, onPick: (k: MenuItem) => void) {
 
 // ─── Settings ───────────────────────────────────────────────────────────────
 export function settingsDialog(s: Settings, onChange: (s: Settings) => void, extra: { testSound: () => void; tour?: () => void }) {
+  const firstSteps = s.guided.length ? `<button data-sx="guided" title="Show the first steps of Mortal, Ruler and Director again">🧭 First steps again</button>` : '';
   const chk = (k: keyof Settings, label: string, sub = '') => `<label class="st-row"><span><b>${label}</b>${sub ? `<em class="small muted">${sub}</em>` : ''}</span><input type="checkbox" data-st="${k}" ${s[k] ? 'checked' : ''}></label>`;
   const rng = (k: keyof Settings, label: string) => `<label class="st-row"><span><b>${label}</b></span><input type="range" min="0" max="100" step="5" data-st="${k}" value="${Math.round((s[k] as number) * 100)}"><output>${Math.round((s[k] as number) * 100)}%</output></label>`;
   const sel = (k: keyof Settings, label: string, opts: [number, string][], sub = '') => `<label class="st-row"><span><b>${label}</b>${sub ? `<em class="small muted">${sub}</em>` : ''}</span><select data-st="${k}">${opts.map(([v, t]) => `<option value="${v}" ${s[k] === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>`;
@@ -155,7 +156,7 @@ export function settingsDialog(s: Settings, onChange: (s: Settings) => void, ext
       ${chk('eventToasts', 'Pop-ups for great events')}
       ${chk('reduceMotion', 'Reduce motion', 'the camera jumps instead of flying; no animations')}
       ${chk('askMode', 'Ask how to enter each new world')}
-      <div class="actions">${extra.tour ? '<button data-sx="tour">🧭 Take the tour</button>' : ''}<button data-sx="reset">Reset to defaults</button></div>
+      <div class="actions">${extra.tour ? '<button data-sx="tour">🧭 Take the tour</button>' : ''}${firstSteps}<button data-sx="reset">Reset to defaults</button></div>
     </section>
   </div><p class="muted small">Settings are kept in this browser only.</p>`, 'narrow settings');
   m.addEventListener('input', (e) => {
@@ -174,6 +175,7 @@ export function settingsDialog(s: Settings, onChange: (s: Settings) => void, ext
     if (!b) return;
     if (b.dataset.sx === 'test') extra.testSound();
     else if (b.dataset.sx === 'tour') { closeModal(); extra.tour?.(); }
-    else if (b.dataset.sx === 'reset') { const d = { ...defaults(), toured: s.toured }; onChange(d); settingsDialog(d, onChange, extra); }
+    else if (b.dataset.sx === 'guided') { s = { ...s, guided: [] }; onChange(s); settingsDialog(s, onChange, extra); }
+    else if (b.dataset.sx === 'reset') { const d = { ...defaults(), toured: s.toured, guided: s.guided }; onChange(d); settingsDialog(d, onChange, extra); }
   });
 }

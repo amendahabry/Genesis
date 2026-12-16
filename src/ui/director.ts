@@ -246,7 +246,7 @@ function download(name: string, text: string, mime: string) {
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'world';
 
 /** The reel, and the story of any span of history, as files for Remotion or HyperFrames. */
-export function storyDialog(w: World, d: Director) {
+export function storyDialog(w: World, d: Director, onExport?: (what: string) => void) {
   const first = Math.min(w.chronicle[0]?.t ?? w.tick, w.events[0]?.t ?? w.tick);
   const y0 = yearOf(first), y1 = w.year;
   const reel = d.reel.map((s, i) => `<li>${s.still ? `<img src="${s.still}" alt="">` : '<div class="noimg">no picture</div>'}<div><div class="small muted">${CAT_ICON[s.category] ?? ''} ${esc(s.date)}</div><b>${esc(s.title)}</b><div class="small">${esc(s.lines[0] ?? '')}</div></div><button data-sd="drop" data-i="${i}" title="Remove from the reel">✕</button></li>`).join('');
@@ -281,6 +281,7 @@ export function storyDialog(w: World, d: Director) {
       if (k === 'reel-json') download(`genesis-story-${name}-reel-y${yearOf(st.range.from)}-${yearOf(st.range.to)}.json`, JSON.stringify(st, null, 1), 'application/json');
       else download(`genesis-story-${name}-reel-y${yearOf(st.range.from)}-${yearOf(st.range.to)}.txt`, storyScript(st), 'text/plain');
       toast(`🎞 Exported ${st.scenes.length} scenes (${Math.round(st.durationInFrames / st.fps)} s).`);
+      onExport?.(`Exported the reel: ${st.scenes.length} scene${st.scenes.length === 1 ? '' : 's'}, ${Math.round(st.durationInFrames / st.fps)} s, as ${k === 'reel-json' ? 'a story file' : 'a narration script'}`);
     } else {
       const { a, b: bb, n } = range();
       const st = d.exportHistory(a, bb, n);
@@ -291,6 +292,7 @@ export function storyDialog(w: World, d: Director) {
       if (k === 'hist-json') download(`genesis-story-${name}-y${a}-${bb}.json`, JSON.stringify(st, null, 1), 'application/json');
       else download(`genesis-story-${name}-y${a}-${bb}.txt`, storyScript(st), 'text/plain');
       toast(`🎞 Exported ${st.scenes.length} scenes (${Math.round(st.durationInFrames / st.fps)} s).`);
+      onExport?.(`Exported years ${a} to ${bb}: ${st.scenes.length} scene${st.scenes.length === 1 ? '' : 's'}, ${Math.round(st.durationInFrames / st.fps)} s, as ${k === 'hist-json' ? 'a story file' : 'a narration script'}`);
     }
   });
 }
