@@ -12,7 +12,7 @@
 
 import { clamp } from '../core/util';
 import type { World } from './world';
-import type { Army, BuildingType, Citizen, Faction, PlayerLife, Plot, Settlement, SuccessionLaw } from './types';
+import type { Army, BuildingType, Citizen, Faction, Network, PlayerLife, Plot, Settlement, SuccessionLaw } from './types';
 import { DAYS_PER_YEAR } from './types';
 import { BUDGET_LINES, type Budget } from './budget';
 import { BUILDINGS, buildBlocked } from './economy';
@@ -20,7 +20,7 @@ import { book } from './finance';
 import { adjustRel } from './citizens';
 import { cedeTown, declareWar, ensureRelation, estDefense, govForm, landHunger, makePeace, soldierPower, commandOf, commandFactor, generalsOf, armyGeneral, GENERALS_MAX } from './politics';
 import { setWorkTile } from './economy';
-import { LAW_TEXT, crushPlot, lawOf, loyalStrength, plotStrength, regimeSupport, spyOn } from './statecraft';
+import { LAW_TEXT, crushPlot, lawOf, loyalStrength, plotStrength, regimeSupport, spyOn, vigilanceOf, backing } from './statecraft';
 import { possess, playerCitizen, type Result } from './mortal';
 
 const name = (c: { name: string; surname: string }) => `${c.name} ${c.surname}`;
@@ -168,6 +168,8 @@ export type RulerAct =
   | { k: 'order'; army: number; set: number | null }
   | { k: 'split'; army: number; n: number; set: number | null; gen?: boolean }
   | { k: 'merge'; army: number; into: number }
+  | { k: 'network'; fac: number; on: boolean }
+  | { k: 'abet'; fac: number; plot: number; amt: number }
   | { k: 'spymaster'; cit: number | null } | { k: 'plot'; plot: number; how: 'arrest' | 'execute' | 'pardon' }
   | { k: 'alliance'; fac: number } | { k: 'unally'; fac: number } | { k: 'pact'; fac: number } | { k: 'embargo'; fac: number; on: boolean }
   | { k: 'gift'; fac: number; amt: number } | { k: 'spy'; fac: number }
@@ -403,7 +405,7 @@ function ruleIn(w: World, P: PlayerLife, f: Faction, me: Citizen, d: NonNullable
       if (left) return no(`Your spies are still lying low; send them again in ${left} days.`);
       setCool(P, `spy:${o.id}`, w);
       const sm = spymasterOf(w, f);
-      const r = spyOn(w, f, o, sm ? spySkill(sm) : 0);
+      const r = spyOn(w, f, o, (sm ? spySkill(sm) : 0) + (d.networks?.some((n) => n.fac === o.id) ? NETWORK_CUNNING : 0));
       return { ok: true, msg: r.caught ? `${r.txt} The ${o.adjective} are furious.` : r.txt };
     }
     case 'target': {
@@ -432,14 +434,18 @@ function ruleIn(w: World, P: PlayerLife, f: Faction, me: Citizen, d: NonNullable
       return { ok: true, msg: `Recalled ${n} arm${n > 1 ? 'ies' : 'y'} from the field.` };
     }
     case 'general': return nameGeneral(w, P, f, me, d, a.cit, a.on);
+    case 'network': return placeNetwork(w, f, d, a.fac, a.on);
+    case 'abet': return abetPlot(w, P, f, d, a.fac, a.plot, a.amt);
     case 'order': case 'split': case 'merge': return armyOrder(w, f, a);
     case 'spymaster': {
       if (a.cit === null) {
         if (d.spymaster === undefined) return no('There is no spymaster to dismiss.');
         const old = w.cById.get(d.spymaster);
+        const abroad = d.networks?.length ?? 0;
         d.spymaster = undefined; d.intel = [];
+        if (d.networks) d.networks = [];
         if (old) adjustRel(old, me.id, -15);
-        return { ok: true, msg: `Dismissed ${old ? name(old) : 'the spymaster'}; the watch on the court has ended.` };
+        return { ok: true, msg: `Dismissed ${old ? name(old) : 'the spymaster'}; the watch on the court has ended${abroad ? `, and the agents in ${abroad} foreign court${abroad > 1 ? 's' : ''} came home` : ''}.` };
       }
       const c = w.cById.get(a.cit);
       if (!c || !spymasterCandidates(w, f, 99).includes(c)) return no('That person cannot serve as spymaster.');
@@ -718,13 +724,15 @@ function spymasterWatch(w: World, f: Faction, P: PlayerLife) {
   const sm = spymasterOf(w, f);
   if (d.spymaster !== undefined && !sm) {
     const was = w.cById.get(d.spymaster) ?? w.archive.get(d.spymaster);
-    deed(w, P, `Lost the spymaster ${was ? name(was) : ''}${w.cById.has(d.spymaster) ? ', who left the realm' : ', who died'}; the court is unwatched.`);
+    deed(w, P, `Lost the spymaster ${was ? name(was) : ''}${w.cById.has(d.spymaster) ? ', who left the realm' : ', who died'}; the court is unwatched${d.networks?.length ? ', and the agents abroad, unpaid and unled, scatter' : ''}.`);
     d.spymaster = undefined;
     d.intel = [];
+    if (d.networks) d.networks = [];
     return;
   }
   if (!sm) return;
   const skill = spySkill(sm);
+  if (d.networks?.length) watchAbroad(w, f, P, d, sm, skill);
   const r = w.rng;
   const live = new Set(w.ext.plots.filter((p) => p.faction === f.id).map((p) => p.id));
   d.intel = (d.intel ?? []).filter((x) => live.has(x.plot));
@@ -748,6 +756,137 @@ function spymasterWatch(w: World, f: Faction, P: PlayerLife) {
     intel.loyal = Math.round(loyalStrength(w, f) * 10) / 10;
     intel.seen = w.tick;
   }
+}
+
+// ─── the spymaster abroad ───────────────────────────────────────────────────
+export const NETWORKS_MAX = 2;
+export const NETWORK_COST = 60; // coins from the capital to set agents up in a court
+export const NETWORK_UPKEEP = 15; // coins from the capital each season to keep them
+export const NETWORK_CUNNING = 0.2; // agents in place make a mission of spies harder to catch
+/** Chance a court's agents learn a given thing in a season. */
+export const learnChance = (skill: number) => clamp(0.35 + skill * 0.6, 0.35, 0.9);
+/** Chance a network is uncovered in a season. */
+export const caughtChance = (w: World, o: Faction, skill: number) => clamp(0.06 + vigilanceOf(w, o) * 0.15 - skill * 0.08, 0.03, 0.25);
+/** Chance an agent carrying coins to plotters is taken. */
+export const courierCaught = (w: World, o: Faction, skill: number) => clamp(0.15 + vigilanceOf(w, o) * 0.25 - skill * 0.15, 0.05, 0.4);
+export function networkIn(f: Faction, o: number): Network | undefined { return f.decree?.networks?.find((n) => n.fac === o); }
+
+function placeNetwork(w: World, f: Faction, d: NonNullable<Faction['decree']>, fac: number, on: boolean): Result {
+  const o = w.fById.get(fac);
+  const net = networkIn(f, fac);
+  if (!on) {
+    if (!net) return no('You keep no agents there.');
+    d.networks = d.networks!.filter((n) => n !== net);
+    return { ok: true, msg: `Called the agents home from the ${o?.name ?? 'court'}.` };
+  }
+  if (!o || !alive(o) || o === f) return no('There is no such realm.');
+  const sm = spymasterOf(w, f);
+  if (!sm) return no('Only a spymaster can set agents in a foreign court; name one first.');
+  if (net) return no(`You already keep agents in the ${o.name}.`);
+  if ((d.networks?.length ?? 0) >= NETWORKS_MAX) return no(`Your spymaster can run agents in ${NETWORKS_MAX} courts at most; call one home first.`);
+  const cap = w.sById.get(f.capital);
+  if (!cap || cap.treasury < NETWORK_COST) return no(`Setting agents in a court costs ${NETWORK_COST} coins from the capital's treasury.`);
+  cap.treasury -= NETWORK_COST;
+  book(cap, 'tribute', -NETWORK_COST);
+  (d.networks ??= []).push({ fac: o.id, since: w.tick, plots: [], warned: [] });
+  return { ok: true, msg: `${name(sm)} set agents in the court of the ${o.name} for ${NETWORK_COST} coins (${NETWORK_UPKEEP} each season). Their first report comes at the turn of the season.` };
+}
+
+/**
+ * Each season every network reports what it could learn, true on that day, or is found out.
+ * Agents never invent: a figure not learned this season keeps its older date.
+ */
+export function watchAbroad(w: World, f: Faction, P: PlayerLife, d: NonNullable<Faction['decree']>, sm: Citizen, skill: number) {
+  const r = w.rng;
+  const cap = w.sById.get(f.capital);
+  const keep: Network[] = [];
+  for (const net of d.networks ?? []) {
+    const o = w.fById.get(net.fac);
+    if (!o || !alive(o)) { deed(w, P, `The agents in a fallen court came home.`); continue; }
+    if (!cap || cap.treasury < NETWORK_UPKEEP) { deed(w, P, `The agents in the ${o.name} went unpaid and scattered.`); continue; }
+    cap.treasury -= NETWORK_UPKEEP;
+    book(cap, 'tribute', -NETWORK_UPKEEP);
+    if (r.chance(caughtChance(w, o, skill))) {
+      const rel = ensureRelation(w, o, f);
+      rel.opinion = clamp(rel.opinion - 15, -100, 100);
+      rel.incidents += 1;
+      const capO = w.sById.get(o.capital);
+      w.log('politics', 3, `🕵️ A ring of spies of the ${f.name} was uncovered in ${capO?.name ?? 'the capital'} of the ${o.name}.`, { fac: o.id, set: o.capital });
+      deed(w, P, `🗝 Our agents in the ${o.name} were uncovered; their court is angered.`);
+      continue;
+    }
+    keep.push(net);
+    const learn = () => r.chance(learnChance(skill));
+    const t = w.tick;
+    if (learn()) net.armies = { t, list: w.armies.filter((a) => a.faction === o.id).map((a) => ({ id: a.id, soldiers: a.soldiers.length, from: a.from, target: a.target, targetFac: a.enemyFaction, state: a.state })) };
+    if (learn()) net.soldiers = { t, n: (o._settlements ?? []).reduce((a, s) => a + (s._soldiers ?? 0), 0) };
+    if (learn()) { const c = w.sById.get(o.capital); net.treasury = { t, capital: Math.round(c?.treasury ?? 0), total: Math.round((o._settlements ?? []).reduce((a, s) => a + s.treasury, 0)) }; }
+    if (learn()) net.opinion = { t, v: Math.round(o.relations[f.id]?.opinion ?? 0) };
+    if (learn()) { const rl = w.cById.get(o.ruler); if (rl) net.ruler = { t, id: rl.id, age: Math.floor(w.ageOf(rl)), health: Math.round(rl.health * 100) / 100, heir: o.decree?.heir }; }
+    // an army marching on one of our towns is worth a warning, once
+    for (const a of net.armies?.t === t ? net.armies.list : []) {
+      const s = w.sById.get(a.target);
+      if (a.state !== 'march' || !s || s.faction !== f.id || net.warned.includes(a.id)) continue;
+      net.warned.push(a.id);
+      deed(w, P, `🗝 Our agents in the ${o.name} warn: an army of ${a.soldiers} marches from ${w.sById.get(a.from)?.name ?? 'their lands'} on ${s.name}.`);
+    }
+    net.warned = net.warned.filter((id) => w.armies.some((a) => a.id === id));
+    // conspiracies against their ruler, found as the spymaster finds them at home, a little harder
+    const live = new Set(w.ext.plots.filter((p) => p.faction === o.id).map((p) => p.id));
+    net.plots = net.plots.filter((x) => live.has(x.plot));
+    for (const p of w.ext.plots) {
+      if (p.faction !== o.id) continue;
+      const lead = w.cById.get(p.leader);
+      if (!lead || lead.faction !== o.id) { net.plots = net.plots.filter((x) => x.plot !== p.id); continue; }
+      let x = net.plots.find((q) => q.plot === p.id);
+      if (!x) {
+        if (!r.chance(clamp(skill * (0.2 + p.members.length * 0.04), 0, 0.7))) continue;
+        x = { plot: p.id, leader: p.leader, known: [p.leader], found: t, seen: t, strength: 0, loyal: 0, aim: p.aim };
+        net.plots.push(x);
+        deed(w, P, `🗝 Our agents in the ${o.name} found a conspiracy against ${name(w.cById.get(o.ruler) ?? lead)}, led by ${name(lead)}.`);
+      }
+      for (const id of p.members) if (!x.known.includes(id) && w.cById.get(id)?.faction === o.id && r.chance(skill * 0.4)) x.known.push(id);
+      x.known = x.known.filter((id) => p.members.includes(id) && w.cById.get(id)?.faction === o.id);
+      x.leader = p.leader;
+      x.strength = Math.round(plotStrength(w, p) * 10) / 10;
+      x.loyal = Math.round(loyalStrength(w, o) * 10) / 10;
+      x.seen = t;
+    }
+  }
+  d.networks = keep;
+}
+
+/** Send coins to the leader of a plot the agents found abroad. The courier may be taken. */
+function abetPlot(w: World, P: PlayerLife, f: Faction, d: NonNullable<Faction['decree']>, fac: number, plotId: number, amt: number): Result {
+  const o = w.fById.get(fac);
+  const net = networkIn(f, fac);
+  const x = net?.plots.find((q) => q.plot === plotId);
+  const p = w.ext.plots.find((q) => q.id === plotId && q.faction === fac);
+  if (!o || !net || !x) return no('Your agents know of no such conspiracy.');
+  const lead = p && w.cById.get(p.leader);
+  if (!p || !lead || lead.faction !== o.id) return no('That conspiracy has come to an end.');
+  const sm = spymasterOf(w, f);
+  if (!sm) return no('Without a spymaster there is nobody to carry the coins.');
+  const cap = w.sById.get(f.capital);
+  amt = Math.round(amt);
+  if (amt < 20) return no('Send at least 20 coins: less buys nothing.');
+  if (!cap || cap.treasury < amt) return no(`The capital's treasury holds ${Math.floor(cap?.treasury ?? 0)} coins.`);
+  const left = cooling(P, `abet:${plotId}`, w, 30);
+  if (left) return no(`Coins went to these plotters lately; send more in ${left} days.`);
+  setCool(P, `abet:${plotId}`, w);
+  cap.treasury -= amt;
+  book(cap, 'tribute', -amt);
+  if (w.rng.chance(courierCaught(w, o, spySkill(sm)))) {
+    const rel = ensureRelation(w, o, f);
+    rel.opinion = clamp(rel.opinion - 25, -100, 100);
+    rel.incidents += 2;
+    w.log('politics', 3, `🕵️ An agent of the ${f.name} was taken in the ${o.name} carrying ${amt} coins for conspirators.`, { fac: o.id, set: o.capital });
+    return { ok: true, msg: `The courier was taken with the ${amt} coins; the ${o.adjective} court knows someone pays its enemies, and that it was you. The plot goes on, unaided.` };
+  }
+  lead.wealth += amt;
+  (p.backers ??= []).push({ fac: f.id, coins: amt, t: w.tick });
+  x.strength = Math.round(plotStrength(w, p) * 10) / 10;
+  return { ok: true, msg: `${amt} coins reached ${name(lead)}. Their conspiracy is now ${x.strength} strong against ${x.loyal} loyal (backing worth ${Math.round(backing(p) * 10) / 10}). If it fails, the coins may be traced to you; if it wins, its leader will remember.` };
 }
 
 function clearOffer(d: NonNullable<Faction['decree']>, from: number, kind: 'peace' | 'alliance') {

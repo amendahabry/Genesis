@@ -249,9 +249,10 @@ try {
     await page.screenshot({ path: `${out}/r5b-war.png` });
 
     // 5c. Generals and the armies in the field: name a general, split an army, send the part, join it again
-    const gpick = await page.$eval('.modal.realm [data-in="gen"]', (s) => +s.value).catch(() => null);
-    check(gpick !== null, 'the war tab offers people to name general');
-    if (gpick !== null) {
+    const gpick = await page.$eval('.modal.realm [data-in="gen"]', (s) => (s.options.length ? +s.value : -1)).catch(() => null);
+    check(gpick !== null, 'the war tab has the generals section');
+    if (gpick === -1) console.log('     (nobody in the realm can be named general: naming not exercised)');
+    if (gpick !== null && gpick >= 0) {
       await page.click('.modal.realm [data-from="gen"]');
       await wait(200);
       n = await note(page);

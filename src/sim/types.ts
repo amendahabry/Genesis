@@ -238,6 +238,19 @@ export interface Decree {
   spymaster?: number; // citizen who keeps watch for plots
   intel?: Intel[]; // conspiracies the spymaster has uncovered
   generals?: number[]; // citizens named to command the realm's armies (at most GENERALS_MAX)
+  networks?: Network[]; // the spymaster's agents in foreign courts
+}
+
+/** Agents the spymaster keeps in a foreign court, and what they last reported. Every figure is what was true on the day noted. */
+export interface Network {
+  fac: number; since: number;
+  armies?: { t: number; list: { id: number; soldiers: number; from: number; target: number; targetFac: number; state: 'march' | 'return' }[] };
+  soldiers?: { t: number; n: number };
+  treasury?: { t: number; capital: number; total: number };
+  opinion?: { t: number; v: number }; // what their court thinks of ours
+  ruler?: { t: number; id: number; age: number; health: number; heir?: number };
+  plots: Intel[]; // conspiracies against their ruler the agents have found
+  warned: number[]; // armies marching on our towns already reported
 }
 
 /** What the spymaster knows of one plot: only what was found out, never more than is true. */
@@ -364,7 +377,7 @@ export interface WarRecord {
 export type SuccessionLaw = 'strongest' | 'primogeniture' | 'elective' | 'election' | 'clergy';
 export type BlocKind = 'nobility' | 'clergy' | 'military' | 'merchants' | 'commoners';
 export interface Bloc { k: BlocKind; n: number; power: number; mood: number; grievance?: string }
-export interface Plot { id: number; faction: number; leader: number; members: number[]; since: number; aim: 'throne' | 'secede'; bloc: BlocKind }
+export interface Plot { id: number; faction: number; leader: number; members: number[]; since: number; aim: 'throne' | 'secede'; bloc: BlocKind; backers?: { fac: number; coins: number; t: number }[] }
 export interface Claim { claimant: number; on: number; since: number; pressed?: number }
 export interface Dynasty { id: number; name: string; founder: number; founded: number; faction: number; prestige: number; reigns: { ruler: number; faction: number; from: number; to?: number; how: string }[]; }
 export interface WorldExt {

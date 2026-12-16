@@ -5,8 +5,10 @@ import { DAYS_PER_YEAR, SEASONS, type BuildingType, type Citizen, type Faction, 
 import {
   rule, throneOf, realmReport, governorCandidates, heirCandidates, allowedLaws, realmFaiths, foreignViews, LEVELS, type RulerAct,
   campaignTargets, townPrice, spymasterOf, spymasterCandidates, spySkill, generalCandidates, armyReaches, MERGE_DIST,
+  NETWORKS_MAX, NETWORK_COST, NETWORK_UPKEEP, learnChance, caughtChance,
 } from '../sim/ruler';
 import { commandOf, commandFactor, generalsOf, armyGeneral, GENERALS_MAX } from '../sim/politics';
+import { BACKING_COINS, BACKING_MAX } from '../sim/statecraft';
 import type { Result } from '../sim/mortal';
 import { BUDGET_LINES, BUDGET_TEXT, governorBudget } from '../sim/budget';
 import { BUILDINGS, buildBlocked } from '../sim/economy';
@@ -117,6 +119,8 @@ export function realmDialog(w: World, tab: RealmTab, onAct: (a: RulerAct) => Res
       else if (a.k === 'gift') (a as { amt: number }).amt = +v;
       else if (a.k === 'spymaster' || a.k === 'general') (a as { cit: number | null }).cit = +v;
       else if (a.k === 'order') (a as { set: number | null }).set = v === '' ? null : +v;
+      else if (a.k === 'network') (a as { fac: number }).fac = +v;
+      else if (a.k === 'abet') (a as { amt: number }).amt = +v;
       else (a as { v: number }).v = +v / 100;
     }
     if (a.k === 'abdicate' && !confirm('Give up the throne? The realm will choose a successor by its law, and you will live on as an ordinary person.')) return;
@@ -153,6 +157,52 @@ function generalsHtml(w: World, f: Faction): string {
     ${rows ? `<table class="tbl life"><tr><th>General</th><th class="right">Command</th><th class="right">In battle</th><th>Now</th><th></th></tr>${rows}</table>` : '<p class="muted small">No generals are named: armies march under their soldiers alone, as other realms\' do.</p>'}
     <div class="rrow"><select data-in="gen">${cands.map((c) => `<option value="${c.id}">${esc(name(c))} · ${PROF_LABEL[c.prof]}, ${Math.floor(w.ageOf(c))}${c._s ? ` · ${esc(c._s.name)}` : ''} · command ${Math.round(commandOf(c) * 100)}% (${Math.round(commandFactor(commandOf(c)) * 100)}%)</option>`).join('')}</select>${R({ k: 'general', cit: -1, on: true }, 'Name general', full || !cands.length, '', 'gen')}</div>
     <p class="muted small">Command comes from skill at war, leadership, wits and renown. "In battle" is the strength the side fights at while the general leads it: a gifted general is worth up to 130%, a poor one costs down to 88%. A general leads the next army to march from their town or a town they can ride to, and the defence of their town while at home. Generals command from behind the line, but can still fall; victories bring renown and skill. Someone named general leaves their work to take up arms.</p>`;
+}
+
+/** The spymaster's agents in foreign courts: what each last reported, dated, and what can be done with it. */
+function abroadHtml(w: World, f: Faction): string {
+  const d = f.decree ?? {};
+  const sm = spymasterOf(w, f);
+  const nets = d.networks ?? [];
+  const cap = w.sById.get(f.capital);
+  const asOf = (t: number) => `<span class="muted small">(${when(w, t)})</span>`;
+  const unknown = '<span class="muted">not yet learned</span>';
+  const cards = nets.map((n) => {
+    const o = w.fById.get(n.fac);
+    if (!o) return '';
+    const armies = n.armies ? (n.armies.list.length ? `<ul class="small rabroad">${n.armies.list.map((a) => {
+      const to = w.sById.get(a.target), from = w.sById.get(a.from);
+      const onUs = a.state === 'march' && to?.faction === f.id;
+      return `<li class="${onUs ? 'neg' : ''}">${a.state === 'march' ? '⚔' : '↩'} ${a.soldiers} from ${from ? esc(from.name) : '?'} ${a.state === 'march' ? `on ${to ? esc(to.name) : '?'}${onUs ? ' <b>(ours)</b>' : ''}` : 'going home'}</li>`;
+    }).join('')}</ul>` : 'none in the field') + ' ' + asOf(n.armies.t) : unknown;
+    const rl = n.ruler && w.cById.get(n.ruler.id);
+    const heir = n.ruler?.heir !== undefined ? w.cById.get(n.ruler.heir) : undefined;
+    const plots = n.plots.map((x) => {
+      const lead = w.cById.get(x.leader);
+      const p = w.ext.plots.find((q) => q.id === x.plot);
+      const ours = (p?.backers ?? []).filter((b) => b.fac === f.id).reduce((a, b) => a + b.coins, 0);
+      const ratio = x.loyal > 0 ? x.strength / x.loyal : 0;
+      const amts = [50, 100, 200, 400].filter((v) => (cap?.treasury ?? 0) >= v);
+      return `<div class="rplot"><h5>🗡 ${x.aim === 'throne' ? 'For the throne' : 'To break away'}, led by ${lead ? citLink(w, lead.id) : 'someone'} <span class="muted small">found ${when(w, x.found)}, last seen ${when(w, x.seen)}</span></h5>
+        <div class="small">Known: ${x.known.map((id) => citLink(w, id)).join(', ')}.${ours ? ` You have sent them <b>${fmt(ours)} coins</b>.` : ''}</div>
+        <div class="small">Their strength ${x.strength} against ${x.loyal} loyal ${bar(Math.min(1, ratio / 0.9), '', ratio > 0.6 ? 'good' : '', `${Math.round(ratio * 100)}%`)}<span class="muted">Plots strike near 90%.</span></div>
+        <div class="rrow small"><select data-in="abet${x.plot}">${amts.map((v) => `<option value="${v}">${v} coins</option>`).join('')}</select>${R({ k: 'abet', fac: o.id, plot: x.plot, amt: 0 }, '💰 Send coins', !amts.length || !sm, '', `abet${x.plot}`)}</div></div>`;
+    }).join('');
+    return `<div class="rterms" data-net="${o.id}"><h5>${facLink(w, o.id)} <span class="muted small">agents since ${when(w, n.since)} · found out ${Math.round(caughtChance(w, o, sm ? spySkill(sm) : 0) * 100)}% a season</span> ${R({ k: 'network', fac: o.id, on: false }, 'Call home', false, 'danger')}</h5>
+      <table class="tbl life small"><tr><td>Armies</td><td>${armies}</td></tr>
+        <tr><td>Soldiers at home</td><td>${n.soldiers ? `${n.soldiers.n} ${asOf(n.soldiers.t)}` : unknown}</td></tr>
+        <tr><td>Treasury</td><td>${n.treasury ? `capital ${fmt(n.treasury.capital)}, all towns ${fmt(n.treasury.total)} ${asOf(n.treasury.t)}` : unknown}</td></tr>
+        <tr><td>Their court thinks of ours</td><td>${n.opinion ? `<b class="${n.opinion.v >= 0 ? 'pos' : 'neg'}">${n.opinion.v >= 0 ? '+' : ''}${n.opinion.v}</b> ${asOf(n.opinion.t)}` : unknown}</td></tr>
+        <tr><td>Their ruler</td><td>${n.ruler ? `${rl ? citLink(w, rl.id) : 'since dead'}, ${n.ruler.age}, health ${Math.round(n.ruler.health * 100)}%${n.ruler.health < 0.5 ? ' <b class="neg">ailing</b>' : ''}${heir ? ` · heir ${citLink(w, heir.id)}` : ''} ${asOf(n.ruler.t)}` : unknown}</td></tr></table>
+      ${plots || '<p class="muted small">No conspiracy against their ruler found.</p>'}</div>`;
+  }).join('');
+  const others = w.factions.filter((o) => o !== f && !o.dead && (o._pop ?? 0) > 0 && !nets.some((n) => n.fac === o.id)).sort((a, b) => (b._pop ?? 0) - (a._pop ?? 0));
+  const full = nets.length >= NETWORKS_MAX;
+  const why = !sm ? 'Name a spymaster first.' : full ? `Your spymaster runs agents in ${NETWORKS_MAX} courts already.` : (cap?.treasury ?? 0) < NETWORK_COST ? `The capital needs ${NETWORK_COST} coins.` : '';
+  return `<h4>Agents abroad <span class="muted small">· ${nets.length} of ${NETWORKS_MAX}</span></h4>
+    ${cards || '<p class="muted small">No agents in any foreign court.</p>'}
+    <div class="rrow"><select data-in="net">${others.map((o) => `<option value="${o.id}">${esc(o.name)} · ${people(o._pop ?? 0)}${f.relations[o.id]?.state === 'war' ? ' · at war with us' : ''}</option>`).join('')}</select>${R({ k: 'network', fac: -1, on: true }, `🗝 Set agents (${NETWORK_COST} coins)`, !!why || !others.length, '', 'net')}${why ? `<span class="muted small">${why}</span>` : ''}</div>
+    <p class="muted small">Agents cost ${NETWORK_UPKEEP} coins a season from the capital. Each season they report what they could learn ${sm ? `(each thing with ${Math.round(learnChance(spySkill(sm)) * 100)}% chance, by your spymaster's skill)` : ''}; what they did not learn keeps its older date. They never invent: every figure was true on the day shown. They warn of armies marching on your towns, and look for conspiracies against the foreign ruler. Coins sent to plotters add to their strength (1 for every ${BACKING_COINS} coins, at most ${BACKING_MAX}); a courier may be taken, and if the plot fails the coins may be traced to you. If it wins, its leader remembers who helped. A court that finds your agents is angered. With agents in place, spies sent under 🌐 Foreign are harder to catch.</p>`;
 }
 
 /** One army in the field, with its orders. */
@@ -260,7 +310,8 @@ const TAB: Record<RealmTab, (w: World, f: Faction, P: PlayerLife) => string> = {
       <p class="muted small">Skill comes from wits, learning, leadership and renown. A spymaster reports only what is true, but not always everything: more conspirators come to light with time. A spymaster also makes your spies abroad harder to catch.</p>
       <h4>Plots uncovered</h4>
       ${intel || `<p class="muted">${sm ? 'Your spymaster has found nothing. That may mean there is nothing to find.' : 'None known.'}</p>`}
-      <p class="muted small">Arrest banishes the leader and jails the others known for a year. Execution ends them, and their kin and their faction never forget. A pardon wins favour, and ends the plot only if it wins over its leader. Those not yet known stay free; a plot goes on while its leader does.</p>`;
+      <p class="muted small">Arrest banishes the leader and jails the others known for a year. Execution ends them, and their kin and their faction never forget. A pardon wins favour, and ends the plot only if it wins over its leader. Those not yet known stay free; a plot goes on while its leader does.</p>
+      ${abroadHtml(w, f)}`;
   },
   towns(w, f) {
     const rep = realmReport(w, f)!;
@@ -293,7 +344,7 @@ const TAB: Record<RealmTab, (w: World, f: Faction, P: PlayerLife) => string> = {
           + R({ k: 'pact', fac: o.id }, '📜 Pact', v.pact) + R({ k: 'embargo', fac: o.id, on: !v.embargo }, v.embargo ? 'Lift embargo' : '🚫 Embargo')
           + R({ k: 'gift', fac: o.id, amt: gift }, `🎁 ${fmt(gift)}`, !cap || cap.treasury < gift)
           + R({ k: 'war', fac: o.id }, '⚔ War', v.rel === 'alliance', 'danger');
-      return `<tr><td>${facLink(w, o.id)}<div class="muted small">${people(o._pop ?? 0)} · ${o._settlements?.length ?? 0} towns${v.near ? ' · borders ours' : ''}</div></td><td>${st}${v.pact ? ' · pact' : ''}${v.embargo ? ' · <span class="neg">embargo</span>' : ''}${v.rel === 'war' ? `<div class="small">score ${v.warScore >= 0 ? '+' : ''}${Math.round(v.warScore)}</div>` : ''}</td>
+      return `<tr><td>${facLink(w, o.id)}${f.decree?.networks?.some((n) => n.fac === o.id) ? ' <span class="chip" title="Your agents are in this court: see 🗝 Court">🗝 agents</span>' : ''}<div class="muted small">${people(o._pop ?? 0)} · ${o._settlements?.length ?? 0} towns${v.near ? ' · borders ours' : ''}</div></td><td>${st}${v.pact ? ' · pact' : ''}${v.embargo ? ' · <span class="neg">embargo</span>' : ''}${v.rel === 'war' ? `<div class="small">score ${v.warScore >= 0 ? '+' : ''}${Math.round(v.warScore)}</div>` : ''}</td>
         <td class="right ${v.theirs > 30 ? 'pos' : v.theirs < -20 ? 'neg' : ''}">${Math.round(v.theirs)}</td><td class="right muted">${Math.round(v.ours)}</td><td class="right">${fmt(Math.round(v.trade))}</td>
         <td class="right">${acts}${R({ k: 'spy', fac: o.id }, '🕵 Spies')}</td></tr>`;
     }).join('');

@@ -8,7 +8,7 @@ All numbers below were measured on this machine (Windows 11, Node via `tsx`, Edg
 | Command | What it checks |
 |---|---|
 | `npx tsc --noEmit` | Typecheck (src, tools, tests) |
-| `npm test` | 98 tests: determinism, save/load continuity, invariants, migration (v3/v4 to v5), split-day equivalence, economy, individuals, politics, history, divine powers, world codes, snapshots, municipal budgets, Mortal Mode, Ruler Mode (with army orders, generals, split armies, peace terms and the spymaster), town plans (with streets, the land and a day's walks), Director stories, the first steps of each mode, settings and the music's response to the world |
+| `npm test` | 105 tests: determinism, save/load continuity, invariants, migration (v3/v4 to v5), split-day equivalence, economy, individuals, politics, history, divine powers, world codes, snapshots, municipal budgets, Mortal Mode, Ruler Mode (with army orders, generals, split armies, peace terms, the spymaster and agents abroad), town plans (with streets, the land and a day's walks), Director stories, the first steps of each mode, settings and the music's response to the world |
 | `npm run build` | Production bundle |
 | `npm run balance -- [years] [seeds] [aggression]` | Multi-seed long run with warnings for runaway food, saturated mood, hunger, collapse; optional rulers' temper |
 | `npm run bench -- 500,2000,5000,10000,25000 --ticks 200 --json out.json` | Scaling benchmark |
@@ -23,6 +23,7 @@ All numbers below were measured on this machine (Windows 11, Node via `tsx`, Edg
 | `node tools/ruler-test.mjs <outdir>` | Plays Ruler Mode in the real app: take a throne, tax, budget, levy and building decrees (checked against the towns a season later), a spymaster who uncovers a plot and an arrest, a gift, war and envoys for peace, an ordered march, a general named, an army split, a detachment sent and joined again, peace that cedes a town, save/reload, no war declared by the court on its own, abdication and living on |
 | `node tools/town-test.mjs <outdir>` | Walks a town in the real app: opens it from the panel, its hours (running, held, the morning walk, night), clicks a home, a person, a building and a field and checks each against the world, zoom, frame rate with the town open while the world runs, Esc and V |
 | `node tools/director-test.mjs <outdir>` | Plays Director Mode in the real app: captions and camera checked against the events, town cuts, hold and skip, interludes, pictures, reel and history exported as story files and checked against the world, frame rate, leaving the mode |
+| `node tools/abroad-test.mjs <outdir>` | The spymaster abroad in the real app: no agents without a spymaster, agents set in a foreign court (paid), the court marked as watched, a season's report checked figure by figure against the world on its date and shown dated, a conspiracy found there with only true members named, coins sent to it (reaching the plotters or the courier taken, both accounted for), agents called home |
 | `node tools/guide-test.mjs <outdir>` | The first steps of Mortal, Ruler and Director in the real app: the card appears and points at the right button, each step ticks only once the world shows the result and quotes it (a refused action ticks nothing; the season's report is checked against the capital and the ordered town), kept as done across a reload, hidden for good, brought back from Settings |
 | `node tools/polish-test.mjs <outdir>` | A first-time player in the real app: title screen and settings, sound on the first click, welcome screen and tour, music following the world, event sounds, frame rate with sound, every setting taking effect and surviving a reload, the menu, title screen and back |
 | `node tools/replay-test.mjs <outdir>` | Presets, world codes, starting conditions; marks a Moment, returns to it and checks the same history replays |
@@ -52,7 +53,8 @@ All numbers below were measured on this machine (Windows 11, Node via `tsx`, Edg
 | d32ca2f | Prophet founding lines read as prose ("after living through the famine") |
 | 8fc444b | Town view depth: a layout that follows the land, streets, the town's hours and people walking them |
 | 0317359 | First steps: a short guided first action in Mortal, Ruler and Director Mode |
-| (this commit) | Ruler Mode: generals, and orders for each army (split, send, join) |
+| c37874c | Ruler Mode: generals, and orders for each army (split, send, join) |
+| (this commit) | Ruler Mode: the spymaster's agents abroad (reports, warnings, foreign plots and funding them) |
 
 ## Features by area
 
@@ -750,9 +752,53 @@ Two more levers over the realm's armies, in the ⚔ War tab. Like the earlier Ru
 - A detachment leaves from where the army stands; it doesn't gather on the march.
 - Other realms' courts don't name generals. Giving them generals would change every world's history; it is left for a deliberate balance pass.
 
+## Ruler Mode: the spymaster abroad (done)
+The spymaster now works beyond the realm (🗝 Court tab, "Agents abroad"; `src/sim/ruler.ts`, `src/sim/statecraft.ts`). As before, only a player ruler does this: the 40-year hashes are unchanged, and a ruler-held world with decrees, a spymaster, a spy mission and a war, but no agents abroad, is byte-identical to the previous commit (three seeds, five years).
+
+**Agents in a foreign court:**
+- The spymaster can keep agents in up to two courts. Setting them up costs 60 coins from the capital and 15 each season after; unpaid, they scatter. Without a spymaster (dismissed, dead or gone) they come home.
+- *Each season* they report, for each of five things, with a chance of 35% + 60% × skill (72% with a realm's best spymaster, measured over 20 worlds): the realm's armies (size, from where, on what town, marching or going home), soldiers at home, the capital's and all towns' treasuries, what their court thinks of ours, and their ruler's age, health and heir. A figure learned is exactly the world's on that day; one not learned keeps its older date. The Court tab shows every figure with its date.
+- *Warnings.* An army of theirs marching on one of our towns is reported in the reign's record once, when first seen.
+- *Conspiracies abroad* are found as the spymaster finds them at home, a little harder: chance skill × (0.2 + 0.04 per member) a season, at most 70%. More members come to light with time. Only living, true members are named.
+- *Risk.* Each season a network is found out with chance 6% + 15% × the court's vigilance − 8% × skill, between 3% and 25% (`vigilanceOf`: their ruler's wits and the realm's order, the same measure as for spies). The world logs it, their court's opinion of ours falls by 15 and incidents rise, and the agents are lost. Measured: 4.6% a season on average, about 17% a year.
+- With agents in a court, spies sent there under 🌐 Foreign are 20 points of cunning harder to catch.
+
+**Funding a foreign plot:**
+- From a conspiracy the agents found, the ruler can send 50–400 coins to its leader, once a month per plot. The coins are the leader's, and they add to the plot's strength: 1 per 60 coins, at most 6 in all (`backing`, `plotStrength`).
+- The courier may be taken: chance 15% + 25% × vigilance − 15% × skill, between 5% and 40%, measured at 12%. The coins are then lost, their court learns who sent them (opinion −25, incidents +2), and the world logs it.
+- If the plot wins, its leader, now on the throne, thinks better of each backer's realm (+25). If it is exposed or the coup fails, each backer is found out with chance one in two (opinion −35, incidents +2, logged).
+- Measured on 98 plots sampled from 20 worlds over 40 years (typical strength 4.1 against 11.2 loyal):
+
+| Coins | Strength added | Coup odds if it struck | Plots pushed past their striking point |
+|---|---|---|---|
+| 0 | 0 | 17% | — |
+| 120 | 2 | 26% | 16% |
+| 240 | 4 | 38% | 31% |
+| 360 | 6 | 48% | 59% |
+
+  A capital holds about 1,100 coins (median), so this is a real lever with a real price. The first version gave 1 strength per 40 coins, up to 8, with agents found out 2.3% a season and couriers taken 6%. At those rates, 320 coins raised a coup's odds to 56% at almost no risk; the rates were raised before this commit.
+
+**Checks:**
+- `tests/abroad.test.ts`, 7 tests:
+  - agents need a spymaster and the coins, two courts at most, never our own, and can be called home;
+  - over eight seasons, every figure in a report is either learned that day and exactly the world's, or kept with its older date;
+  - a planted conspiracy is found, with only true members named and a record in the reign; coins either reach the leader and add exactly their backing, or the courier is taken, the coins are lost and their court is angered; backing is capped;
+  - a network found out is logged, angers their court and is lost;
+  - an army marching on our capital is warned of exactly once;
+  - a dismissed spymaster's agents come home; a world with agents saves and continues identically;
+  - worlds without a ruler player keep no agents, fund no plots and log no such events.
+- `npm test`: 105 of 105 pass.
+- `tools/abroad-test.mjs`, 12 checks in the real app (listed under "How to verify"). For speed, the test makes the spymaster sharp and plants conspiracies abroad, one the day before a report whenever none it planted is alive, since their own court may expose one. In 12 runs, one lost its throne while the agents watched (a chance event in a new random world); the test now prefers thrones not up for election and reports how a throne was lost. The 8 runs after that change all passed.
+- `tools/ruler-test.mjs`: in a realm of 6 people, 4 of them children, nobody can be named general and the general check failed. The test now reports that case as not exercised. Other browser tests pass: guide, mortal, director, town, polish, browser, replay and powers.
+- One fault was found by comparing against the previous commit: losing a spymaster wrote an empty list of agents into the decree, so a ruler's save changed by a few bytes though nothing else did. The list is now touched only when there are agents.
+
+**Limits:**
+- The agents report figures, not intentions: there is no warning of a war before it is declared, since courts decide war on the day.
+- What the realm sees of other realms elsewhere (the Foreign and War tabs) is still exact. The agents add what is otherwise hidden: plots, armies' aims, treasuries, the ruler's health.
+- Only the player funds foreign plots; other courts do not meddle this way.
+
 ## Continuation point
-GENESIS 3.0: Phases 0 to 6, Ruler Mode depth, the founding-line wording, town view depth, the first steps of each mode and Ruler Mode generals are done. Next, in order:
-1. Ruler Mode: the spymaster's reach abroad (learning foreign plots, armies and treasuries).
-2. Find the rare director-test failure (1 in 23 runs) and make it report which check failed.
-3. `tools/ruler-test.mjs`: make the spymaster section independent of chance deaths and tiny realms (about 1 run in 5 fails there in a random world).
-4. The old continuation items: diff-based undo; the Web Worker, following the protocol above; removing the unused `chronicleDialog`.
+GENESIS 3.0: Phases 0 to 6, Ruler Mode depth, the founding-line wording, town view depth, the first steps of each mode, Ruler Mode generals and the spymaster abroad are done. Next, in order:
+1. Find the rare director-test failure (1 in 23 runs) and make it report which check failed.
+2. `tools/ruler-test.mjs`: make the spymaster section independent of chance deaths and tiny realms (about 1 run in 5 fails there in a random world).
+3. The old continuation items: diff-based undo; the Web Worker, following the protocol above; removing the unused `chronicleDialog`.

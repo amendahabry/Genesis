@@ -306,7 +306,26 @@ export function plotStrength(w: World, p: Plot) {
     if (!c) continue;
     s += 1 + c.renown / 25 + (c.prof === 'soldier' ? 2.5 : 0) + (c.title ? 2 : 0);
   }
+  if (p.backers?.length) s += backing(p);
   return s;
+}
+/** Foreign coins behind a plot buy arms and friends: 1 of strength per BACKING_COINS coins, at most BACKING_MAX. */
+export const BACKING_COINS = 60;
+export const BACKING_MAX = 6;
+export function backing(p: Plot) { return Math.min(BACKING_MAX, (p.backers ?? []).reduce((a, b) => a + b.coins, 0) / BACKING_COINS); }
+
+/** A plot that ends badly may give away who paid for it; one that wins remembers its friends. */
+function backersAfter(w: World, f: Faction, p: Plot, won: boolean, ruler: Citizen) {
+  for (const b of p.backers ?? []) {
+    const o = w.fById.get(b.fac);
+    if (!o || o.dead) continue;
+    if (won) { const r = ensureRelation(w, f, o); r.opinion = clamp(r.opinion + 25, -100, 100); continue; }
+    if (!w.rng.chance(0.5)) continue;
+    const r = ensureRelation(w, f, o);
+    r.opinion = clamp(r.opinion - 35, -100, 100);
+    r.incidents += 2;
+    w.log('politics', 4, `🕵️ Coins of the ${o.name} were found among the plotters in the ${f.name}; ${fullName(ruler)} swore revenge.`, { fac: f.id, set: f.capital });
+  }
 }
 export function loyalStrength(w: World, f: Faction) {
   const ruler = w.cById.get(f.ruler);
@@ -357,6 +376,7 @@ function advancePlot(w: World, p: Plot): boolean {
   const sharp = ruler.traits.int * 0.12 + w.fxOf(f.id).stability * 0.25;
   if (r.chance(clamp(0.04 + p.members.length * 0.012 + sharp, 0, 0.5))) {
     exposePlot(w, f, p, ruler, lead);
+    if (p.backers?.length) backersAfter(w, f, p, false, ruler);
     return false;
   }
   // strike when strong enough, or when patience runs out
@@ -464,6 +484,7 @@ function strike(w: World, f: Faction, p: Plot, ruler: Citizen, lead: Citizen, st
     }
     installRuler(w, f, lead, 'seized in a coup');
     w.hist(lead, `Seized the throne of the ${f.name}`, 'plot');
+    if (p.backers?.length) backersAfter(w, f, p, true, ruler);
     for (const id of p.members) { const c = w.cById.get(id); if (c && c !== lead) { adjustRel(lead, c.id, 30); c.renown += 5; } }
     return;
   }
@@ -485,9 +506,11 @@ function strike(w: World, f: Faction, p: Plot, ruler: Citizen, lead: Citizen, st
     const ev = w.log('war', 5, `🔥 Civil war! The failed coup of ${fullName(lead)} split the ${f.name}: the rebels hold ${base.name} as the ${nf.name}.`, { fac: nf.id, cit: lead.id, set: base.id, causes });
     w.note(`fac:${f.id}:civilwar`, ev);
     declareWar(w, f, nf, 'civil war', [ev.id]);
+    if (p.backers?.length) backersAfter(w, f, p, false, ruler);
     return;
   }
   w.log('politics', 4, `The coup of ${fullName(lead)} against ${fullName(ruler)} failed.`, { fac: f.id, cit: lead.id, causes });
+  if (p.backers?.length) backersAfter(w, f, p, false, ruler);
   w.kill(lead, `executed after a failed coup against ${fullName(ruler)}`, { byFaction: f.id, quiet: true });
   for (const id of p.members) { const c = w.cById.get(id); if (c) { c.jailUntil = w.tick + 120; adjustRel(ruler, c.id, -50); } }
 }
@@ -679,10 +702,13 @@ function espionage(w: World) {
 
 /** One spy mission of f against target. Returns what came of it. */
 /** Send spies; `cunning` (a spymaster's skill, 0..1) makes them harder to catch. */
+/** How watchful a court is against foreign agents (0..1): its ruler's wits and the realm's order. */
+export function vigilanceOf(w: World, target: Faction) {
+  return (w.cById.get(target.ruler)?.traits.int ?? 0.5) * 0.4 + w.fxOf(target.id).stability * 0.6;
+}
 export function spyOn(w: World, f: Faction, target: Faction, cunning = 0): { caught: boolean; txt: string } {
   const r = w.rng;
-  const theirRuler = w.cById.get(target.ruler);
-  const vigilance = (theirRuler?.traits.int ?? 0.5) * 0.4 + w.fxOf(target.id).stability * 0.6;
+  const vigilance = vigilanceOf(w, target);
   const caught = r.chance(clamp(0.25 + vigilance * 0.5 - cunning * 0.3, 0.05, 0.8));
   const capT = w.sById.get(target.capital);
   if (caught) {
