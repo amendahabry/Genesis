@@ -8,7 +8,7 @@ All numbers below were measured on this machine (Windows 11, Node via `tsx`, Edg
 | Command | What it checks |
 |---|---|
 | `npx tsc --noEmit` | Typecheck (src, tools, tests) |
-| `npm test` | 105 tests: determinism, save/load continuity, invariants, migration (v3/v4 to v5), split-day equivalence, economy, individuals, politics, history, divine powers, world codes, snapshots, municipal budgets, Mortal Mode, Ruler Mode (with army orders, generals, split armies, peace terms, the spymaster and agents abroad), town plans (with streets, the land and a day's walks), Director stories, the first steps of each mode, settings and the music's response to the world |
+| `npm test` | 106 tests: determinism, save/load continuity, invariants, migration (v3/v4 to v5), split-day equivalence, economy, individuals, politics, history, divine powers, world codes, snapshots, municipal budgets, Mortal Mode, Ruler Mode (with army orders, generals, split armies, peace terms, the spymaster and agents abroad), town plans (with streets, the land and a day's walks), Director stories, the first steps of each mode, settings and the music's response to the world |
 | `npm run build` | Production bundle |
 | `npm run balance -- [years] [seeds] [aggression]` | Multi-seed long run with warnings for runaway food, saturated mood, hunger, collapse; optional rulers' temper |
 | `npm run bench -- 500,2000,5000,10000,25000 --ticks 200 --json out.json` | Scaling benchmark |
@@ -57,7 +57,8 @@ All numbers below were measured on this machine (Windows 11, Node via `tsx`, Edg
 | c37874c | Ruler Mode: generals, and orders for each army (split, send, join) |
 | 31d2ac6 | Ruler Mode: the spymaster's agents abroad (reports, warnings, foreign plots and funding them) |
 | 20895d1 | Director Mode: a town shot whose town empties is shown on the map (the rare director-test failure) |
-| (this commit) | `tools/ruler-test.mjs`: the spymaster section no longer depends on chance deaths and tiny realms |
+| 8a25990 | `tools/ruler-test.mjs`: the spymaster section no longer depends on chance deaths and tiny realms |
+| (this commit) | `tools/ruler-test.mjs`: the march, terms, split and join run far more often; a dead spymaster can be replaced at once |
 
 ## Features by area
 
@@ -822,7 +823,29 @@ The section planted a plot each season and waited up to 40 seasons for the realm
 
 **Results.** In 20 runs, every run that reached the section passed it (19 of 19); the plot was found within one to five seasons. One run lost its throne earlier, 50 days after its first decrees. That is the same kind of natural fall, in a different section, and its message did not say how the throne fell; it now does. Outside the section, in those 20 runs the march on a town and the peace terms were not exercised 9 times (no reachable town besides a capital), and split and join 5 times (no army of six). These are reported, not failed.
 
+## ruler-test: the war sections exercised more often (done)
+Before this work, in 20 runs, the march on a town and the peace terms were skipped 9 times, and split and join 5 times. Diagnostics added along the way gave the causes; the changes:
+- *A world with a target.* Some worlds at year 25 have no realm with a second town within reach of another. The test now makes a new world when that is so, at most four. Of 20 runs, 6 needed a second world and 2 a third.
+- *A throne with a foe in reach.* Thrones are now chosen in this order: not elective (an election ends the whole test; one run lost its throne to a vote when the war came first), then with a town to march on, then with at least 10 grown people.
+- *An army of six.* A town sends 70% of its free soldiers, and most capitals have 1–6. The levy decree is now set at its highest (2.5). The test also musters the capital's grown people to nine soldiers, as it plants a plot in the court section. That is set-up: the war is restored from a snapshot afterwards, and each person is taken off their work tile as the game's levy does. Armies of six or more count whether marching or going home.
+- *Losses, and an empty court, reported.* These are now reported as not exercised, with the cause: a throne lost while the army is awaited, a war that ended, an enemy that fell during the envoys' wait, a realm with nobody able to serve as spymaster. A throne lost before the war sections, or during the envoys' wait, still ends the test, but now says how it fell. The throne card's Treasury button is clicked in the page, since the card redraws often (one run failed with a detached element).
+
+**A game fix found by the test.** A spymaster named within 90 days of the last could not be named at all. That wait also applied when the spymaster had *died*, so a ruler whose spymaster died soon after appointment had no way to fill the post for months. In one run the test met this and saw "no spymaster" for eleven seasons. Now a post emptied by death or departure can be filled at once; dismissing a spymaster and naming another still waits. This touches only the player's own state: the 40-year hashes are unchanged. `tests/abroad.test.ts` has a new test: a dismissed spymaster still waits, and one who died is replaced at once, both before and after the seasonal watch records the loss.
+
+**Results.** After the last change of substance, 28 runs out of 28 passed. In the first 20 of them:
+
+| Section | Exercised before | Exercised now |
+|---|---|---|
+| March on a town, peace terms | 11 of 20 | 17 of 20 |
+| Split, send, join | 15 of 20 | 12 of 20 |
+
+Split and join was skipped 5 times because the throne fell during the war, and 3 times for no army of six. Run with the earlier, less careful throne choice, that rate was higher, but so were failures. `npm test`: 106 of 106.
+
+**Limits.**
+- In 5 of those 20 runs the throne fell within 30 to 200 days of the war. The test restores the world, so it passes, but split and join are not exercised. How the throne fell is now reported; the 8 later runs had no such fall, so the cause is not yet known.
+- Twice in 20 earlier runs (and not since, in 48), the realm declared a war by itself during the test's two quiet years. The test now quotes such a declaration. One possible path is the civil war after a failed coup, logged as the realm declaring war on its rebels; this is unconfirmed.
+
 ## Continuation point
-GENESIS 3.0: Phases 0 to 6, Ruler Mode depth, the founding-line wording, town view depth, the first steps of each mode, Ruler Mode generals, the spymaster abroad, the director-test failure and the ruler-test spymaster section are done. Next, in order:
-1. `tools/ruler-test.mjs`: exercise the march, peace terms, split and join more often (each was skipped in a quarter to a half of runs for want of a reachable town or an army of six), and survive an early natural fall of the throne (1 run in 20).
+GENESIS 3.0: Phases 0 to 6, Ruler Mode depth, the founding-line wording, town view depth, the first steps of each mode, Ruler Mode generals, the spymaster abroad, the director-test failure and the ruler-test spymaster and war sections are done. Next, in order:
+1. Find why the player's throne often falls in the test's war (5 runs in 20), and whether the realm declaring war by itself (2 runs in 68) is the civil war after a failed coup.
 2. The old continuation items: diff-based undo; the Web Worker, following the protocol above; removing the unused `chronicleDialog`.

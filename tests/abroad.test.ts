@@ -183,3 +183,28 @@ test('worlds without a ruler player keep no agents and fund no plots', () => {
   assert.ok(!w.ext.plots.some((p) => p.backers?.length));
   assert.ok(!w.events.some((e) => /ring of spies|Coins of the .* were found among the plotters|carrying \d+ coins for conspirators/.test(e.txt)));
 });
+
+test('a spymaster lost to death is replaced at once; a dismissed one still waits out the cooldown', () => {
+  const { w, f } = rulerWorld(518);
+  const [a, b, c] = spymasterCandidates(w, f, 3);
+  assert.ok(a && b && c, 'precondition: three candidates');
+  assert.ok(rule(w, { k: 'spymaster', cit: a.id }).ok);
+  // dismissed and renamed at once: refused, as trading spymasters at will should be
+  const w2 = copy(w), f2 = w2.fById.get(f.id)!;
+  assert.ok(rule(w2, { k: 'spymaster', cit: null }).ok);
+  assert.match(rule(w2, { k: 'spymaster', cit: b.id }).msg, /named lately/);
+  assert.equal(f2.decree?.spymaster, undefined);
+  // died: named again at once, before the season's watch has noticed
+  w.kill(w.cById.get(a.id)!, 'illness');
+  const r = rule(w, { k: 'spymaster', cit: b.id });
+  assert.ok(r.ok, r.msg);
+  assert.equal(f.decree?.spymaster, b.id);
+  // and after the watch has noticed a loss too
+  const w3 = copy(w), f3 = w3.fById.get(f.id)!;
+  w3.kill(w3.cById.get(b.id)!, 'illness');
+  run(w3, 31); // a season's watch has passed
+  if (!throneOf(w3)) return;
+  assert.equal(f3.decree?.spymaster, undefined, 'the watch records the loss');
+  const r3 = rule(w3, { k: 'spymaster', cit: c.id });
+  assert.ok(r3.ok, r3.msg);
+});

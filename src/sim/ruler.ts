@@ -449,7 +449,9 @@ function ruleIn(w: World, P: PlayerLife, f: Faction, me: Citizen, d: NonNullable
       }
       const c = w.cById.get(a.cit);
       if (!c || !spymasterCandidates(w, f, 99).includes(c)) return no('That person cannot serve as spymaster.');
-      const left = cooling(P, 'spymaster', w, 90);
+      // the wait keeps rulers from trading spymasters at will; a post emptied by death or departure is filled at once
+      const lost = d.spymaster !== undefined && !spymasterOf(w, f);
+      const left = lost ? 0 : cooling(P, 'spymaster', w, 90);
       if (left) return no(`A new spymaster was named lately; the court will accept another in ${left} days.`);
       setCool(P, 'spymaster', w);
       d.spymaster = c.id; d.intel = [];
@@ -728,6 +730,7 @@ function spymasterWatch(w: World, f: Faction, P: PlayerLife) {
     d.spymaster = undefined;
     d.intel = [];
     if (d.networks) d.networks = [];
+    if (P.cool?.spymaster !== undefined) delete P.cool.spymaster; // the post is empty, not traded: it may be filled at once
     return;
   }
   if (!sm) return;
