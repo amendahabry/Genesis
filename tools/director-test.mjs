@@ -80,14 +80,15 @@ try {
         cur, title: s.title, cam: s.camera, kind: s.kind, still: (s.still ?? '').slice(0, 23),
         lines: s.events.map((id) => g.w.eventById(id)?.txt), sceneLines: s.lines,
         capTitle: document.querySelector('#dircap h3')?.textContent, capLines: [...document.querySelectorAll('#dircap .dc-lines p')].map((p) => p.textContent),
-        town: g.town.isOpen ? g.town.sid : null, cam2: { x: g.r.cam.x, y: g.r.cam.y, fly: g.r.flyTarget },
+        town: g.town.isOpen ? g.town.sid : null, cam2: { x: g.r.cam.x, y: g.r.cam.y, zoom: g.r.cam.zoom, fly: g.r.flyTarget },
+        inTown: d.inTown, townCuts: d.townCuts, age: Math.round(performance.now() - (d.shot?.start ?? 0)), set: s.camera.settlement === undefined ? null : (() => { const t = g.w.sById.get(s.camera.settlement); return t ? { abandoned: t.abandoned ?? null, pop: t._pop } : 'gone'; })(),
       };
     });
     check(shot.lines.every((l, i) => l === shot.sceneLines[i]), `the scene quotes its ${shot.lines.length} recorded event(s) exactly`);
     if (shot.cur) {
       check(shot.capTitle === shot.title && JSON.stringify(shot.capLines) === JSON.stringify(shot.sceneLines), `the caption shows the scene: "${shot.title}"`);
       if (shot.cam.view === 'town' && shot.town !== null) check(shot.town === shot.cam.settlement, 'the camera cut into the town where it happened');
-      else { const tx = shot.cam2.fly?.x ?? shot.cam2.x, ty = shot.cam2.fly?.y ?? shot.cam2.y; check(Math.hypot(tx - shot.cam.x, ty - shot.cam.y) < 3 || shot.cam.zoom === 0, 'the camera flew to where it happened'); }
+      else { const tx = shot.cam2.fly?.x ?? shot.cam2.x, ty = shot.cam2.fly?.y ?? shot.cam2.y; check(Math.hypot(tx - shot.cam.x, ty - shot.cam.y) < 3 || shot.cam.zoom === 0, `the camera flew to where it happened${Math.hypot(tx - shot.cam.x, ty - shot.cam.y) < 3 || shot.cam.zoom === 0 ? '' : ` (${JSON.stringify({ title: shot.title, kind: shot.kind, cam: shot.cam, now: shot.cam2, town: shot.town, inTown: shot.inTown, townCuts: shot.townCuts, set: shot.set, age: shot.age })})`}`); }
       check(shot.still.startsWith('data:image/jpeg'), 'a picture of the shot was kept');
     } else console.log('     (the shot had already moved on; caption checks run on the next one)');
     await page.screenshot({ path: `${out}/d2-shot.png` });
@@ -122,6 +123,25 @@ try {
   await page.click('#lifehud [data-dir="town"]');
   check(await page.evaluate(() => !window.genesis.director.townCuts && !window.genesis.town.isOpen), 'the Towns switch turns town cuts off and returns to the map');
   await page.click('#lifehud [data-dir="town"]');
+
+  // 4b. a town shot whose town is gone shows the place on the map (a famine once emptied a town two seconds into its shot)
+  const townShot = (sid, x, y) => page.evaluate(({ sid, x, y }) => {
+    const g = window.genesis, d = g.director;
+    g.r.flyTo(5, 5, 6); // somewhere else
+    d.cut({ ...d.shot.scene, id: `t${sid}`, kind: 'interlude', cast: [], camera: { x, y, zoom: 11, view: 'town', settlement: sid } }, performance.now(), false);
+    return g.town.isOpen;
+  }, { sid, x, y });
+  const flewTo = (x, y) => until(page, ({ x, y }) => { const r = window.genesis.r, t = r.flyTarget ?? r.cam; return !window.genesis.town.isOpen && Math.hypot(t.x - x, t.y - y) < 0.5; }, 3000, { x, y });
+  const big = await page.evaluate(() => { const s = window.genesis.w.settlements.filter((t) => t.abandoned === undefined).sort((a, b) => (b._pop ?? 0) - (a._pop ?? 0))[0]; return { id: s.id, x: s.x, y: s.y }; });
+  const opened = await townShot(big.id, big.x, big.y);
+  await page.evaluate(() => window.genesis.town.close()); // as the town view does when its town empties or is abandoned
+  check(opened && (await flewTo(big.x, big.y)), 'when the filmed town\'s view closes, the camera flies to the town on the map');
+  await townShot(-12345, 40.5, 30.5);
+  check(await flewTo(40.5, 30.5), 'a town shot of a town that no longer exists is shown on the map');
+  const abandonedOpened = await page.evaluate(({ id }) => { const s = window.genesis.w.sById.get(id), was = s.abandoned; s.abandoned = window.genesis.w.tick; window.__ab = was; return id; }, big);
+  await townShot(big.id, big.x, big.y);
+  await page.evaluate((id) => { const s = window.genesis.w.sById.get(id); if (window.__ab === undefined) delete s.abandoned; else s.abandoned = window.__ab; }, abandonedOpened);
+  check(await flewTo(big.x, big.y), 'an abandoned town is shown on the map, not walked into');
 
   // 5. let it film a while longer, measuring the frame rate
   await page.evaluate(() => window.genesis.setSpeed(3));

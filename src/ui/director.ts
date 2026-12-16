@@ -72,10 +72,19 @@ export class Director {
 
   setWorld() { this.stop(); this.reel = []; this.shots = 0; }
 
+  /** Show the scene on the map: for shots of the land and realms, and for a town shot whose town is gone. */
+  private toMap(scene: Scene) {
+    const w = this.w, r = this.app.r, cam = scene.camera;
+    if (cam.zoom === 0) r.flyTo(w.T.W / 2, w.T.H / 2, Math.min(r.viewW / w.T.W, r.viewH / w.T.H));
+    else r.flyTo(cam.x, cam.y, cam.zoom);
+  }
+
   /** Called every animation frame. */
   frame(now: number) {
     if (!this.on || !this.w) return;
     this.collect();
+    // the town being filmed emptied or was abandoned, and its view closed: show the place on the map instead
+    if (this.inTown && !this.app.town?.isOpen) { this.inTown = false; if (this.shot) this.toMap(this.shot.scene); }
     if (modalOpen()) return;
     const s = this.shot;
     if (s && !s.still && now - s.start > 1600) { s.still = true; if (s.record) s.scene.still = this.capture(); }
@@ -154,18 +163,12 @@ export class Director {
     const prev = this.shot;
     if (prev && prev.record && !prev.still) { prev.still = true; prev.scene.still = this.capture(); } // cut short: keep what was on screen
     const cam = scene.camera;
-    const town = cam.view === 'town' && this.townCuts && cam.settlement !== undefined && w.sById.has(cam.settlement);
+    const ts = cam.view === 'town' && this.townCuts && cam.settlement !== undefined ? w.sById.get(cam.settlement) : undefined;
     app.follow = false;
-    if (town) {
-      app.openTown(cam.settlement);
-      this.inTown = !!app.town?.isOpen;
-    } else {
-      if (this.inTown) app.closeTown();
-      this.inTown = false;
-      const r = app.r;
-      if (cam.zoom === 0) r.flyTo(w.T.W / 2, w.T.H / 2, Math.min(r.viewW / w.T.W, r.viewH / w.T.H));
-      else r.flyTo(cam.x, cam.y, cam.zoom);
-    }
+    const was = this.inTown;
+    if (ts && ts.abandoned === undefined) app.openTown(ts.id);
+    this.inTown = !!ts && ts.abandoned === undefined && !!app.town?.isOpen;
+    if (!this.inTown) { if (was && app.town?.isOpen) app.closeTown(); this.toMap(scene); }
     const lead = scene.cast.find((c) => c.alive);
     if (lead) app.select({ kind: 'citizen', id: lead.id }, false);
     else if (cam.settlement !== undefined && w.sById.has(cam.settlement)) app.select({ kind: 'settlement', id: cam.settlement }, false);

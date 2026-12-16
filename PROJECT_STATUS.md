@@ -24,6 +24,7 @@ All numbers below were measured on this machine (Windows 11, Node via `tsx`, Edg
 | `node tools/town-test.mjs <outdir>` | Walks a town in the real app: opens it from the panel, its hours (running, held, the morning walk, night), clicks a home, a person, a building and a field and checks each against the world, zoom, frame rate with the town open while the world runs, Esc and V |
 | `node tools/director-test.mjs <outdir>` | Plays Director Mode in the real app: captions and camera checked against the events, town cuts, hold and skip, interludes, pictures, reel and history exported as story files and checked against the world, frame rate, leaving the mode |
 | `node tools/abroad-test.mjs <outdir>` | The spymaster abroad in the real app: no agents without a spymaster, agents set in a foreign court (paid), the court marked as watched, a season's report checked figure by figure against the world on its date and shown dated, a conspiracy found there with only true members named, coins sent to it (reaching the plotters or the courier taken, both accounted for), agents called home |
+| `node tools/director-shots.mjs` | Watches Director Mode for ten minutes over four worlds and checks the camera on every shot, not only the first: for rare cases one director-test run seldom meets |
 | `node tools/guide-test.mjs <outdir>` | The first steps of Mortal, Ruler and Director in the real app: the card appears and points at the right button, each step ticks only once the world shows the result and quotes it (a refused action ticks nothing; the season's report is checked against the capital and the ordered town), kept as done across a reload, hidden for good, brought back from Settings |
 | `node tools/polish-test.mjs <outdir>` | A first-time player in the real app: title screen and settings, sound on the first click, welcome screen and tour, music following the world, event sounds, frame rate with sound, every setting taking effect and surviving a reload, the menu, title screen and back |
 | `node tools/replay-test.mjs <outdir>` | Presets, world codes, starting conditions; marks a Moment, returns to it and checks the same history replays |
@@ -54,7 +55,8 @@ All numbers below were measured on this machine (Windows 11, Node via `tsx`, Edg
 | 8fc444b | Town view depth: a layout that follows the land, streets, the town's hours and people walking them |
 | 0317359 | First steps: a short guided first action in Mortal, Ruler and Director Mode |
 | c37874c | Ruler Mode: generals, and orders for each army (split, send, join) |
-| (this commit) | Ruler Mode: the spymaster's agents abroad (reports, warnings, foreign plots and funding them) |
+| 31d2ac6 | Ruler Mode: the spymaster's agents abroad (reports, warnings, foreign plots and funding them) |
+| (this commit) | Director Mode: a town shot whose town empties is shown on the map (the rare director-test failure) |
 
 ## Features by area
 
@@ -797,8 +799,21 @@ The spymaster now works beyond the realm (🗝 Court tab, "Agents abroad"; `src/
 - What the realm sees of other realms elsewhere (the Foreign and War tabs) is still exact. The agents add what is otherwise hidden: plots, armies' aims, treasuries, the ruler's health.
 - Only the player funds foreign plots; other courts do not meddle this way.
 
+## The rare director-test failure (found and fixed)
+`tools/director-test.mjs` failed about once in 23 runs, and the failing check had not been recorded.
+- *Which check.* The test already printed every failed check; earlier test loops had kept only each run's last line. In 54 new runs with full logs, it failed twice, both times on "the camera flew to where it happened".
+- *Finding the case.* That rate is too low to study one run at a time, so `tools/director-shots.mjs` checks every shot, not only the first. In 51 shots over four worlds it caught one: "Famine · Thoaia". The director had cut into Thoaia's town view; within two seconds the famine emptied the town, it was removed from the world, and the town view closed itself. Town shots did not move the map camera, so the viewer was left looking at the map 44 tiles away while the caption described the famine.
+- *The fix* (`src/ui/director.ts`). When the town view closes under a town shot (the town emptied or was abandoned), the camera flies to the place on the map. An abandoned town, which still exists in the world, gets a map shot from the start, and so does a town shot whose town view does not open. The director still closes only a town view it opened itself.
+- *Checks.* `tools/director-test.mjs` has three new checks, made with the world paused rather than waiting for a town to empty:
+  - closing the filmed town's view sends the map camera to the town;
+  - a town shot of a town that no longer exists is shown on the map;
+  - an abandoned town (marked for the moment of the cut, then restored) is shown on the map.
+  
+  Against the old director code, the first and third fail; with the fix, all pass.
+- *Results.* After the fix, the shot checker found no misplaced shot in 53. The director test passed 10 runs out of 10. The guide, polish, browser and replay tests pass, and `npm test` passes 105 of 105. The simulation was not touched.
+- *Limit.* A one-in-25 failure cannot be ruled out by 10 runs. The evidence is the identified cause, the checks that fail without the fix, and the shot checker.
+
 ## Continuation point
-GENESIS 3.0: Phases 0 to 6, Ruler Mode depth, the founding-line wording, town view depth, the first steps of each mode, Ruler Mode generals and the spymaster abroad are done. Next, in order:
-1. Find the rare director-test failure (1 in 23 runs) and make it report which check failed.
-2. `tools/ruler-test.mjs`: make the spymaster section independent of chance deaths and tiny realms (about 1 run in 5 fails there in a random world).
-3. The old continuation items: diff-based undo; the Web Worker, following the protocol above; removing the unused `chronicleDialog`.
+GENESIS 3.0: Phases 0 to 6, Ruler Mode depth, the founding-line wording, town view depth, the first steps of each mode, Ruler Mode generals, the spymaster abroad and the director-test failure are done. Next, in order:
+1. `tools/ruler-test.mjs`: make the spymaster section independent of chance deaths and tiny realms (about 1 run in 5 fails there in a random world).
+2. The old continuation items: diff-based undo; the Web Worker, following the protocol above; removing the unused `chronicleDialog`.
