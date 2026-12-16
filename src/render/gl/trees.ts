@@ -115,6 +115,8 @@ export class Forest {
   private shown = '';
   private lastBuild = 0;
   private lastSig = 0;
+  /** Whether a point stands on a building, square or street (set by the towns): no tree grows there. */
+  isBuilt: (x: number, y: number) => boolean = () => false;
   /** The most trees drawn (nearest first). */
   budget = 30000;
   /** How many trees are drawn now. */
@@ -228,6 +230,7 @@ export class Forest {
       for (let k = 0; k < n; k++) {
         const x = tx + 0.08 + 0.84 * hash(i, k * 3 + 1), y = ty + 0.08 + 0.84 * hash(i, k * 3 + 2);
         if (this.el.riverGrid.sample(x, y, rs).s < 0.18) continue; // not in a river or on its very bank
+        if (this.isBuilt(x, y)) continue; // nor on a building, square or street
         const r = hash(i, k * 3 + 3);
         let kind = sp[0][0];
         for (let a = 0, acc = 0; a < sp.length; a++) { acc += sp[a][1]; if (r * 0.999 < acc) { kind = sp[a][0]; break; } }
@@ -325,6 +328,13 @@ export class Forest {
     this.shown = complete ? want : '';
     // the cache keeps what was built; drop chunks far out of use when it grows large
     if (this.chunks.size > 400) for (const k of this.chunks.keys()) { if (!vis.some((v) => v.key === k)) this.chunks.delete(k); if (this.chunks.size < 250) break; }
+  }
+
+  /** Forget the chunks over an area (buildings went up or came down there). */
+  refreshArea(x0: number, y0: number, x1: number, y1: number) {
+    for (let cy = Math.max(0, Math.floor(y0 / CHUNK)); cy <= Math.min(this.CH - 1, Math.floor(y1 / CHUNK)); cy++)
+      for (let cx = Math.max(0, Math.floor(x0 / CHUNK)); cx <= Math.min(this.CW - 1, Math.floor(x1 / CHUNK)); cx++) this.chunks.delete(cy * this.CW + cx);
+    this.shown = '';
   }
 
   /** Forget every chunk (the land changed). */

@@ -16,6 +16,8 @@ import { TerrainMesh } from './terrainMesh';
 import { terrainMaterial, waterMaterial, riverMaterial, TERRAIN_FLAGS } from './shaders';
 import { riverGeometry } from './rivers';
 import { Forest } from './trees';
+import { Towns } from './towns';
+import { Life } from './life';
 import { makeDetailTexture, WorldData, BIOME_PALETTE, CANOPY } from './textures';
 import { loadGfx, type Gfx } from './quality';
 
@@ -87,6 +89,8 @@ export class GlRenderer extends Renderer {
   /** The highland lakes' water, each at its own level. */
   lakes = new THREE.Group();
   forest: Forest;
+  towns: Towns;
+  life: Life;
   private riverTex: THREE.DataTexture;
   uniforms: Record<string, THREE.IUniform>;
   private elevTex: THREE.DataTexture;
@@ -193,6 +197,14 @@ export class GlRenderer extends Renderer {
     this.forest = new Forest(w, this.el, this.uniforms, this.gfx.shadows);
     this.forest.budget = this.gfx.trees;
     this.scene.add(this.forest.group);
+    this.towns = new Towns(w, this.el, this.uniforms, this.gfx.shadows);
+    this.forest.isBuilt = (x, y) => this.towns.isBuilt(x, y);
+    this.towns.onChange = (x0, y0, x1, y1) => this.forest.refreshArea(x0, y0, x1, y1);
+    this.scene.add(this.towns.group);
+    this.life = new Life(w, this.el, this.uniforms, this.gfx.shadows);
+    this.scene.add(this.life.group);
+    this.objects3d = true;
+    this.people3dFrom = 12;
     this.scene.environment = sh.env;
     this.sun.castShadow = this.gfx.shadows;
     this.sun.shadow.mapSize.set(this.gfx.shadowSize, this.gfx.shadowSize);
@@ -331,6 +343,8 @@ export class GlRenderer extends Renderer {
     this.applyScale();
     this.sun.castShadow = g.shadows;
     this.forest.setShadows(g.shadows);
+    this.towns.setShadows(g.shadows);
+    this.life.setShadows(g.shadows);
     this.forest.budget = g.trees;
     if (this.sun.shadow.mapSize.x !== g.shadowSize) {
       this.sun.shadow.mapSize.set(g.shadowSize, g.shadowSize);
@@ -432,6 +446,7 @@ export class GlRenderer extends Renderer {
       this.fillElevation();
       this.fillRivers();
       this.forest.rebuild();
+      this.towns.rebuild();
       this.terrainMesh.rebuild();
     }
     if (this.refreshOverlay()) this.overlayTex.needsUpdate = true;
@@ -472,6 +487,14 @@ export class GlRenderer extends Renderer {
       wind.z = 0.3 + 1.1 * smoothstep(0.9, 1.6, rain); // a breeze, a gale in a storm
       this.forest.update(time, this.camera.position, frustum, u.uPxK.value, (u.uGrow.value as THREE.Vector2).x, w.terrainVersion);
     }
+    this.towns.update(time, this.cam);
+    // everyone where the simulation puts them (positions smoothed once a frame, shared with the 2D layer)
+    {
+      const m = 2, vb2 = vb;
+      const inView = (x: number, y: number, mm = m) => x > vb2.x0 - mm && x < vb2.x1 + mm && y > vb2.y0 - mm && y < vb2.y1 + mm;
+      this.preparedTraders = this.prepareCitizens(inView, this.frameDt);
+      this.life.update(this.onScreen, this.preparedTraders, this.showCitizens && this.cam.zoom >= this.people3dFrom, this.towns.emitters, this.towns.emittersVersion, vb);
+    }
     const t0 = performance.now();
     this.gl.render(this.scene, this.camera);
     this.stats.gpuMs = performance.now() - t0;
@@ -502,7 +525,7 @@ export class GlRenderer extends Renderer {
   }
 
   /** Whether the view is still being refined (terrain detail being built): screenshots wait for it. */
-  busy() { return this.terrainMesh.pending > 0; }
+  busy() { return this.terrainMesh.pending > 0 || this.towns.pending > 0; }
 
   /** Frees this world's GPU resources (the context and canvas are kept for the next world). */
   dispose() {
@@ -515,6 +538,8 @@ export class GlRenderer extends Renderer {
     this.riverTex.dispose();
     for (const c of this.lakes.children) (c as THREE.Mesh).geometry.dispose();
     this.forest.dispose();
+    this.towns.dispose();
+    this.life.dispose();
     this.rivers.geometry.dispose();
     (this.rivers.material as THREE.Material).dispose();
     this.rainTex.dispose();

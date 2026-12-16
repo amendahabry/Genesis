@@ -49,6 +49,10 @@ export class Renderer {
   zoomTarget: { z: number; sx: number; sy: number } | null = null;
   flyTarget: { x: number; y: number; z?: number } | null = null;
   lastDraw = 0;
+  /** Towns, people, carts and soldiers are drawn by a 3D renderer: the 2D layer keeps only markers, labels and signs of trouble. */
+  protected objects3d = false;
+  /** Seconds since the last frame. */
+  protected frameDt = 0.016;
 
   constructor(canvas: HTMLCanvasElement, public w: World) {
     this.canvas = canvas;
@@ -253,6 +257,7 @@ export class Renderer {
     const ctx = this.ctx;
     const dt = this.lastDraw ? Math.min(0.1, (time - this.lastDraw) / 1000) : 0.016;
     this.lastDraw = time;
+    this.frameDt = dt;
     this.animateCamera(dt);
     this.drawGround(time);
     this.drawObjects(time, dt);
@@ -292,9 +297,10 @@ export class Renderer {
 
     if (this.showRoutes || this.mode === 'trade') this.drawRoutes(inView);
     this.drawMigrations();
-    const traders = this.prepareCitizens(inView, dt);
+    const traders = this.preparedTraders ?? this.prepareCitizens(inView, dt);
+    this.preparedTraders = null;
     this.drawCaravans(traders, z, time);
-    if (this.showCitizens && z >= 4) this.drawCitizens(inView, z);
+    if (this.showCitizens && z >= 4 && z < this.people3dFrom) this.drawCitizens(inView, z);
     this.drawSettlements(inView, z, time);
     this.drawArmies(time, z);
     this.drawSkyLayer(time, vb);
@@ -362,7 +368,11 @@ export class Renderer {
     }
   }
 
-  private onScreen: Citizen[] = [];
+  protected onScreen: Citizen[] = [];
+  /** Merchants on journeys, when a 3D renderer prepared the citizens before drawing (see GlRenderer.draw). */
+  protected preparedTraders: Citizen[] | null = null;
+  /** From this zoom (pixels per tile) a 3D renderer draws the people; nearer than that the 2D dots stop. */
+  protected people3dFrom = Infinity;
 
   // ─── cached text: outlined labels are drawn once into a sprite, then blitted ──
   private labelCache = new Map<string, { c: HTMLCanvasElement; w: number; h: number; asc: number }>();
@@ -394,7 +404,7 @@ export class Renderer {
   }
 
   /** One pass over everyone: smooth positions of those in view, and find the merchants on the road. */
-  private prepareCitizens(inView: (x: number, y: number, m?: number) => boolean, dt: number): Citizen[] {
+  protected prepareCitizens(inView: (x: number, y: number, m?: number) => boolean, dt: number): Citizen[] {
     const k = 1 - Math.exp(-dt * 7);
     const traders: Citizen[] = [];
     const vis = this.onScreen;
@@ -449,6 +459,7 @@ export class Renderer {
       if (!c.trip) continue;
       const x = c._rx ?? c.x, y = c._ry ?? c.y;
       const p = this.toScreen(x, y);
+      if (z >= 4 && this.objects3d) continue; // the 3D carts
       if (z < 4) {
         const pulse = 0.6 + Math.sin(time / 300 + c.id) * 0.25;
         ctx.fillStyle = `rgba(255,214,130,${pulse})`;
@@ -488,7 +499,7 @@ export class Renderer {
         ctx.setLineDash([]); ctx.lineDashOffset = 0;
       }
       // the soldiers themselves, in ranks behind the banner
-      if (z >= 5) {
+      if (z >= 5 && !this.objects3d) {
         const n = Math.min(40, a.soldiers.length);
         const s = clamp(z * 0.16, 1.2, 3);
         for (let k = 0; k < n; k++) {
@@ -559,7 +570,7 @@ export class Renderer {
         const n = Math.min(z >= 10 ? 90 : 34, 3 + Math.floor(pop / (z >= 10 ? 2 : 5)) + s.buildings.length);
         const sz = clamp(z * 0.3, 2, 14);
         const spread = Math.max(R * 1.1, (0.55 + Math.sqrt(pop) * 0.2) * z);
-        if (hasB(s, 'walls')) {
+        if (hasB(s, 'walls') && !this.objects3d) {
           const wr = spread * 1.2 + sz;
           ctx.strokeStyle = era >= 3 ? '#cfc6b4' : '#8a6a44';
           ctx.lineWidth = (countB(s, 'walls') > 1 ? 3 : 2) * clamp(z / 10, 0.6, 1.6);
@@ -570,7 +581,7 @@ export class Renderer {
             ctx.fillRect(p.x + Math.cos(a) * wr - sz * 0.35, p.y + Math.sin(a) * wr - sz * 0.5, sz * 0.7, sz * 0.9);
           }
         }
-        for (let k = 0; k < n; k++) {
+        for (let k = 0; k < (this.objects3d ? 0 : n); k++) {
           const ang = k * 2.39996 + s.id, rr = Math.sqrt((k + 1) / (n + 1)) * spread;
           const hx = s.x + (Math.cos(ang) * rr) / z, hy = s.y + (Math.sin(ang) * rr) / z;
           const ti = T.idx(Math.floor(hx), Math.floor(hy));
@@ -579,7 +590,7 @@ export class Renderer {
           this.drawHouse(q.x, q.y, sz, era, f.hue, k + s.id);
         }
         // landmarks at the heart of town
-        if (z >= 8) {
+        if (z >= 8 && !this.objects3d) {
           const L = sz * 1.6;
           if (isCap) { // keep or palace, flying the realm's colours
             ctx.fillStyle = era >= 3 ? '#d8d0c0' : '#9c8460';

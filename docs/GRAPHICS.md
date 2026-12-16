@@ -192,3 +192,60 @@
 - The Medium and Low presets (fewer trees, smaller shadows) and lower resolutions were not measured in this milestone; milestone 7 measures them, and the GTX 1050.
 
 **Gallery tracing.** `GALLERY_TRACE=1 node tools/gfx-gallery.mjs …` prints each step with its time. Early in this milestone two gallery runs were extremely slow (one took about 10 minutes for 4 scenes, another produced no scene in 25 minutes). The cause was not identified: once rebuilt, every later run, traced, took about 7 s a scene, and a probe of the first frames found no stall (each camera move's detail was built within a few frames). If it recurs, the trace shows which step is slow.
+
+## 7. Milestone 3: architecture and life
+
+**Towns** (`towns.ts`)
+- Each town is built from its plan (`src/sim/townplan.ts`, the same plan the town view uses), so every building stands for something the simulation holds:
+  - each household's home: a hut, a house or a manor (a main house, a wing and a garden) by its estate;
+  - the longhouse and the houses the town's shared housing is counted in, and tents for those with no room;
+  - each public building in the town's list: granary, workshop, market, temple, library, barracks and aqueduct;
+  - the construction site, its walls as high as the work done, in scaffolding, with stone and timber waiting;
+  - the keep where the realm's ruler lives, flying the realm's colours;
+  - the square with its well (a fire pit in the first era);
+  - the walls, when the town has built them: a palisade or stone walls with towers, higher and with roofed towers when built twice, with a gateway wherever a road leaves, and none across water.
+- *Lanes* run along the plan's streets wherever they pass a building. The plan's paths out to the fields are left to the terrain's own roads and tracks.
+- *Style* follows the town:
+  - era: wattle and thatch and round huts, then timber and plaster under thatch, then plaster under tile or shingle, then stone and tile, then taller stone towns;
+  - climate: flat roofs with parapets, and mud or whitewashed walls, where it is hot and dry; steep roofs where it is cold, which carry snow in winter (as the trees do);
+  - culture: the realm's colour on doors, flags and the shrine's roof, and a touch of it in tiled roofs;
+  - wealth: the household's estate.
+- Temples change most with the era: a ring of standing stones, a timber shrine on a platform, a columned temple, then a great hall with a spire, or a dome where it is hot.
+- Buildings stand on a plinth where the ground slopes, with their door towards their street.
+- One merged mesh per town. A town is rebuilt only when what it shows changes (its buildings, construction progress, residents, era, ruler or the land), nearest the camera first, within 6 ms a frame. From far away buildings grow about their own centre, up to 1.7 times, so towns stay legible at the kingdom view.
+- *Ruins* of fallen towns are broken stone walls.
+- Trees no longer grow on a building, square or lane; the forest is refreshed where a town changes.
+
+**Life** (`life.ts`)
+- *People:* every citizen on screen stands at their simulated position (smoothed between steps, as the 2D layer did), in their trade's colour, green when sick, smaller as a child. A citizen standing in the water is a fisher at work, drawn in a boat. Figures turn to face the way they last moved.
+- *Carts:* every merchant on a trade journey is an ox cart facing where it is bound, loaded with the colour of its goods, or empty on the way home.
+- *Soldiers:* each army's soldiers (up to 60 shown) stand in ranks around its position, in the realm's colour, with spears and shields, facing their target. The march line, banner and count stay on the 2D layer.
+- *Smoke* rises only from a workshop's forge or from a home, hall or keep that someone is in now. Hearths smoke more in the cold months.
+- Nothing walks, bobs or sways on its own. Motion is only the simulation's, and the smoke drifts on the wind.
+- From far away, figures grow (up to 4 times) so crowds, caravans and armies stay visible. People are drawn in 3D from 12 pixels per tile; farther out the 2D layer keeps drawing the crowd as dots.
+- The 2D layer no longer draws houses, walls, landmarks, carts or soldier ranks in the WebGL renderer. It keeps the settlement markers at far zoom, labels, banners, selection, and the signs of plague, unrest and famine. The Canvas renderer is unchanged.
+
+**Defects found in the screenshots and fixed**
+- streets drawn as full cells: wide pale boulevards, and straight paths cutting across the fields;
+- lanes running through empty country at the edge of stone-age towns;
+- soldiers drawn white: the realm colour's CSS form is not one Three.js reads;
+- thatch roofs greyed by the realm's colour mixed into them, and roofs too close to the walls' colour;
+- a realm-blue shrine roof too saturated;
+- people too small to read at street level (now 1.3 times life size against the buildings).
+
+**Performance** (Intel UHD 630 at 1920×1080, headless Edge, paused, the GPU otherwise idle; `tools/gfx-dynres.mjs`, High preset)
+
+| View | Dynamic off: avg / 1% low | Dynamic on: avg / 1% low | M2, dynamic on |
+|---|---|---|---|
+| World | 25.4 / 16.5 fps | 50.3 / 28.1 fps | 52.5 fps |
+| Kingdom | 26.3 / 14.8 fps | 50.9 / 29.9 fps | 53.3 fps |
+| Town | 24.8 / 18.0 fps | 44.3 / 18.9 fps | 45.4 fps |
+| Street | 21.9 / 17.2 fps | 39.8 / 29.8 fps | 41.6 fps |
+
+- Towns and life cost 2 to 5%. At street level the towns take 1 to 2 ms a frame (28.3 ms against 26.4 ms with them hidden). The summer world's 35 towns hold about 33,000 triangles.
+- During this milestone the user's own browser was at times using 86% of the same GPU; measurements taken then (4 to 9 fps) were discarded, and these were taken with it idle.
+
+**Known**
+- The staged fixture's two straight river rows one tile apart, drawn faithfully as two ribbons.
+- The gallery's worlds have no army; soldiers were checked with an army added in a test page only.
+- A town's people stand where the simulation's coordinates put them, which can be inside a building's footprint; the town view places them by the plan.
