@@ -12,13 +12,14 @@
 
 import { clamp } from '../core/util';
 import type { World } from './world';
-import type { BuildingType, Citizen, Faction, PlayerLife, Plot, Settlement, SuccessionLaw } from './types';
+import type { Army, BuildingType, Citizen, Faction, PlayerLife, Plot, Settlement, SuccessionLaw } from './types';
 import { DAYS_PER_YEAR } from './types';
 import { BUDGET_LINES, type Budget } from './budget';
 import { BUILDINGS, buildBlocked } from './economy';
 import { book } from './finance';
 import { adjustRel } from './citizens';
-import { cedeTown, declareWar, ensureRelation, estDefense, govForm, landHunger, makePeace, soldierPower } from './politics';
+import { cedeTown, declareWar, ensureRelation, estDefense, govForm, landHunger, makePeace, soldierPower, commandOf, commandFactor, generalsOf, armyGeneral, GENERALS_MAX } from './politics';
+import { setWorkTile } from './economy';
 import { LAW_TEXT, crushPlot, lawOf, loyalStrength, plotStrength, regimeSupport, spyOn } from './statecraft';
 import { possess, playerCitizen, type Result } from './mortal';
 
@@ -163,6 +164,10 @@ export type RulerAct =
   | { k: 'appoint'; set: number; cit: number }
   | { k: 'war'; fac: number } | { k: 'peace'; fac: number; tribute: boolean; cede?: number[]; give?: number[] } | { k: 'answer'; fac: number; kind: 'peace' | 'alliance'; yes: boolean }
   | { k: 'target'; set: number | null } | { k: 'stance'; v: 'attack' | 'defend' } | { k: 'recall' }
+  | { k: 'general'; cit: number; on: boolean }
+  | { k: 'order'; army: number; set: number | null }
+  | { k: 'split'; army: number; n: number; set: number | null; gen?: boolean }
+  | { k: 'merge'; army: number; into: number }
   | { k: 'spymaster'; cit: number | null } | { k: 'plot'; plot: number; how: 'arrest' | 'execute' | 'pardon' }
   | { k: 'alliance'; fac: number } | { k: 'unally'; fac: number } | { k: 'pact'; fac: number } | { k: 'embargo'; fac: number; on: boolean }
   | { k: 'gift'; fac: number; amt: number } | { k: 'spy'; fac: number }
@@ -426,6 +431,8 @@ function ruleIn(w: World, P: PlayerLife, f: Faction, me: Citizen, d: NonNullable
       if (!n) return no('No army of yours is marching.');
       return { ok: true, msg: `Recalled ${n} arm${n > 1 ? 'ies' : 'y'} from the field.` };
     }
+    case 'general': return nameGeneral(w, P, f, me, d, a.cit, a.on);
+    case 'order': case 'split': case 'merge': return armyOrder(w, f, a);
     case 'spymaster': {
       if (a.cit === null) {
         if (d.spymaster === undefined) return no('There is no spymaster to dismiss.');
@@ -558,6 +565,102 @@ function peaceTerms(w: World, f: Faction, o: Faction, d: NonNullable<Faction['de
   return { ok: true, msg: `Made peace with the ${o.name}: ${cede.length ? `they cede ${names(cede)}` : `you cede ${names(give)}`}${offer ? `, and you pay ${offer} coins` : ''}.` };
 }
 
+// ─── generals and the armies in the field ───────────────────────────────────
+/** Who could be named general: grown, able, in the realm, not already serving the court in another way. */
+export function generalCandidates(w: World, f: Faction, n = 10): Citizen[] {
+  const named = new Set(f.decree?.generals ?? []);
+  const out: Citizen[] = [];
+  for (const s of f._settlements ?? []) for (const c of s._res ?? []) {
+    const age = w.ageOf(c);
+    if (named.has(c.id) || c.prof === 'child' || age < 18 || age > 60 || c.health < 0.5 || c.id === f.ruler || c.id === f.decree?.spymaster || c.jailUntil > w.tick || c.army !== undefined || c.trip || c.migration !== undefined) continue;
+    if (w.settlements.some((x) => x.leader === c.id)) continue; // governors keep their towns
+    if (w.ext.plots.some((p) => p.faction === f.id && p.leader === c.id)) continue;
+    out.push(c);
+  }
+  return out.sort((a, b) => commandOf(b) - commandOf(a) || a.id - b.id).slice(0, n);
+}
+
+function nameGeneral(w: World, P: PlayerLife, f: Faction, me: Citizen, d: NonNullable<Faction['decree']>, id: number, on: boolean): Result {
+  const c = w.cById.get(id);
+  if (!on) {
+    if (!d.generals?.includes(id)) return no('That person is not one of your generals.');
+    d.generals = d.generals.filter((x) => x !== id);
+    for (const a of w.armies) if (a.general === id) delete a.general;
+    if (c) { adjustRel(c, me.id, -10); w.hist(c, `Relieved of command by ${name(me)}`, 'career'); }
+    return { ok: true, msg: `Relieved ${c ? name(c) : 'the general'} of command${c?.army !== undefined ? '; they march on as a soldier' : ''}.` };
+  }
+  if (!c || !generalCandidates(w, f, 999).includes(c)) return no('That person cannot be named general.');
+  if ((d.generals?.length ?? 0) >= GENERALS_MAX) return no(`The realm has ${GENERALS_MAX} generals already; relieve one first.`);
+  (d.generals ??= []).push(c.id);
+  const was = c.prof;
+  if (c.prof !== 'soldier') { c.prof = 'soldier'; c.profSince = w.tick; setWorkTile(w, c, -1); }
+  c.renown += 5;
+  adjustRel(c, me.id, 12);
+  w.hist(c, `Named general by ${name(me)}`, 'career');
+  const cmd = commandOf(c);
+  return { ok: true, msg: `Named ${name(c)} general (command ${Math.round(cmd * 100)}%: armies they lead fight at ${Math.round(commandFactor(cmd) * 100)}% of their strength)${was !== 'soldier' ? `; they leave their work as ${was} to take up arms` : ''}. A general leads the next army to march from their town or near it, and leads its defence while at home.` };
+}
+
+const enemyTown = (w: World, f: Faction, id: number) => {
+  const s = w.sById.get(id);
+  return s && f.relations[s.faction]?.state === 'war' ? s : undefined;
+};
+/** Whether an army where it stands can reach a town. */
+export const armyReaches = (w: World, f: Faction, a: Army, s: Settlement) => Math.hypot(s.x - a.x, s.y - a.y) < 75 * w.fxOf(f.id).travel && w.reachable(f.id, a.x, a.y, s.x, s.y);
+/** Two armies close enough to join. */
+export const MERGE_DIST = 2.5;
+
+function armyOrder(w: World, f: Faction, a: { k: 'order'; army: number; set: number | null } | { k: 'split'; army: number; n: number; set: number | null; gen?: boolean } | { k: 'merge'; army: number; into: number }): Result {
+  const army = w.armies.find((x) => x.id === a.army && x.faction === f.id);
+  if (!army) return no('That army is not yours, or no longer in the field.');
+  const from = w.sById.get(army.from);
+  if (a.k === 'merge') {
+    const into = w.armies.find((x) => x.id === a.into && x.faction === f.id && x !== army);
+    if (!into) return no('There is no such army of yours to join.');
+    if (Math.hypot(into.x - army.x, into.y - army.y) > MERGE_DIST) return no('The two armies are too far apart to join; they must meet first.');
+    for (const id of army.soldiers) { const c = w.cById.get(id); if (c) c.army = into.id; }
+    into.soldiers.push(...army.soldiers);
+    const gen = armyGeneral(w, into) ?? armyGeneral(w, army);
+    if (gen) into.general = gen.id;
+    w.armies.splice(w.armies.indexOf(army), 1);
+    const to = w.sById.get(into.target);
+    return { ok: true, msg: `Joined ${army.soldiers.length} soldiers to the army of ${into.soldiers.length} ${into.state === 'march' ? `marching on ${to?.name ?? '?'}` : 'going home'}${gen ? `, under General ${name(gen)}` : ''}.` };
+  }
+  const tgt = a.set === null ? undefined : enemyTown(w, f, a.set);
+  if (a.set !== null) {
+    if (!tgt) return no('You can only send an army against a town of a realm you are at war with.');
+    if (!armyReaches(w, f, army, tgt)) return no(`${tgt.name} is out of this army's reach.`);
+  }
+  if (a.k === 'order') {
+    if (!tgt) {
+      if (army.state === 'return') return no('That army is already going home.');
+      army.state = 'return';
+      return { ok: true, msg: `Ordered the army of ${army.soldiers.length} home to ${from?.name ?? 'its town'}.` };
+    }
+    army.target = tgt.id; army.enemyFaction = tgt.faction; army.state = 'march';
+    return { ok: true, msg: `Sent the army of ${army.soldiers.length} against ${tgt.name}.` };
+  }
+  // split: a detachment of n leaves the army
+  const n = Math.round(a.n);
+  if (army.soldiers.length < 6) return no('An army needs at least 6 soldiers to be split.');
+  if (!(n >= 3 && army.soldiers.length - n >= 3)) return no(`Each part needs at least 3 soldiers: detach between 3 and ${army.soldiers.length - 3}.`);
+  const gen = armyGeneral(w, army);
+  const withGen = !!a.gen && !!gen;
+  // the detachment takes soldiers of every strength alike: every other one, strongest first
+  const ranked = army.soldiers.filter((id) => id !== army.general).map((id) => w.cById.get(id)!).filter(Boolean).sort((x, y) => soldierPower(w, y) - soldierPower(w, x) || x.id - y.id);
+  const out: number[] = [];
+  if (withGen) out.push(gen!.id);
+  for (let i = 1; i < ranked.length && out.length < n; i += 2) out.push(ranked[i].id);
+  for (let i = 0; i < ranked.length && out.length < n; i += 2) if (!out.includes(ranked[i].id)) out.push(ranked[i].id);
+  const part: Army = { id: w.id(), faction: f.id, from: army.from, target: tgt?.id ?? army.target, soldiers: out, x: army.x, y: army.y, state: tgt ? 'march' : 'return', started: w.tick, enemyFaction: tgt?.faction ?? army.enemyFaction };
+  if (withGen) { part.general = gen!.id; delete army.general; }
+  army.soldiers = army.soldiers.filter((id) => !out.includes(id));
+  for (const id of out) { const c = w.cById.get(id); if (c) c.army = part.id; }
+  w.armies.push(part);
+  w.log('war', 2, `The ${f.adjective} army split: ${out.length} soldiers ${tgt ? `turned against ${tgt.name}` : `went home to ${from?.name ?? 'their town'}`}${withGen ? ` under General ${name(gen!)}` : ''}.`, { fac: f.id, x: army.x, y: army.y, ...(tgt ? { set: tgt.id } : {}) });
+  return { ok: true, msg: `Split the army: ${out.length} soldiers ${tgt ? `march on ${tgt.name}` : 'go home'}${withGen ? ` under General ${name(gen!)}` : ''}, ${army.soldiers.length} stay ${army.state === 'march' ? `on the march to ${w.sById.get(army.target)?.name ?? '?'}` : 'on the way home'}.` };
+}
+
 /** Enemy towns the army could be sent against, with the odds as the generals see them. */
 export function campaignTargets(w: World, f: Faction) {
   const out: { s: Settlement; o: Faction; dist: number; defense: number; strength: number; reach: boolean }[] = [];
@@ -566,7 +669,7 @@ export function campaignTargets(w: World, f: Faction) {
   // in the same measure as a town's defence
   const power = new Map<number, number>();
   for (const s of mine) {
-    const ps = (s._res ?? []).filter((c) => c.prof === 'soldier' && c.army === undefined && c.health > 0.5 && !c.trip && c.id !== f.ruler).map((c) => soldierPower(w, c)).sort((a, b) => b - a);
+    const ps = (s._res ?? []).filter((c) => c.prof === 'soldier' && c.army === undefined && c.health > 0.5 && !c.trip && c.id !== f.ruler && !f.decree?.generals?.includes(c.id)).map((c) => soldierPower(w, c)).sort((a, b) => b - a);
     power.set(s.id, ps.length >= 3 ? ps.slice(0, Math.ceil(ps.length * 0.7)).reduce((a, b) => a + b, 0) : 0);
   }
   for (const k in f.relations) {
@@ -677,6 +780,15 @@ export function rulerTick(w: World) {
     if (d?.target !== undefined) {
       const s = w.sById.get(d.target);
       if (!s || f.relations[s.faction]?.state !== 'war') d.target = undefined;
+    }
+    // generals who died or left the realm are struck from the roll
+    if (d?.generals?.length) {
+      const gone = d.generals.filter((id) => w.cById.get(id)?.faction !== f.id);
+      for (const id of gone) {
+        const c = w.cById.get(id), was = c ?? w.archive.get(id);
+        deed(w, P, `Lost General ${was ? name(was) : 'unknown'}, ${c ? 'who left the realm' : 'who died'}.`);
+      }
+      if (gone.length) d.generals = d.generals.filter((id) => !gone.includes(id));
     }
     if (d && w.tick % 30 === 0) spymasterWatch(w, f, P);
     return;

@@ -228,6 +228,50 @@ export function soldierPower(w: World, c: Citizen) {
   return (0.5 + c.skills.war / 100) * (0.6 + c.traits.str * 0.6) * (0.4 + c.health * 0.6) * w.fxOf(c.faction).war;
 }
 
+// ─── generals ────────────────────────────────────────────────────────────────
+// Only a player ruler names generals, so armies of other realms have none and
+// fight exactly as before. A general's command multiplies the side's strength:
+// a gifted one is worth up to 30% more, a poor one costs up to 12%. Measured over
+// twelve 20-year worlds, the best three a realm can name average 0.33 (factor 1.06).
+export const GENERALS_MAX = 3;
+/** How well a person commands (0..1): war, leadership, wits and renown. */
+export function commandOf(c: Citizen): number {
+  return clamp(0.1 + (c.skills.war / 100) * 0.4 + (c.skills.lead / 100) * 0.3 + c.traits.int * 0.15 + Math.min(1, c.renown / 80) * 0.1, 0.05, 0.95);
+}
+/** Command at which a general neither helps nor hinders: about the realm's most able soldier, untested. */
+export const COMMAND_PAR = 0.25;
+export const GENERAL_RISK = 1 / 3;
+export function commandFactor(cmd: number): number { return clamp(1 + 0.8 * (cmd - COMMAND_PAR), 0.88, 1.3); }
+/** The realm's named generals still alive and in the realm. */
+export function generalsOf(w: World, f: Faction): Citizen[] {
+  return (f.decree?.generals ?? []).map((id) => w.cById.get(id)).filter((c): c is Citizen => !!c && c.faction === f.id);
+}
+/** A general at home in the town, ready to lead its defence. */
+function defendingGeneral(w: World, s: Settlement): Citizen | undefined {
+  const f = w.fById.get(s.faction);
+  if (!f?.decree?.generals?.length) return undefined;
+  return generalsOf(w, f).filter((c) => c.home === s.id && c.army === undefined && c.jailUntil <= w.tick && c.health > 0.3).sort((a, b) => commandOf(b) - commandOf(a) || a.id - b.id)[0];
+}
+/** The general leading an army, if still with it. */
+export function armyGeneral(w: World, a: Army): Citizen | undefined {
+  return a.general !== undefined && a.soldiers.includes(a.general) ? w.cById.get(a.general) : undefined;
+}
+
+/** The two sides' strength at a town and the attacker's chance, generals included. */
+export function battleOdds(w: World, a: Army, s: Settlement) {
+  const att = a.soldiers.map((id) => w.cById.get(id)!).filter(Boolean);
+  const defenders = (s._res ?? []).filter((c) => c.prof === 'soldier' && c.army === undefined);
+  const militia = (s._res ?? []).filter((c) => c.prof !== 'soldier' && c.prof !== 'child' && c.prof !== 'elder' && c.army === undefined && c.traits.agg > 0.45);
+  const attGen = armyGeneral(w, a), defGen = defendingGeneral(w, s);
+  let attP = att.reduce((x, c) => x + soldierPower(w, c), 0);
+  if (attGen) attP *= commandFactor(commandOf(attGen));
+  const walls = countB(s, 'walls');
+  let defP = (defenders.reduce((x, c) => x + soldierPower(w, c), 0) + militia.length * 0.25) * (1 + walls * 0.5 * w.fxOf(s.faction).defense);
+  if (defGen) defP *= commandFactor(commandOf(defGen));
+  const pWin = Math.pow(attP, 1.5) / (Math.pow(attP, 1.5) + Math.pow(defP + 0.1, 1.5));
+  return { att, defenders, militia, attP, defP, pWin, attGen, defGen };
+}
+
 function factionMilitary(w: World, f: Faction): number {
   let m = 0;
   for (const s of f._settlements ?? []) m += (s._soldiers ?? 0) * 1.2 * w.fxOf(f.id).war + (s._adults ?? 0) * 0.12;
@@ -484,7 +528,7 @@ function launchCampaigns(w: World, f: Faction) {
     if (w.armies.some((a) => a.from === s.id && a.state === 'march')) continue;
     let soldiers = (s._res ?? []).filter((c) => c.prof === 'soldier' && c.army === undefined && c.health > 0.5 && !c.trip);
     // a player on the throne governs from court: the armies they send do not carry them off to war
-    if (orders) soldiers = soldiers.filter((c) => c.id !== f.ruler);
+    if (orders) soldiers = soldiers.filter((c) => c.id !== f.ruler && !orders.generals?.includes(c.id));
     // too few soldiers: a town at war raises a levy from its able-bodied adults
     if (soldiers.length < 3 && (s._pop ?? 0) >= 14) {
       const want = Math.min(6, Math.ceil((s._pop ?? 0) * (0.06 + f.culture.militarism * 0.06))) - soldiers.length;
@@ -511,15 +555,33 @@ function launchCampaigns(w: World, f: Faction) {
     if (!target) continue;
     const sendN = Math.ceil(soldiers.length * 0.7);
     const party = soldiers.sort((a, b) => soldierPower(w, b) - soldierPower(w, a)).slice(0, sendN);
-    const strength = party.reduce((a, c) => a + soldierPower(w, c), 0);
+    // a named general free to lead: one living here first, else the nearest who can ride here
+    const gen = orders?.generals?.length ? freeGeneral(w, f, s) : undefined;
+    let strength = party.reduce((a, c) => a + soldierPower(w, c), 0);
+    if (gen) strength = (strength + soldierPower(w, gen)) * commandFactor(commandOf(gen));
     const defense = estDefense(w, target!);
     // by order the generals march against longer odds, but not to certain death
     if (strength < defense * (byOrder ? 0.35 : 0.55 - (ruler?.traits.agg ?? 0.5) * 0.25)) continue;
     const army: Army = { id: w.id(), faction: f.id, from: s.id, target: target.id, soldiers: party.map((c) => c.id), x: s.x, y: s.y, state: 'march', started: w.tick, enemyFaction: target.faction };
     for (const c of party) { c.army = army.id; setWorkTile(w, c, -1); }
+    if (gen) {
+      if (gen.home !== s.id) { w.hist(gen, `Rode to ${s.name} to take command`, 'war'); relocate(w, gen, s, false); }
+      gen.army = army.id; setWorkTile(w, gen, -1);
+      army.soldiers.unshift(gen.id);
+      army.general = gen.id;
+    }
     w.armies.push(army);
-    w.log('war', 3, `An army of ${party.length} marches from ${s.name} against ${target.name}.`, { fac: f.id, set: s.id, x: s.x, y: s.y });
+    w.log('war', 3, `An army of ${army.soldiers.length} marches from ${s.name} against ${target.name}${gen ? `, led by General ${gen.name} ${gen.surname}` : ''}.`, { fac: f.id, set: s.id, x: s.x, y: s.y, ...(gen ? { cit: gen.id } : {}) });
   }
+}
+
+/** A named general not in the field, healthy and free, who lives in the town or can reach it. */
+export function freeGeneral(w: World, f: Faction, s: Settlement): Citizen | undefined {
+  const free = generalsOf(w, f).filter((c) => c.army === undefined && !c.trip && c.migration === undefined && c.jailUntil <= w.tick && c.health > 0.5 && c.home >= 0);
+  const here = free.filter((c) => c.home === s.id);
+  if (here.length) return here.sort((a, b) => commandOf(b) - commandOf(a) || a.id - b.id)[0];
+  const near = free.map((c) => ({ c, h: w.sById.get(c.home)! })).filter(({ h }) => h && Math.hypot(h.x - s.x, h.y - s.y) < 40 * w.fxOf(f.id).travel && w.reachable(f.id, h.x, h.y, s.x, s.y));
+  return near.sort((a, b) => Math.hypot(a.h.x - s.x, a.h.y - s.y) - Math.hypot(b.h.x - s.x, b.h.y - s.y) || a.c.id - b.c.id)[0]?.c;
 }
 
 export function estDefense(w: World, s: Settlement) {
@@ -535,6 +597,7 @@ function armyTick(w: World) {
     const a = w.armies[i];
     a.soldiers = a.soldiers.filter((id) => w.cById.has(id));
     if (!a.soldiers.length) { w.armies.splice(i, 1); continue; }
+    if (a.general !== undefined && !a.soldiers.includes(a.general)) delete a.general;
     const home = w.sById.get(a.from);
     const tgt = w.sById.get(a.target);
     if (a.state === 'march') {
@@ -582,13 +645,7 @@ function armyTick(w: World) {
 
 function battle(w: World, a: Army, s: Settlement) {
   const r = w.rng;
-  const att = a.soldiers.map((id) => w.cById.get(id)!).filter(Boolean);
-  const defenders = (s._res ?? []).filter((c) => c.prof === 'soldier' && c.army === undefined);
-  const militia = (s._res ?? []).filter((c) => c.prof !== 'soldier' && c.prof !== 'child' && c.prof !== 'elder' && c.army === undefined && c.traits.agg > 0.45);
-  const attP = att.reduce((x, c) => x + soldierPower(w, c), 0);
-  const walls = countB(s, 'walls');
-  const defP = (defenders.reduce((x, c) => x + soldierPower(w, c), 0) + militia.length * 0.25) * (1 + walls * 0.5 * w.fxOf(s.faction).defense);
-  const pWin = Math.pow(attP, 1.5) / (Math.pow(attP, 1.5) + Math.pow(defP + 0.1, 1.5));
+  const { att, defenders, militia, pWin, attGen, defGen } = battleOdds(w, a, s);
   const attackerWins = r.chance(pWin);
   const fa = w.fById.get(a.faction)!, fd = w.fById.get(s.faction)!;
   w.totals.battles++;
@@ -596,7 +653,8 @@ function battle(w: World, a: Army, s: Settlement) {
   const casualties = (list: Citizen[], frac: number, killerFac: Faction, place: string) => {
     let n = 0;
     for (const c of list) {
-      if (r.chance(frac)) {
+      // a general commands from behind the line: a third of the ranks' risk (the same one draw each)
+      if (r.chance(c === attGen || c === defGen ? frac * GENERAL_RISK : frac)) {
         n++;
         w.kill(c, `fell in battle at ${place}`, { byFaction: killerFac.id, quiet: true });
       } else {
@@ -612,6 +670,7 @@ function battle(w: World, a: Army, s: Settlement) {
   const ra = ensureRelation(w, fa, fd), rd = ensureRelation(w, fd, fa);
   ra.casualties += lossA; rd.casualties += lossD;
   recordBattle(w, fa, fd, s.id, s.name, attackerWins, lossA, lossD);
+  const led = `${attGen ? ` General ${attGen.name} ${attGen.surname} led the attack.` : ''}${defGen ? ` General ${defGen.name} ${defGen.surname} led the defence.` : ''}`;
   const survivors = att.filter((c) => w.cById.has(c.id));
   for (const c of survivors) {
     w.remember(c, { k: attackerWins ? 'battle_won' : 'battle_lost', v: attackerWins ? 0.4 : -0.6, w: 0.8, fac: fd.id, set: s.id, txt: `${attackerWins ? 'Victory' : 'Defeat'} at ${s.name}` });
@@ -630,15 +689,31 @@ function battle(w: World, a: Army, s: Settlement) {
       book(s, 'loot', -loot);
       s.stock.food *= 0.7;
       (a as any).loot = (a.loot ?? 0) + loot;
-      w.note(`set:${s.id}:sacked`, w.log('war', 4, `⚔️ Battle of ${s.name}: the ${fa.adjective} routed the defenders (${lossD} dead vs ${lossA}) and plundered ${Math.round(loot)} coins.`, { fac: fa.id, set: s.id }));
+      w.note(`set:${s.id}:sacked`, w.log('war', 4, `⚔️ Battle of ${s.name}: the ${fa.adjective} routed the defenders (${lossD} dead vs ${lossA}) and plundered ${Math.round(loot)} coins.${led}`, { fac: fa.id, set: s.id }));
       w.hist(s, `Sacked by the ${fa.adjective}`);
       a.state = 'return';
     }
   } else {
     ra.warScore -= 8; rd.warScore += 8;
-    w.log('war', 4, `🛡️ Battle of ${s.name}: the defenders repelled the ${fa.adjective} army (${lossA} attackers fell, ${lossD} defenders).`, { fac: fd.id, set: s.id });
+    w.log('war', 4, `🛡️ Battle of ${s.name}: the defenders repelled the ${fa.adjective} army (${lossA} attackers fell, ${lossD} defenders).${led}`, { fac: fd.id, set: s.id });
     w.hist(s, `Repelled a ${fa.adjective} attack`);
     a.state = 'return';
+  }
+  if (attGen || defGen) generalsAfter(w, s, attackerWins, attGen, fa, defGen, fd);
+}
+
+/** What a battle made of the generals in it: renown and skill for the victor, a recorded fall for the dead. */
+function generalsAfter(w: World, s: Settlement, attackerWins: boolean, attGen: Citizen | undefined, fa: Faction, defGen: Citizen | undefined, fd: Faction) {
+  for (const [g, won, f] of [[attGen, attackerWins, fa], [defGen, !attackerWins, fd]] as const) {
+    if (!g) continue;
+    if (!w.cById.has(g.id)) {
+      w.log('war', 3, `General ${g.name} ${g.surname} of the ${f.adjective} fell at the battle of ${s.name}.`, { fac: f.id, set: s.id, cit: g.id });
+      continue;
+    }
+    g.skills.lead = Math.min(100, g.skills.lead + (won ? 3 : 1));
+    g.skills.war = Math.min(100, g.skills.war + 2);
+    if (won) g.renown += 8;
+    w.hist(g, `${won ? 'Won' : 'Lost'} the battle of ${s.name} in command`, 'war');
   }
 }
 
@@ -665,7 +740,7 @@ function conquer(w: World, a: Army, s: Settlement, survivors: Citizen[], fa: Fac
   }
   s.leader = -1;
   // part of the army garrisons the town
-  const stay = survivors.slice(0, Math.ceil(survivors.length / 2));
+  const stay = (a.general !== undefined ? survivors.filter((c) => c.id !== a.general) : survivors).slice(0, Math.ceil(survivors.length / 2));
   for (const c of stay) {
     c.army = undefined;
     relocate(w, c, s, false);

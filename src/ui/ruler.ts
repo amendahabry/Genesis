@@ -4,8 +4,9 @@ import { PROF_LABEL } from '../sim/world';
 import { DAYS_PER_YEAR, SEASONS, type BuildingType, type Citizen, type Faction, type PlayerLife } from '../sim/types';
 import {
   rule, throneOf, realmReport, governorCandidates, heirCandidates, allowedLaws, realmFaiths, foreignViews, LEVELS, type RulerAct,
-  campaignTargets, townPrice, spymasterOf, spymasterCandidates, spySkill,
+  campaignTargets, townPrice, spymasterOf, spymasterCandidates, spySkill, generalCandidates, armyReaches, MERGE_DIST,
 } from '../sim/ruler';
+import { commandOf, commandFactor, generalsOf, armyGeneral, GENERALS_MAX } from '../sim/politics';
 import type { Result } from '../sim/mortal';
 import { BUDGET_LINES, BUDGET_TEXT, governorBudget } from '../sim/budget';
 import { BUILDINGS, buildBlocked } from '../sim/economy';
@@ -97,6 +98,13 @@ export function realmDialog(w: World, tab: RealmTab, onAct: (a: RulerAct) => Res
       const bud: Record<string, number> = {};
       m.querySelectorAll<HTMLInputElement>('[data-bud]').forEach((i) => { bud[i.dataset.bud!] = +i.value; });
       (a as { b: unknown }).b = bud;
+    } else if (from?.startsWith('spl')) {
+      const id = from.slice(3);
+      const s = a as { n: number; set: number | null; gen?: boolean };
+      s.n = +(m.querySelector<HTMLInputElement>(`[data-in="spn${id}"]`)?.value ?? 0);
+      const v = m.querySelector<HTMLSelectElement>(`[data-in="spt${id}"]`)?.value ?? '';
+      s.set = v === '' ? null : +v;
+      s.gen = !!m.querySelector<HTMLInputElement>(`[data-in="spg${id}"]:checked`);
     } else if (from) {
       const el = m.querySelector<HTMLInputElement | HTMLSelectElement>(`[data-in="${from}"]`);
       if (!el) return;
@@ -107,7 +115,8 @@ export function realmDialog(w: World, tab: RealmTab, onAct: (a: RulerAct) => Res
       else if (a.k === 'faith') (a as { rel: number }).rel = +v;
       else if (a.k === 'law') (a as { law: string }).law = v;
       else if (a.k === 'gift') (a as { amt: number }).amt = +v;
-      else if (a.k === 'spymaster') (a as { cit: number | null }).cit = +v;
+      else if (a.k === 'spymaster' || a.k === 'general') (a as { cit: number | null }).cit = +v;
+      else if (a.k === 'order') (a as { set: number | null }).set = v === '' ? null : +v;
       else (a as { v: number }).v = +v / 100;
     }
     if (a.k === 'abdicate' && !confirm('Give up the throne? The realm will choose a successor by its law, and you will live on as an ordinary person.')) return;
@@ -126,6 +135,39 @@ export function realmDialog(w: World, tab: RealmTab, onAct: (a: RulerAct) => Res
 
 const slider = (id: string, label: string, v: number, lo: number, hi: number, step = 1) =>
   `<label class="rslider"><span>${label}</span><input type="range" data-in="${id}" min="${Math.round(lo * 100)}" max="${Math.round(hi * 100)}" step="${step}" value="${Math.round(v * 100)}"><output>${Math.round(v * 100)}%</output></label>`;
+
+/** The realm's generals and who could be named. */
+function generalsHtml(w: World, f: Faction): string {
+  const gens = generalsOf(w, f);
+  const rows = gens.map((g) => {
+    const cmd = commandOf(g), fac = commandFactor(cmd);
+    const army = g.army !== undefined ? w.armies.find((a) => a.id === g.army) : undefined;
+    const leads = army && armyGeneral(w, army)?.id === g.id;
+    const where = army ? `${leads ? 'leads' : 'marches with'} ${army.soldiers.length} soldiers ${army.state === 'march' ? `on ${esc(w.sById.get(army.target)?.name ?? '?')}` : 'home'}` : g.home >= 0 ? `at home in ${setLink(w, g.home)}` : 'without a home';
+    return `<tr><td>${portrait(w, g, 24)} ${citLink(w, g.id)}<div class="muted small">${Math.floor(w.ageOf(g))} · renown ${Math.round(g.renown)} · war ${Math.round(g.skills.war)}, leadership ${Math.round(g.skills.lead)}</div></td>
+      <td class="right">${Math.round(cmd * 100)}%</td><td class="right ${fac >= 1 ? 'pos' : 'neg'}">${Math.round(fac * 100)}%</td><td>${where}</td><td class="right">${R({ k: 'general', cit: g.id, on: false }, 'Relieve', false, 'danger')}</td></tr>`;
+  }).join('');
+  const cands = generalCandidates(w, f, 10);
+  const full = gens.length >= GENERALS_MAX;
+  return `<h4>Generals <span class="muted small">· ${gens.length} of ${GENERALS_MAX}</span></h4>
+    ${rows ? `<table class="tbl life"><tr><th>General</th><th class="right">Command</th><th class="right">In battle</th><th>Now</th><th></th></tr>${rows}</table>` : '<p class="muted small">No generals are named: armies march under their soldiers alone, as other realms\' do.</p>'}
+    <div class="rrow"><select data-in="gen">${cands.map((c) => `<option value="${c.id}">${esc(name(c))} · ${PROF_LABEL[c.prof]}, ${Math.floor(w.ageOf(c))}${c._s ? ` · ${esc(c._s.name)}` : ''} · command ${Math.round(commandOf(c) * 100)}% (${Math.round(commandFactor(commandOf(c)) * 100)}%)</option>`).join('')}</select>${R({ k: 'general', cit: -1, on: true }, 'Name general', full || !cands.length, '', 'gen')}</div>
+    <p class="muted small">Command comes from skill at war, leadership, wits and renown. "In battle" is the strength the side fights at while the general leads it: a gifted general is worth up to 130%, a poor one costs down to 88%. A general leads the next army to march from their town or a town they can ride to, and the defence of their town while at home. Generals command from behind the line, but can still fall; victories bring renown and skill. Someone named general leaves their work to take up arms.</p>`;
+}
+
+/** One army in the field, with its orders. */
+function armyHtml(w: World, f: Faction, a: import('../sim/types').Army, armies: import('../sim/types').Army[], targets: ReturnType<typeof campaignTargets>): string {
+  const from = w.sById.get(a.from), to = w.sById.get(a.target);
+  const g = armyGeneral(w, a);
+  const reach = targets.filter((t) => armyReaches(w, f, a, t.s));
+  const opts = (sel?: number) => reach.map((t) => `<option value="${t.s.id}" ${t.s.id === sel ? 'selected' : ''}>${esc(t.s.name)} · ${esc(t.o.adjective)} · defence ${t.defense.toFixed(1)}</option>`).join('');
+  const near = armies.filter((b) => b !== a && Math.hypot(b.x - a.x, b.y - a.y) <= MERGE_DIST);
+  const n = a.soldiers.length;
+  return `<div class="rarmy" data-army="${a.id}"><div><b>${a.state === 'march' ? '⚔' : '↩'} ${n} soldiers</b> from ${from ? setLink(w, from.id) : '?'} ${a.state === 'march' ? `marching on ${to ? setLink(w, to.id) : '?'}` : 'going home'}${g ? ` · under General ${citLink(w, g.id)} <span class="muted small">(${Math.round(commandFactor(commandOf(g)) * 100)}%)</span>` : ''} <span class="muted small">· since ${when(w, a.started)}</span></div>
+    <div class="rrow small"><select data-in="ord${a.id}">${opts(a.state === 'march' ? a.target : undefined)}<option value="">home to ${esc(from?.name ?? 'its town')}</option></select>${R({ k: 'order', army: a.id, set: null }, 'Send', false, '', `ord${a.id}`)}
+      ${n >= 6 ? `<span class="rsplit">Split off <input type="number" data-in="spn${a.id}" min="3" max="${n - 3}" value="${Math.floor(n / 2)}"> soldiers to <select data-in="spt${a.id}">${opts()}<option value="" selected>home</option></select>${g ? `<label><input type="checkbox" data-in="spg${a.id}"> with the general</label>` : ''}${R({ k: 'split', army: a.id, n: 0, set: null }, 'Split', false, '', `spl${a.id}`)}</span>` : ''}
+      ${near.map((b) => R({ k: 'merge', army: a.id, into: b.id }, `Join the ${b.soldiers.length} beside it`)).join('')}</div></div>`;
+}
 
 const TAB: Record<RealmTab, (w: World, f: Faction, P: PlayerLife) => string> = {
   treasury(w, f) {
@@ -168,7 +210,7 @@ const TAB: Record<RealmTab, (w: World, f: Faction, P: PlayerLife) => string> = {
   war(w, f) {
     const rep = realmReport(w, f)!;
     const d = f.decree ?? {};
-    if (!rep.wars.length) return `<p>The realm is at peace. War is declared under 🌐 Foreign; here you will choose where the armies march and on what terms the fighting ends.</p>`;
+    if (!rep.wars.length) return `<p>The realm is at peace. War is declared under 🌐 Foreign; here you will choose where the armies march and on what terms the fighting ends.</p>${generalsHtml(w, f)}`;
     const cap = w.sById.get(f.capital);
     const coins = Math.round((cap?.treasury ?? 0) * 0.3);
     const armies = w.armies.filter((a) => a.faction === f.id);
@@ -177,7 +219,7 @@ const TAB: Record<RealmTab, (w: World, f: Faction, P: PlayerLife) => string> = {
     const trows = targets.map((t) => `<tr class="${t.s.id === d.target ? 'on' : ''}"><td>${setLink(w, t.s.id)}${t.s.id === t.o.capital ? ' <span class="muted small">capital</span>' : ''}<div class="muted small">${facLink(w, t.o.id)} · ${people(t.s._pop ?? 0)}${t.s.buildings.some((b) => b.type === 'walls') ? ' · walled' : ''}</div></td>
       <td class="right">${Math.round(t.dist)}</td><td class="right">${t.defense.toFixed(1)}</td><td class="right">${t.reach ? `<span class="${t.strength >= t.defense * 0.35 ? 'pos' : 'neg'}">${t.strength.toFixed(1)}</span>` : '<span class="muted small">out of reach</span>'}</td>
       <td class="right">${t.s.id === d.target ? '<b class="pos">ordered</b>' : R({ k: 'target', set: t.s.id }, '⚔ March on', !t.reach)}</td></tr>`).join('');
-    const arows = armies.map((a) => { const from = w.sById.get(a.from), to = w.sById.get(a.target); return `<li>${a.state === 'march' ? '⚔' : '↩'} ${a.soldiers.length} soldiers from ${from ? setLink(w, from.id) : '?'} ${a.state === 'march' ? `marching on ${to ? setLink(w, to.id) : '?'}` : 'returning home'} <span class="muted small">since ${when(w, a.started)}</span></li>`; }).join('');
+    const arows = armies.map((a) => armyHtml(w, f, a, armies, targets)).join('');
     const peace = rep.wars.map((o) => {
       const r = f.relations[o.id], t = o.relations[f.id];
       const lead = (r?.warScore ?? 0) - (t?.warScore ?? 0);
@@ -192,7 +234,8 @@ const TAB: Record<RealmTab, (w: World, f: Faction, P: PlayerLife) => string> = {
     return `<p>${order ? `The army is ordered to march on <b>${setLink(w, order.id)}</b>. ${R({ k: 'target', set: null }, 'Let the generals choose')}` : d.stance === 'defend' ? '<b>The army holds the towns</b> and marches nowhere.' : 'The generals choose their own targets: the nearest enemy town each can reach.'}
       ${d.stance === 'defend' ? R({ k: 'stance', v: 'attack' }, '⚔ Take the field') : R({ k: 'stance', v: 'defend' }, '🛡 Hold the towns')}
       ${armies.some((a) => a.state === 'march') ? R({ k: 'recall' }, '↩ Recall the armies', false, 'danger') : ''}</p>
-      ${arows ? `<ul class="loglist">${arows}</ul>` : '<p class="muted small">No army is in the field.</p>'}
+      ${arows ? `<div class="rarmies">${arows}</div>` : '<p class="muted small">No army is in the field.</p>'}
+      ${generalsHtml(w, f)}
       <h4>Enemy towns</h4>
       <table class="tbl life"><tr><th>Town</th><th class="right">Distance</th><th class="right">Defence</th><th class="right">Our best army</th><th></th></tr>${trows}</table>
       <p class="muted small">"Our best army" is the strongest force one of our towns within reach would send (its best 70% of soldiers at home, measured like defence); green means enough to march under an order, though a town short of soldiers also raises a levy first. Towns that can reach the ordered town raise their levies and march on it as soon as their soldiers are at least a third of its defence; the others fight as their generals see fit. An order lapses when the town is taken or the war ends. You stay at court: the armies march without you, though war may still come to your gates.</p>

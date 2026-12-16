@@ -247,6 +247,65 @@ try {
     const tgt = await page.evaluate(() => window.genesis.w.playerRealm()?.decree?.target);
     check(march !== null && n?.ok && tgt === march, `the army was ordered to march on a chosen town (${n?.txt})`);
     await page.screenshot({ path: `${out}/r5b-war.png` });
+
+    // 5c. Generals and the armies in the field: name a general, split an army, send the part, join it again
+    const gpick = await page.$eval('.modal.realm [data-in="gen"]', (s) => +s.value).catch(() => null);
+    check(gpick !== null, 'the war tab offers people to name general');
+    if (gpick !== null) {
+      await page.click('.modal.realm [data-from="gen"]');
+      await wait(200);
+      n = await note(page);
+      const g = await page.evaluate((id) => { const w = window.genesis.w, f = w.playerRealm(), c = w.cById.get(id); return { named: f.decree.generals?.includes(id), prof: c?.prof, row: !!document.querySelector(`.modal.realm [data-ra*='"k":"general"'][data-ra*='"cit":${id}'][data-ra*='"on":false']`) }; }, gpick);
+      check(n?.ok && g.named && g.prof === 'soldier' && g.row, `a general was named and listed (${n?.txt})`);
+    }
+    // an army of six or more in the field: let the war run until one marches. The war is put back as it was
+    // afterwards (from a snapshot kept in the page), so the peace terms below meet the same war.
+    await page.evaluate(async () => { const g = window.genesis; window.__beforeArmies = await g.snapshotJson(g.w); });
+    let field = null;
+    for (let k = 0; k < 40 && !field; k++) {
+      await steps(page, 10);
+      field = await page.evaluate(() => { const w = window.genesis.w, f = w.playerRealm(); const a = f && w.armies.find((x) => x.faction === f.id && x.state === 'march' && x.soldiers.length >= 6); return a ? { id: a.id, n: a.soldiers.length, gen: a.general ?? null, target: a.target } : null; });
+      if (!(await page.evaluate((fac) => window.genesis.w.playerRealm()?.relations[fac]?.state === 'war', foe.fac))) break;
+    }
+    if (!field) console.log('     (no army of six or more took the field: split and join not exercised)');
+    else {
+      await page.click('.modal.realm [data-rtab="war"]');
+      await wait(200);
+      const total0 = await page.evaluate(() => { const w = window.genesis.w, f = w.playerRealm(); return w.armies.filter((a) => a.faction === f.id).reduce((s, a) => s + a.soldiers.length, 0); });
+      await page.$eval(`.modal.realm [data-in="spn${field.id}"]`, (e) => { e.value = '3'; });
+      await page.select(`.modal.realm [data-in="spt${field.id}"]`, '');
+      if (field.gen !== null) await page.click(`.modal.realm [data-in="spg${field.id}"]`);
+      await page.click(`.modal.realm [data-from="spl${field.id}"]`);
+      await wait(200);
+      n = await note(page);
+      const sp = await page.evaluate((id) => {
+        const w = window.genesis.w, f = w.playerRealm(), a = w.armies.find((x) => x.id === id);
+        const part = w.armies.find((x) => x.faction === f.id && x.id !== id && x.started === w.tick);
+        const ok = (x) => x.soldiers.every((s) => w.cById.get(s)?.army === x.id);
+        return { main: a?.soldiers.length, part: part?.soldiers.length, partId: part?.id, state: part?.state, gen: part?.general ?? null, consistent: !!a && !!part && ok(a) && ok(part), total: w.armies.filter((x) => x.faction === f.id).reduce((s, x) => s + x.soldiers.length, 0) };
+      }, field.id);
+      check(n?.ok && sp.part === 3 && sp.main === field.n - 3 && sp.state === 'return' && sp.consistent && sp.total === total0 && (field.gen === null || sp.gen === field.gen), `the army split: 3 go home${field.gen !== null ? ' with the general' : ''}, ${sp.main} march on (${n?.txt})`);
+      // send the detachment against the town after all, then join the two again
+      // the first enemy town the detachment can reach, as its own list offers them
+      const dest = await page.$eval(`.modal.realm [data-in="ord${sp.partId}"]`, (s) => { const o = [...s.options].find((x) => x.value !== ''); if (!o) return null; s.value = o.value; return +o.value; });
+      await page.click(`.modal.realm [data-from="ord${sp.partId}"]`);
+      await wait(200);
+      n = await note(page);
+      const sent = dest !== null && await page.evaluate(({ id, t }) => { const a = window.genesis.w.armies.find((x) => x.id === id); return a?.state === 'march' && a.target === t; }, { id: sp.partId, t: dest });
+      check(n?.ok && sent, `the detachment was sent against the town (${n?.txt})`);
+      const join = await page.evaluate(({ id, into }) => { const b = [...document.querySelectorAll('.modal.realm [data-ra]')].find((x) => { const a = JSON.parse(x.dataset.ra); return a.k === 'merge' && a.army === id && a.into === into; }); if (!b) return false; b.click(); return true; }, { id: sp.partId, into: field.id });
+      await wait(200);
+      n = await note(page);
+      const joined = await page.evaluate(({ id, pid }) => { const w = window.genesis.w; const a = w.armies.find((x) => x.id === id); return { n: a?.soldiers.length, gone: !w.armies.some((x) => x.id === pid), consistent: !!a && a.soldiers.every((s) => w.cById.get(s)?.army === a.id) }; }, { id: field.id, pid: sp.partId });
+      check(join && n?.ok && joined.n === field.n && joined.gone && joined.consistent, `the two armies joined again (${joined.n} soldiers; ${n?.txt})`);
+      await page.screenshot({ path: `${out}/r5c-armies.png` });
+    }
+    await page.click('.modal [data-close]');
+    await wait(150);
+    await page.evaluate(() => { const g = window.genesis; g.importJson(window.__beforeArmies); delete window.__beforeArmies; g.setSpeed(0); });
+    await wait(400);
+    await page.evaluate(() => window.genesis.openRealm('war'));
+    await wait(300);
     // peace terms: after the envoys' wait, with the war going our way, demand a town
     if (!foe.fresh) await steps(page, 31); // the envoys' wait
     await page.evaluate((fac) => { const w = window.genesis.w, f = w.playerRealm(), o = w.fById.get(fac); f.relations[fac].warScore = 200; o.relations[f.id].warScore = 0; f.relations[fac].since = o.relations[f.id].since = w.tick - 240; }, foe.fac);
@@ -320,7 +379,7 @@ try {
   await page.screenshot({ path: `${out}/r8-after.png` });
 } catch (e) {
   fails.push(`exception: ${e.message}`);
-  console.log(e);
+  console.log(`FAIL exception: ${e.stack ?? e}`);
 } finally {
   await browser.close();
   spawn('taskkill', ['/pid', String(server.pid), '/T', '/F']);

@@ -8,7 +8,7 @@ All numbers below were measured on this machine (Windows 11, Node via `tsx`, Edg
 | Command | What it checks |
 |---|---|
 | `npx tsc --noEmit` | Typecheck (src, tools, tests) |
-| `npm test` | 91 tests: determinism, save/load continuity, invariants, migration (v3/v4 to v5), split-day equivalence, economy, individuals, politics, history, divine powers, world codes, snapshots, municipal budgets, Mortal Mode, Ruler Mode (with army orders, peace terms and the spymaster), town plans (with streets, the land and a day's walks), Director stories, the first steps of each mode, settings and the music's response to the world |
+| `npm test` | 98 tests: determinism, save/load continuity, invariants, migration (v3/v4 to v5), split-day equivalence, economy, individuals, politics, history, divine powers, world codes, snapshots, municipal budgets, Mortal Mode, Ruler Mode (with army orders, generals, split armies, peace terms and the spymaster), town plans (with streets, the land and a day's walks), Director stories, the first steps of each mode, settings and the music's response to the world |
 | `npm run build` | Production bundle |
 | `npm run balance -- [years] [seeds] [aggression]` | Multi-seed long run with warnings for runaway food, saturated mood, hunger, collapse; optional rulers' temper |
 | `npm run bench -- 500,2000,5000,10000,25000 --ticks 200 --json out.json` | Scaling benchmark |
@@ -20,7 +20,7 @@ All numbers below were measured on this machine (Windows 11, Node via `tsx`, Edg
 | `npx tsx tools/make-load-world.ts 5000,10000 test-output` then `node tools/load-test.mjs 5000,10000 test-output --json out.json` | Rendering and simulation under active load in the real app |
 | `node tools/profile-frames.mjs <size> <speed> <world\|town>` | CPU profile of the running app (self time per function) |
 | `node tools/mortal-test.mjs <outdir>` | Plays Mortal Mode in the real app: modes, choosing a life, work, market, people, journey, story, save/reload, death and an heir; checks each action changed the world |
-| `node tools/ruler-test.mjs <outdir>` | Plays Ruler Mode in the real app: take a throne, tax, budget, levy and building decrees (checked against the towns a season later), a spymaster who uncovers a plot and an arrest, a gift, war and envoys for peace, an ordered march, peace that cedes a town, save/reload, no war declared by the court on its own, abdication and living on |
+| `node tools/ruler-test.mjs <outdir>` | Plays Ruler Mode in the real app: take a throne, tax, budget, levy and building decrees (checked against the towns a season later), a spymaster who uncovers a plot and an arrest, a gift, war and envoys for peace, an ordered march, a general named, an army split, a detachment sent and joined again, peace that cedes a town, save/reload, no war declared by the court on its own, abdication and living on |
 | `node tools/town-test.mjs <outdir>` | Walks a town in the real app: opens it from the panel, its hours (running, held, the morning walk, night), clicks a home, a person, a building and a field and checks each against the world, zoom, frame rate with the town open while the world runs, Esc and V |
 | `node tools/director-test.mjs <outdir>` | Plays Director Mode in the real app: captions and camera checked against the events, town cuts, hold and skip, interludes, pictures, reel and history exported as story files and checked against the world, frame rate, leaving the mode |
 | `node tools/guide-test.mjs <outdir>` | The first steps of Mortal, Ruler and Director in the real app: the card appears and points at the right button, each step ticks only once the world shows the result and quotes it (a refused action ticks nothing; the season's report is checked against the capital and the ordered town), kept as done across a reload, hidden for good, brought back from Settings |
@@ -51,7 +51,8 @@ All numbers below were measured on this machine (Windows 11, Node via `tsx`, Edg
 | 396c746 | 3.0 Ruler Mode depth: army orders, peace terms with towns, spymaster and plots |
 | d32ca2f | Prophet founding lines read as prose ("after living through the famine") |
 | 8fc444b | Town view depth: a layout that follows the land, streets, the town's hours and people walking them |
-| (this commit) | First steps: a short guided first action in Mortal, Ruler and Director Mode |
+| 0317359 | First steps: a short guided first action in Mortal, Ruler and Director Mode |
+| (this commit) | Ruler Mode: generals, and orders for each army (split, send, join) |
 
 ## Features by area
 
@@ -703,8 +704,55 @@ The tour shows where things are; it doesn't show what to do first in a mode. Now
 - Progress within a mode lasts for the session: leaving a mode half done and coming back later starts its steps again.
 - God and Observer have no first steps of their own; the tour covers them.
 
+## Ruler Mode: generals and the armies in the field (done)
+Two more levers over the realm's armies, in the ⚔ War tab. Like the earlier Ruler Mode depth, only a player ruler names generals or gives orders to single armies; armies of other realms have no general and fight exactly as before. The 40-year hashes are unchanged (`e81e2471`, `d3d50f73`, `6b51f561`).
+
+**Generals** (`src/sim/politics.ts`, `src/sim/ruler.ts`):
+- The ruler names up to three generals from the realm's grown people (18–60, healthy, not the ruler, the spymaster, a governor, a plot leader, the jailed or anyone away). Someone named general leaves their work and becomes a soldier, gains a little renown and thinks better of the ruler. A general can be relieved; they resent it.
+- *Command* (`commandOf`, 0–1) comes from skill at war (40%), leadership (30%), wits (15%) and renown (10%), plus a base of 0.1.
+- *In battle* the side a general leads fights at `commandFactor` × its strength: 1 + 0.8 × (command − 0.25), between 88% and 130%. A poor general makes things worse. `battleOdds` computes both sides' strength and the attacker's chance; the battle uses it, and so does the test.
+- *Leading an army.* When a town of the realm sends an army out, a named general free to lead goes with it: one living in that town first, else the nearest who can reach it (within 40 × travel range, by `World.reachable`), who rides there. The general is counted in deciding whether the army is strong enough to march. Named generals are not sent off as ordinary soldiers.
+- *Leading a defence.* A named general at home in a town under attack leads its defence, with the same factor.
+- *Risk.* A general commands from behind the line and falls at a third of the ranks' rate. That costs no extra random draws, so worlds without generals are unchanged. A general who falls is recorded ("General X of the Y fell at the battle of Z"). A general who survives gains leadership and war skill, plus renown for a victory, and the battle is kept in their life. A general killed or gone from the realm is struck from the roll, and the reign records it.
+- The launch and battle lines name the general ("…, led by General X", "General X led the attack.").
+
+**Orders for each army in the field:**
+- *Send* one army against a reachable enemy town, or home.
+- *Split* an army of 6 or more: the detachment (3 to n − 3 soldiers) takes every other soldier by strength, so both parts keep a mix of the strong and the weak. It marches on its own target or goes home, with the general if the ruler chooses. The split is logged.
+- *Join* two armies within 2.5 tiles of each other. The joined army keeps its own general, or takes the other's.
+- The realm-wide order ("march on this town") still turns every army in the field, as before.
+
+**Measured:**
+- The best three candidates a realm can name average a command of 0.35 (twelve worlds at 20 years; range 0.25–0.48), worth 1.07× in battle. The factor's midpoint was moved from 0.35 to 0.25 after the first measurement, which showed that a realm's best typically made no difference at all.
+- Paired: for the same real army before the same enemy town, with the realm's best candidate in the ranks either way, giving them command raises the chance of winning from 58.8% to 61.5% on average (15 pairs), and from 39% to 43% in close fights (6 pairs).
+- Over 54 worlds, 4 years of war each, with and without three named generals: 80 of 115 battles won (70%) and 35 towns taken with generals; 89 of 132 won (67%) and 29 taken without. These runs diverge after their first difference, so this is a sanity check, not a measurement of the effect.
+- Generals led 67 attacks in those runs and 10 of them fell (15%). In the first version, where they fell at the ranks' rate, 5 of the 11 who led attacks fell.
+
+**Checks:**
+- `tests/generals.test.ts`, 7 tests:
+  - the factor's bounds, and who may be named;
+  - with a general's skills set high and low, the odds with and without command: the strength is exactly the soldiers' sum × the factor, the defence is unchanged, and the chance moves the right way;
+  - naming: the person takes up arms, three at most, never the ruler or twice; relieving is recorded;
+  - a named general leads the next army out, joins it at its town, and is named in the launch line; what the battle made of them is recorded;
+  - split, send, join and send home, with every soldier in exactly one army; refused splits (too small a part), joins (too far) and orders (our own town, an unknown army);
+  - save and reload with a general and a split army continues identically;
+  - worlds without a ruler player have no generals and no such lines.
+- `npm test`: 98 of 98 pass.
+- `tools/ruler-test.mjs`, 4 new checks in the real app: a general is named and listed; a marching army is split (3 go home, with the general when it has one), with every soldier accounted for; the detachment is sent against the town; the two join again.
+  - To find an army of six or more, the test lets the war run for up to 400 days, then puts the world back from a snapshot kept in the page, so the peace terms that follow meet the same war. In 3 of 12 runs no army of six took the field and the split was not exercised (the test says so).
+  - Two faults in the new checks were found by repeated runs and fixed: a "Join" button for a third army that happened to stand nearby was clicked, and a town outside the detachment's reach was chosen. The test's exception handler also printed failures without "FAIL", which hid them from a filtered log; it now prefixes them.
+  - In 20 runs, 4 failed in the older spymaster section, before any new step: the ruler or the spymaster died while the test waited for a plot to be found, or the chosen realm was too small to hold a plot. At the previous commit, 12 of 12 runs passed. The simulation is byte-identical for a ruler-held world with decrees, a spymaster and a war but no generals (three seeds, five years, compared against the previous commit), so this is chance in each new random world, not a change. Making that section independent of the ruler's lifespan is now a continuation item.
+- Other browser tests pass: guide, mortal, director, town, polish, browser, replay and powers.
+
+**Limits:**
+- A general leads one army at a time and only from where they live or can ride to; they are not posted to a town by order.
+- Command scales strength only. There is no tactics, terrain, or choice of when to give battle.
+- A detachment leaves from where the army stands; it doesn't gather on the march.
+- Other realms' courts don't name generals. Giving them generals would change every world's history; it is left for a deliberate balance pass.
+
 ## Continuation point
-GENESIS 3.0: Phases 0 to 6, Ruler Mode depth, the founding-line wording, town view depth and the first steps of each mode are done. Next, in order:
-1. Ruler Mode: generals and splitting armies; the spymaster's reach abroad.
+GENESIS 3.0: Phases 0 to 6, Ruler Mode depth, the founding-line wording, town view depth, the first steps of each mode and Ruler Mode generals are done. Next, in order:
+1. Ruler Mode: the spymaster's reach abroad (learning foreign plots, armies and treasuries).
 2. Find the rare director-test failure (1 in 23 runs) and make it report which check failed.
-3. The old continuation items: diff-based undo; the Web Worker, following the protocol above; removing the unused `chronicleDialog`.
+3. `tools/ruler-test.mjs`: make the spymaster section independent of chance deaths and tiny realms (about 1 run in 5 fails there in a random world).
+4. The old continuation items: diff-based undo; the Web Worker, following the protocol above; removing the unused `chronicleDialog`.

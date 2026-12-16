@@ -237,6 +237,7 @@ export interface Decree {
   stance?: 'attack' | 'defend'; // 'defend': no new campaigns, soldiers stay home
   spymaster?: number; // citizen who keeps watch for plots
   intel?: Intel[]; // conspiracies the spymaster has uncovered
+  generals?: number[]; // citizens named to command the realm's armies (at most GENERALS_MAX)
 }
 
 /** What the spymaster knows of one plot: only what was found out, never more than is true. */
@@ -307,6 +308,7 @@ export interface Army {
   id: number; faction: number; from: number; target: number; soldiers: number[];
   x: number; y: number; state: 'march' | 'return'; started: number; enemyFaction: number;
   loot?: number;
+  general?: number; // citizen who commands it (named by a player ruler); undefined: no general
 }
 
 export interface Migration {
