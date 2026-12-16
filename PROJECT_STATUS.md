@@ -8,7 +8,7 @@ All numbers below were measured on this machine (Windows 11, Node via `tsx`, Edg
 | Command | What it checks |
 |---|---|
 | `npx tsc --noEmit` | Typecheck (src, tools, tests) |
-| `npm test` | 106 tests: determinism, save/load continuity, invariants, migration (v3/v4 to v5), split-day equivalence, economy, individuals, politics, history, divine powers, world codes, snapshots, municipal budgets, Mortal Mode, Ruler Mode (with army orders, generals, split armies, peace terms, the spymaster and agents abroad), town plans (with streets, the land and a day's walks), Director stories, the first steps of each mode, settings and the music's response to the world |
+| `npm test` | 107 tests: determinism, save/load continuity, invariants, migration (v3/v4 to v5), split-day equivalence, economy, individuals, politics, history, divine powers, world codes, snapshots, municipal budgets, Mortal Mode, Ruler Mode (with army orders, generals, split armies, peace terms, the spymaster and agents abroad), town plans (with streets, the land and a day's walks), Director stories, the first steps of each mode, settings and the music's response to the world |
 | `npm run build` | Production bundle |
 | `npm run balance -- [years] [seeds] [aggression]` | Multi-seed long run with warnings for runaway food, saturated mood, hunger, collapse; optional rulers' temper |
 | `npm run bench -- 500,2000,5000,10000,25000 --ticks 200 --json out.json` | Scaling benchmark |
@@ -58,7 +58,8 @@ All numbers below were measured on this machine (Windows 11, Node via `tsx`, Edg
 | 31d2ac6 | Ruler Mode: the spymaster's agents abroad (reports, warnings, foreign plots and funding them) |
 | 20895d1 | Director Mode: a town shot whose town empties is shown on the map (the rare director-test failure) |
 | 8a25990 | `tools/ruler-test.mjs`: the spymaster section no longer depends on chance deaths and tiny realms |
-| (this commit) | `tools/ruler-test.mjs`: the march, terms, split and join run far more often; a dead spymaster can be replaced at once |
+| 2ab2d4b | `tools/ruler-test.mjs`: the march, terms, split and join run far more often; a dead spymaster can be replaced at once |
+| (this commit) | Why the throne falls in the test's war; a throne lost with its capital now says so |
 
 ## Features by area
 
@@ -845,7 +846,18 @@ Split and join was skipped 5 times because the throne fell during the war, and 3
 - In 5 of those 20 runs the throne fell within 30 to 200 days of the war. The test restores the world, so it passes, but split and join are not exercised. How the throne fell is now reported; the 8 later runs had no such fall, so the cause is not yet known.
 - Twice in 20 earlier runs (and not since, in 48), the realm declared a war by itself during the test's two quiet years. The test now quotes such a declaration. One possible path is the civil war after a failed coup, logged as the realm declaring war on its rebels; this is unconfirmed.
 
+## Why the throne falls in the test's war (found)
+The war in `tools/ruler-test.mjs` was reproduced in Node over 53 worlds. The test's sequence: a firm throne with a foe in reach, the highest levy, war, and a march ordered on one of the foe's towns.
+- *Measured.* Within 400 days, 33 of 53 thrones fell at war, against 9 of the same 53 left at peace. Most falls were the ruler killed in battle at their own town, or executed when it was conquered. At war, a town sends 70% of its free soldiers away, so a capital can be left with nobody to defend it (one battle there read "0 dead vs 0"). The test was declaring war on the first realm in reach, often a stronger one.
+- *A game bug.* In 13 of the 47 falls in the first measurement, the player was told only "lost the throne". The capital had been conquered with the ruler in it, and the ruler became the conqueror's subject. The event saying so ("🏴 Sapaiost has fallen to the Denue Republic! The capital is lost.") is logged under the conqueror's realm, and the fall report looked only at the player's realm's own events. The report now also accepts a major war or politics event in the town where the ruler lived, or one naming the ruler, ranked below the realm's own record (`src/sim/ruler.ts`). Measured again, no fall is unexplained. A new test in `tests/generals.test.ts` replays that world: the fall must name a recorded event, quoted as logged, about the realm, the ruler or their town. It fails on the old code. Only the player's own state changes: the 40-year hashes are unchanged.
+- *The test's war.* The test now declares war on the weakest realm with a town in reach. It prefers thrones that have such a weaker foe, and rulers under 55. Measured in Node, fighting the weakest foe instead of the first cut falls from 62% to 43% of reigns within 400 days (peace: 18%).
+- *Other skips reported, not failed:* an enemy left with only its capital when the peace terms come (the terms then honestly offer no town). Failures now print what was checked: the general check prints its three values, and the spymaster check prints the refused person's state.
+
+**Results.** In 20 runs after the last change, 18 passed. One lost its throne to a fever during the spymaster's wait, a natural fall before the war sections. One failed the general check right after the council accepted the naming. That check passed in every earlier batch; the values it now prints should show why. War-time throne losses that skipped split and join fell from 5 in 20 to 3 in 20 (old age, a battle, an execution). Split and join ran in 13 of 20, and the march in 19 of 20. `npm test`: 107 of 107.
+
+**Unexplained, once in about 140 runs.** The Court tab offered a spymaster candidate the council then refused ("cannot serve"). Over 120 Court views in three worlds, every candidate offered met the rule's conditions, and the council pauses the world. So the list should not go stale, and the cause is not found. The check now prints the refused person's state.
+
 ## Continuation point
-GENESIS 3.0: Phases 0 to 6, Ruler Mode depth, the founding-line wording, town view depth, the first steps of each mode, Ruler Mode generals, the spymaster abroad, the director-test failure and the ruler-test spymaster and war sections are done. Next, in order:
-1. Find why the player's throne often falls in the test's war (5 runs in 20), and whether the realm declaring war by itself (2 runs in 68) is the civil war after a failed coup.
+GENESIS 3.0: Phases 0 to 6, Ruler Mode depth, the founding-line wording, town view depth, the first steps of each mode, Ruler Mode generals, the spymaster abroad, the director-test failure, the ruler-test spymaster and war sections, and the cause of the war-time falls are done. Next, in order:
+1. Whether the realm declaring war by itself (2 runs in 68, none since) is the civil war after a failed coup; the rare general-check and spymaster-candidate failures, using what they now print.
 2. The old continuation items: diff-based undo; the Web Worker, following the protocol above; removing the unused `chronicleDialog`.

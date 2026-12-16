@@ -941,10 +941,18 @@ export function rulerTick(w: World) {
   if (P.cit < 0) how = P.ended ? `died (${P.ended.cause})` : 'died';
   else if (!f || f.dead) how = 'the realm itself fell';
   else {
+    // the realm's own record first; failing that, what befell the ruler or their town (a conquest is logged
+    // under the conqueror: "Sapaiost has fallen to the …", and its people, the ruler among them, are theirs now)
+    const home = w.cById.get(P.cit)?.home;
+    const about = (e: (typeof w.events)[number]) => e.fac === f.id ? 2 : e.cit === P.cit || (home !== undefined && home >= 0 && e.set === home) ? 1 : 0;
+    let best = 0;
     for (let i = w.events.length - 1; i >= 0; i--) {
       const e = w.events[i];
       if (e.t < Math.max(P.since, w.tick - 2)) break; // only what happened as the throne was lost
-      if (e.fac === f.id && (e.cat === 'politics' || e.cat === 'war') && e.imp >= 4) { how = e.txt; ev = e.id; break; }
+      if ((e.cat !== 'politics' && e.cat !== 'war') || e.imp < 4) continue;
+      const k = about(e);
+      if (k > best) { how = e.txt; ev = e.id; best = k; }
+      if (best === 2) break;
     }
   }
   P.fell = { t: w.tick, realm: P.realm, how, ev };

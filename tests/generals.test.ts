@@ -216,3 +216,24 @@ test('worlds without a ruler player have no generals', () => {
   assert.ok(!w.events.some((e) => / led by General | led the (attack|defence)\./.test(e.txt)));
   void ({} as Citizen);
 });
+
+test('a throne lost with its capital says so, though the conquest is logged under the conqueror', () => {
+  // seed 2004: the realm marches out, a larger neighbour takes its emptied capital and the ruler with it
+  const w = run(smallWorld(2004), DAYS_PER_YEAR * 25);
+  w.ext.mode = 'ruler';
+  const elective = (f: Faction) => f.law === 'election' || (f.law as string) === 'elective' || f.nextElection !== undefined || /League|Republic|Commune/.test(f.name);
+  const reach = (f: Faction, o: Faction) => (o._settlements ?? []).some((s) => s.id !== o.capital && (f._settlements ?? []).some((m) => Math.hypot(s.x - m.x, s.y - m.y) < 75 * w.fxOf(f.id).travel && w.reachable(f.id, m.x, m.y, s.x, s.y)));
+  const f = w.factions.filter((x) => !x.dead && w.cById.has(x.ruler) && !elective(x)).find((x) => w.factions.some((o) => !o.dead && o !== x && x.relations[o.id]?.state !== 'alliance' && reach(x, o)))!;
+  const o = w.factions.find((x) => !x.dead && x !== f && f.relations[x.id]?.state !== 'alliance' && reach(f, x))!;
+  assert.ok(takeThrone(w, f).ok);
+  rule(w, { k: 'levy', v: 2.5 }); rule(w, { k: 'war', fac: o.id });
+  rule(w, { k: 'target', set: (o._settlements ?? []).find((s) => s.id !== o.capital)!.id });
+  while (throneOf(w) && w.tick < DAYS_PER_YEAR * 25 + 400) w.step();
+  const P = w.ext.player!;
+  assert.ok(P.fell, 'precondition: the throne fell in this world');
+  assert.notEqual(P.fell.how, 'lost the throne', 'the fall names what happened');
+  const e = w.eventById(P.fell.ev!);
+  assert.ok(e && e.txt === P.fell.how, 'the cause is a recorded event, quoted as logged');
+  const home = w.cById.get(P.cit)?.home;
+  assert.ok(e.fac === f.id || e.cit === P.cit || e.set === home, 'and it is about the realm, the ruler or their town');
+});
