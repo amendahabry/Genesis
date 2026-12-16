@@ -882,7 +882,17 @@ A ruler can die at any time: of a fever, a wound, old age or in battle. `tools/r
 - *Results.* In the last 20 runs, all passed. Section 10 went on under the heir 8 times and on another throne 12 times; one run also survived a throne lost during the war. Natural deaths seen and survived across the batches: a fever, an accident, starvation, a revolution, a battle and old age. The guide, Mortal, replay, polish, browser and agents-abroad browser tests pass, and `npm test` passes 110 of 110.
 - *Limits.* After a new reign the old war's peace terms, the awaited building and the decrees' effect go unchecked in that run. A Shift+R after the abdication can resume a throne the player's person holds again, chosen in a later succession as above. The test logs this and goes on (2 runs in the 80 after the fix).
 
+## Project Ultra: the graphics overhaul
+The brief asks for a fundamentally better-looking GENESIS: GPU rendering, detailed terrain, water and lighting, architecture, living detail, a new interface, graphics settings, photography and measured performance. The audit, the technology decision and the plan are in `docs/GRAPHICS.md`.
+
+### Milestone 0: audit, decision and baseline (done)
+- *Audit.* The renderer is Canvas 2D throughout, with terrain at 8 pixels per tile enlarged each frame. It has no elevation, no lighting, no street level, and every object is a CPU draw call. Four defects were seen in the baseline: rain hatching over the mountains, a lake halo, a town drawn over the sea, and empty space beyond the map edge.
+- *Decision.* Three.js 0.187 (MIT) as the GPU layer, with GENESIS's own terrain and water shaders. The new renderer implements the existing renderer's interface. The Canvas renderer stays as the fallback and for before-and-after shots.
+- *The gallery.* `tools/make-gallery.ts` writes three deterministic worlds (one an organic 150-year history, one a labelled staged fixture) and 20 camera positions. `tools/gfx-gallery.mjs` photographs them, paused, at any resolution, and times the frames.
+- *Baseline.* At 1920×1080 on the Intel UHD 630 every scene averaged 60 fps paused, with 1% lows of 30 to 59 fps. Measured in headless Edge: it uses the integrated GPU, not the machine's GTX 1050.
+- The simulation is untouched.
+
 ## Continuation point
-GENESIS 3.0: Phases 0 to 6, Ruler Mode depth, the founding-line wording, town view depth, the first steps of each mode, Ruler Mode generals, the spymaster abroad, the director-test failure, the ruler-test spymaster and war sections, the cause of the war-time falls, the self-declared war check and surviving the end of a reign in the ruler test are done. Next, in order:
+Project Ultra milestone 0 (graphics audit and baseline) is done; next is milestone 1, the WebGL foundation (`docs/GRAPHICS.md`, section 3). GENESIS 3.0: Phases 0 to 6, Ruler Mode depth, the founding-line wording, town view depth, the first steps of each mode, Ruler Mode generals, the spymaster abroad, the director-test failure, the ruler-test spymaster and war sections, the cause of the war-time falls, the self-declared war check and surviving the end of a reign in the ruler test are done. Next, in order:
 1. `tools/ruler-test.mjs`: split and join still miss about 1 run in 3, when no army of six takes the field (a small realm, or a war that ends first).
 2. The old continuation items: diff-based undo; the Web Worker, following the protocol above; removing the unused `chronicleDialog`.
