@@ -249,3 +249,45 @@
 - The staged fixture's two straight river rows one tile apart, drawn faithfully as two ribbons.
 - The gallery's worlds have no army; soldiers were checked with an army added in a test page only.
 - A town's people stand where the simulation's coordinates put them, which can be inside a building's footprint; the town view places them by the plan.
+
+## 8. Milestone 4: atmosphere
+
+**The time of day** (`src/render/gl/sky.ts`, `Sky.setHour`)
+- One step of the simulation is a whole day, so the hour belongs to the picture alone. It runs only while the simulation runs (paused, the clock stops), a day in `dayLength` seconds (12 minutes in every preset; 0 holds it). `genesis.r.setHour(h)` sets it; the gallery's scenes give theirs (noon unless stated).
+- The sun rises in the east at 6, passes through the north (so the land is lit from the top of the map, as before), and sets in the west at 20. Its colour warms near the horizon; dawn and dusk warm the sky's light and, with post-processing, the grade.
+- At night a cool moonlight from the north-east, a darker blue sky light and haze, and dimmed reflections of the sky (each water material's own reflection strength follows the daylight). The sun's shadows switch off with the sun.
+- *Lit windows* glow at dusk and at night on the walls of homes where at least one of the household sleeps that night: not away with an army, with settlers or on a trade journey. Temples, workshops and empty homes stay dark. Which windows of a lit home glow is a fixed hash of the window's place.
+- Morning mist thickens the haze from about 4:30 to 9:30.
+
+**Weather from the simulation's rain field** (the field the farms grow under; Canvas renderer unchanged)
+- *Clouds*: a layer above the land where the rain field is high, read through a soft noise warp (the field is coarse, a cell every 2 to 3 tiles) and shaped by a fixed tileable noise; darker where it storms. Seen from the world and kingdom views; it fades as the camera comes down through it.
+- *Cloud shadows* on everything lit (terrain, water, trees, towns, people): each lit material takes a patch that dims the sunlight by the cover of the cloud between it and the sun, along the sun's direction. They fade with the sun.
+- *Rain*, or *snow* where it is cold (the tile's temperature, or in winter cool land, the same rule as the season's snow), around the camera from the town view in, in proportion to the rain field there: none in fair weather, heavy in a storm. Streaks and flakes keep their screen size at every zoom, drift with the wind, and stay put on the map as the camera moves.
+- *Storms*: a darker sky, gale-blown trees (already from milestone 2), rougher water with whitecaps, and lightning flashes every few seconds, only where the rain field reaches a storm and never in snow. The flashes' timing is decoration; the storm is the simulation's.
+- Haze thickens in the rain.
+
+**Post-processing** (`post`: off in Low and Medium, at dusk and night in High and Ultra, always in Cinematic)
+- Bloom (Three.js `UnrealBloomPass`), with a threshold above the water's glints, so only lit windows and the brightest light bloom; a colour grade (night desaturation towards moonlit blue for all but bright lights, mist, the low sun's warmth, a soft vignette); then ACES tone mapping as before.
+- Without post-processing the windows still glow; they only lack the halo.
+
+**Defects found in the screenshots and fixed**
+- The sea's storm effects never appeared: the water shader compared the rain texture (which holds rain ÷ 2) with storm thresholds of 1.2 to 1.5. It now reads rain, so storms roughen the sea and raise whitecaps where the simulation has them.
+- Bloom turned the moon's glints on the sea into a field of stars. Highlights from direct light are now bounded while the sun is low or down, and the bloom threshold is above them.
+- Rivers and lakes glowed bright blue at night: they reflect the sky from their own reflection map, which the scene's night dimming did not reach.
+- Clouds were speckled (the detail texture's fine grain) and square (the rain field's cells): they now use their own soft noise and a warped read of the field.
+- Post-processing cost a third of the frame (24 to 16 fps at street level at night): multisampling a half-float target is slow on integrated GPUs. It is now kept for Cinematic only; the others render the target without it, at no visible cost to the edges at 1080p.
+
+**Performance** (Intel UHD 630 at 1920×1080, headless Edge, paused, High preset, the GPU otherwise idle; `tools/gfx-dynres.mjs`, and `--hour 22` for the night)
+
+| View | Day (13:00), dynamic off / on | Night (22:00, bloom and grade), dynamic off / on | M3, dynamic on |
+|---|---|---|---|
+| World | 23.9 / 47.3 fps | 27.5 / 58.3 fps | 50.3 fps |
+| Kingdom | 24.5 / 47.0 fps | 28.3 / 56.8 fps | 50.9 fps |
+| Town | 24.1 / 43.1 fps | 29.5 / 58.1 fps | 44.3 fps |
+| Street | 21.6 / 39.2 fps | 27.2 / 55.6 fps | 39.8 fps |
+
+- By day the atmosphere costs 1 to 7%, most at the world and kingdom views, where the cloud layer is drawn. At night it is faster than milestone 3's day: the sun's shadow pass stops, which saves more than post-processing costs. 1% lows with dynamic resolution on are 20 to 29 fps; 60 fps is not reached.
+
+**Not yet**
+- There is no on-screen clock or time-of-day control yet, and the new settings (`dayLength`, `post`, `precip`) have no panel: both come with milestone 5's settings.
+- Freezing is unchanged from milestones 1 and 2: cold seas, lakes and rivers ice over in winter.

@@ -928,7 +928,15 @@ The brief asks for a fundamentally better-looking GENESIS: GPU rendering, detail
 - Details and the defects fixed: `docs/GRAPHICS.md`, section 7.
 - Republished at the user's request to the same private Claude artifact (version `1797439434-a052`).
 
+### Milestone 4: atmosphere (done)
+- *Time of day* (`src/render/gl/sky.ts`): the picture's own clock (a simulation step is a day), running only while the simulation runs; sun from east through north to west, warm dawn and dusk, moonlight, morning mist. Lit windows at night in homes where someone of the household sleeps that night (not away with an army, settlers or a caravan).
+- *Weather from the rain field*: clouds and their shadows on everything, rain or snow around the camera in proportion to the field, storms with lightning only where the field reaches a storm, rougher seas. Fixed on the way: the water's storm effects had never shown (the shader read rain ÷ 2).
+- *Post-processing*: bloom and a colour grade by the time of day (High and Ultra at dusk and night, Cinematic always). New settings `dayLength`, `post`, `precip` in every preset.
+- *Measured* on the Intel UHD 630 at 1080p, High preset, dynamic resolution: by day 47 fps at the world and kingdom views, 43 at the town and 39 at street level (1 to 7% below M3); at night 56 to 58 fps.
+- Tests: `npm test` 110/110; hashes unchanged; all ten browser tests pass (the guide test failed once at choosing a realm, before the dialog had opened, and passed when run again). The simulation was not touched.
+- Details and the defects fixed: `docs/GRAPHICS.md`, section 8.
+
 ## Continuation point
-Project Ultra milestones 0 to 3 are done; next is milestone 4, atmosphere: a day and night cycle with night lights, weather from the rain field (clouds, rain, snow, fog, storms), and post-processing (`docs/GRAPHICS.md`, section 3). Performance on integrated GPUs needs work before milestone 7 (sections 6 and 7). GENESIS 3.0: Phases 0 to 6, Ruler Mode depth, the founding-line wording, town view depth, the first steps of each mode, Ruler Mode generals, the spymaster abroad, the director-test failure, the ruler-test spymaster and war sections, the cause of the war-time falls, the self-declared war check and surviving the end of a reign in the ruler test are done. Next, in order:
+Project Ultra milestones 0 to 4 are done; next is milestone 5, settings and photography: a graphics panel for the presets and each setting (with the clock and the new atmosphere settings), a hardware benchmark, high-resolution and HUD-free screenshots, depth of field and camera paths (`docs/GRAPHICS.md`, section 3). Performance on integrated GPUs needs work before milestone 7 (sections 6 to 8). GENESIS 3.0: Phases 0 to 6, Ruler Mode depth, the founding-line wording, town view depth, the first steps of each mode, Ruler Mode generals, the spymaster abroad, the director-test failure, the ruler-test spymaster and war sections, the cause of the war-time falls, the self-declared war check and surviving the end of a reign in the ruler test are done. Next, in order:
 1. `tools/ruler-test.mjs`: split and join still miss about 1 run in 3, when no army of six takes the field (a small realm, or a war that ends first).
 2. The old continuation items: diff-based undo; the Web Worker, following the protocol above; removing the unused `chronicleDialog`.

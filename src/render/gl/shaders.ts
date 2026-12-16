@@ -395,7 +395,7 @@ void waterMaterial() {
   if (ground > vWPos.y + 0.02 && outside <= 0.0) discard; // dry land (a highland lake's surface stands above the sea)
   // the depth below this surface: the sea's at 0, a highland lake's at its own level
   float depth = max(vWPos.y - ground, 0.0) + max(outside, 0.0) * 0.08;
-  float storm = smoothstep(1.2, 1.5, texture(uRain, P / uRainSize).r);
+  float storm = smoothstep(1.2, 1.5, texture(uRain, P / uRainSize).r * 2.0); // the texture holds rain / 2
   float temp = texture(uClim, uv).g - uWarm * 0.3;
   // colour by depth: clear turquoise shallows, deep blue sea
   vec3 shallow = srgb(vec3(0.16, 0.46, 0.46)), mid = srgb(vec3(0.05, 0.25, 0.36)), deep = srgb(vec3(0.012, 0.07, 0.14));

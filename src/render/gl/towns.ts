@@ -47,8 +47,10 @@ type V3 = [number, number, number];
 
 /** Collects flat-shaded triangles with colours, the anchor each building scales about, and a roof flag (for snow). */
 class Geo {
-  pos: number[] = []; nor: number[] = []; col: number[] = []; anc: number[] = []; roof: number[] = [];
+  pos: number[] = []; nor: number[] = []; col: number[] = []; anc: number[] = []; roof: number[] = []; litA: number[] = [];
   anchor: V3 = [0, 0, 0];
+  /** Whether the walls now drawn have lit windows at night (someone sleeps there). */
+  lit = 0;
   /** A convex polygon, wound so that it faces `out`. */
   poly(p: V3[], out: V3, c: RGB, roof = 0) {
     const [a, b, d] = [p[0], p[1], p[2]];
@@ -59,7 +61,7 @@ class Geo {
     if (nx * out[0] + ny * out[1] + nz * out[2] < 0) { p = p.slice().reverse(); nx = -nx; ny = -ny; nz = -nz; }
     for (let k = 1; k + 1 < p.length; k++) for (const q of [p[0], p[k], p[k + 1]]) {
       this.pos.push(q[0], q[1], q[2]); this.nor.push(nx, ny, nz); this.col.push(c[0], c[1], c[2]);
-      this.anc.push(this.anchor[0], this.anchor[1], this.anchor[2]); this.roof.push(roof);
+      this.anc.push(this.anchor[0], this.anchor[1], this.anchor[2]); this.roof.push(roof); this.litA.push(this.lit);
     }
   }
   /** An axis-aligned box (no bottom face). */
@@ -142,6 +144,7 @@ class Geo {
     g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3));
     g.setAttribute('aAnchor', new THREE.Float32BufferAttribute(this.anc, 3));
     g.setAttribute('aRoof', new THREE.Float32BufferAttribute(this.roof, 1));
+    g.setAttribute('aLit', new THREE.Float32BufferAttribute(this.litA, 1));
     g.computeBoundingSphere();
     return g;
   }
@@ -221,7 +224,7 @@ export class Towns {
   constructor(private w: World, private el: Elevation, shared: Record<string, THREE.IUniform>, shadows: boolean) {
     this.shadows = shadows;
     this.built = new Uint8Array(w.T.W * CELLS * w.T.H * CELLS);
-    const uniforms = { uClim: shared.uClim, uMapSize: shared.uMapSize, uSeason: shared.uSeason, uWarm: shared.uWarm, uCamPos: shared.uCamPos, uPxK: shared.uPxK };
+    const uniforms = { uClim: shared.uClim, uMapSize: shared.uMapSize, uSeason: shared.uSeason, uWarm: shared.uWarm, uCamPos: shared.uCamPos, uPxK: shared.uPxK, uNight: shared.uNight };
     const VERT = /* glsl */`
 attribute vec3 aAnchor;
 attribute float aRoof;
@@ -242,17 +245,32 @@ vec3 townShape(vec3 p) {
     this.material.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, uniforms);
       sh.vertexShader = sh.vertexShader
-        .replace('#include <common>', '#include <common>\n' + VERT + 'varying float vSnow;\nvarying float vUp;')
+        .replace('#include <common>', '#include <common>\n' + VERT + 'attribute float aLit;\nvarying float vSnow;\nvarying float vUp;\nvarying float vLit;\nvarying vec3 vLocal;\nvarying vec3 vN;')
         .replace('#include <begin_vertex>', `vec3 transformed = townShape(position);
   float temp = texture(uClim, aAnchor.xz / uMapSize).g - uWarm * 0.35;
   vSnow = aRoof * uSeason.w * smoothstep(0.0, 0.15, 0.5 - temp);
-  vUp = normal.y;`);
+  vUp = normal.y;
+  vLit = aLit * (1.0 - aRoof);
+  vLocal = position - aAnchor;
+  vN = normal;`);
       sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying float vSnow;\nvarying float vUp;')
+        .replace('#include <common>', '#include <common>\nuniform float uNight;\nvarying float vSnow;\nvarying float vUp;\nvarying float vLit;\nvarying vec3 vLocal;\nvarying vec3 vN;')
         .replace('#include <color_fragment>', `#include <color_fragment>
-  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.80, 0.84, 0.89), vSnow * smoothstep(0.15, 0.5, vUp));`);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.80, 0.84, 0.89), vSnow * smoothstep(0.15, 0.5, vUp));`)
+        .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+  // lit windows at night, on the walls of homes someone sleeps in
+  if (uNight > 0.01 && vLit > 0.5 && abs(vUp) < 0.3) {
+    vec3 n = normalize(vN);
+    float along = dot(vLocal.xz, vec2(-n.z, n.x));
+    float u = fract(along / 0.07 + 0.5), v = fract((vLocal.y - 0.02) / 0.085);
+    float win = step(0.36, u) * step(u, 0.64) * step(0.3, v) * step(v, 0.7) * step(0.025, vLocal.y);
+    // not every window: a hash of the window's place decides which rooms are lit
+    float cell = floor(along / 0.07 + 0.5) * 7.1 + floor((vLocal.y - 0.02) / 0.085) * 13.7 + dot(vLocal.xz, vec2(3.1, 5.3));
+    float on = step(0.35, fract(sin(cell) * 43758.5453));
+    totalEmissiveRadiance += vec3(1.0, 0.48, 0.13) * 2.6 * win * on * uNight;
+  }`);
     };
-    this.material.customProgramCacheKey = () => 'genesis-town-1';
+    this.material.customProgramCacheKey = () => 'genesis-town-2';
     this.depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
     this.depth.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, uniforms);
@@ -273,7 +291,9 @@ vec3 townShape(vec3 p) {
   private sig(s: Settlement) {
     const f = this.w.fById.get(s.faction);
     const b = s.building;
-    return [s.buildings.length, b ? `${b.type}${Math.floor((b.progress / Math.max(1, b.need)) * 6)}` : '-', s._res?.length ?? 0,
+    let away = 0;
+    for (const c of s._res ?? []) if (c.army !== undefined || c.migration !== undefined || c.trip) away++;
+    return [s.buildings.length, b ? `${b.type}${Math.floor((b.progress / Math.max(1, b.need)) * 6)}` : '-', s._res?.length ?? 0, away,
       f ? eraOf(f.techs) : 0, s.faction, f?.capital === s.id ? f.ruler : -1, f?.hue ?? 0, this.w.terrainVersion].join('|');
   }
 
@@ -375,6 +395,7 @@ vec3 townShape(vec3 p) {
     for (const l of plan.lots) {
       for (let y = 0; y < l.size; y++) for (let x = 0; x < l.size; x++) mark(l.gx + x, l.gy + y);
       this.lot(g, l, plan, st, s, cx, cy, emitters);
+      g.lit = 0;
     }
     if (countB(s, 'walls') > 0) this.walls(g, plan, st, s, countB(s, 'walls'));
     const mesh = new THREE.Mesh(g.geometry(), this.material);
@@ -392,6 +413,8 @@ vec3 townShape(vec3 p) {
   private lot(g: Geo, l: Lot, plan: TownPlan, st: Style, s: Settlement, cx: number, cy: number, emitters: Emitter[]) {
     const X0 = cx + l.gx * C, Z0 = cy + l.gy * C, S = l.size * C;
     const h = (a: number, b: number) => hash(strHash(l.id) + s.id * 131, a * 17 + b);
+    // lit at night: a home where at least one of the household sleeps tonight (not away with an army, settlers or a caravan)
+    g.lit = l.residents.some((id) => { const c = this.w.cById.get(id); return !!c && c.army === undefined && c.migration === undefined && !c.trip; }) ? 1 : 0;
     // which side the door faces: towards the lot's street cell
     let face: 'n' | 's' | 'e' | 'w' = 's';
     if (l.door !== undefined) {

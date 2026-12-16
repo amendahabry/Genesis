@@ -18,6 +18,12 @@ import { riverGeometry } from './rivers';
 import { Forest } from './trees';
 import { Towns } from './towns';
 import { Life } from './life';
+import { Sky, patchCloudShadows } from './sky';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { makeDetailTexture, WorldData, BIOME_PALETTE, CANOPY } from './textures';
 import { loadGfx, type Gfx } from './quality';
 
@@ -91,6 +97,18 @@ export class GlRenderer extends Renderer {
   forest: Forest;
   towns: Towns;
   life: Life;
+  sky: Sky;
+  /**
+   * The picture's clock (0 to 24). One step of the simulation is a whole day, so the hour is the picture's own: it
+   * runs only while the simulation does, a day in `gfx.dayLength` seconds.
+   */
+  hour = 13;
+  /** The weather and light drawn this frame (for the HUD and the benchmarks). */
+  sky3d = { hour: 13, night: 0, rain: 0, snow: false, storm: 0, post: false };
+  private skyPatched = new WeakSet<THREE.Material>();
+  /** Materials with their own reflections of the sky (water), and their daytime strength: dimmed at night. */
+  private envMats = new Map<THREE.MeshStandardMaterial, number>();
+  private post: { composer: EffectComposer; bloom: UnrealBloomPass; grade: ShaderPass; target: THREE.WebGLRenderTarget } | null = null;
   private riverTex: THREE.DataTexture;
   uniforms: Record<string, THREE.IUniform>;
   private elevTex: THREE.DataTexture;
@@ -155,6 +173,7 @@ export class GlRenderer extends Renderer {
       uRainSize: { value: new THREE.Vector2(cw * this.atmo.cloudScale, ch * this.atmo.cloudScale) },
       uMapSize: { value: new THREE.Vector2(T.W, T.H) },
       uTime: { value: 0 },
+      uNight: { value: 0 },
       uSeason: { value: new THREE.Vector4(0, 1, 0, 0) },
       uWarm: { value: 0 },
       uOverlayMix: { value: 0 },
@@ -205,6 +224,8 @@ export class GlRenderer extends Renderer {
     this.scene.add(this.life.group);
     this.objects3d = true;
     this.people3dFrom = 12;
+    this.sky = new Sky(T.W, T.H, this.rainTex, this.uniforms.uRainSize.value as THREE.Vector2, this.uniforms.uTime);
+    this.scene.add(this.sky.group, this.sky.moon);
     this.scene.environment = sh.env;
     this.sun.castShadow = this.gfx.shadows;
     this.sun.shadow.mapSize.set(this.gfx.shadowSize, this.gfx.shadowSize);
@@ -290,6 +311,7 @@ export class GlRenderer extends Renderer {
     super.resize();
     this.applyScale();
     this.gl.setSize(this.viewW, this.viewH, false);
+    this.sizePost();
     this.camera.aspect = this.viewW / Math.max(1, this.viewH);
     this.updateCamera();
   }
@@ -298,6 +320,7 @@ export class GlRenderer extends Renderer {
     const dpr = Math.min(window.devicePixelRatio || 1, this.gfx.maxDpr) * this.gfx.renderScale * this.dyn.k;
     this.stats.scale = this.gfx.renderScale * this.dyn.k;
     this.gl.setPixelRatio(dpr);
+    this.sizePost();
     this.gl.setSize(this.viewW, this.viewH, false);
   }
 
@@ -424,7 +447,7 @@ export class GlRenderer extends Renderer {
     const x0 = Math.max(-8, vb.x0), x1 = Math.min(T.W + 8, vb.x1), y0 = Math.max(-8, vb.y0), y1 = Math.min(T.H + 8, vb.y1);
     const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
     const half = Math.max(8, Math.max(x1 - x0, y1 - y0) / 2 * 1.1 + 2);
-    const L = SUN_DIR;
+    const L = this.sky.sunDir;
     const R = half * 2 + 30;
     this.sun.position.set(cx + L.x * R, L.y * R, cy + L.z * R);
     this.sun.target.position.set(cx, 0, cy);
@@ -471,6 +494,28 @@ export class GlRenderer extends Renderer {
     u.uSelRealm.value = this.selectedFaction !== null ? this.data.realmIndex.get(this.selectedFaction) ?? -1 : -1;
     u.uLineW.value = Math.max(1.5, Math.min(3, this.cam.zoom / fit * 0.6 + 1.2)) * Math.min(2, this.dpr);
     this.updateCamera();
+    // the time of day, and the weather where the camera looks
+    const g = this.gfx;
+    if (this.running && g.dayLength > 0) this.hour = (this.hour + Math.min(0.25, this.frameDt) * 24 / g.dayLength) % 24;
+    const fog = this.scene.fog as THREE.Fog;
+    const mist = this.sky.setHour(this.hour, this.sun, this.hemi, fog, this.scene.background as THREE.Color, this.scene, g.pbrTerrain);
+    const light = this.sky.light;
+    this.sun.castShadow = g.shadows && light.day > 0.05;
+    this.sun.visible = light.day > 0.01;
+    u.uNight.value = light.night;
+    for (const [m, base] of this.envMats) m.envMapIntensity = base * (0.1 + 0.9 * light.day);
+    const rainHere = this.rainAt(this.cam.x, this.cam.y);
+    const ti = Math.max(0, Math.min(w.T.N - 1, Math.floor(this.cam.y) * w.T.W + Math.floor(this.cam.x)));
+    const tHere = w.T.temp[ti] - w.climate.temp * 0.35, winter = (u.uSeason.value as THREE.Vector4).w;
+    const cold = tHere < 0.25 || (winter > 0.4 && tHere < 0.45);
+    const windV = this.forest.uniforms.uWind.value as THREE.Vector3;
+    const wx = new THREE.Vector2(windV.x || 0.8, windV.y || 0.6).normalize().multiplyScalar(0.6 + smoothstep(1.2, 1.55, rainHere));
+    const wea = this.sky.update(time, true, rainHere, cold, this.cam.zoom, new THREE.Vector3(this.cam.x, this.groundY, this.cam.y), this.camera.position, this.viewW, this.viewH, g.precip, wx);
+    // haze: thicker in the morning mist and in the rain; a lightning flash lights the land
+    const thick = 1 - 0.45 * mist - 0.4 * wea.amount;
+    fog.near *= thick; fog.far *= Math.max(0.5, thick);
+    this.hemi.intensity += wea.flash * 2.6;
+    this.sky3d = { hour: this.hour, night: light.night, rain: wea.amount, snow: wea.snow, storm: wea.storm, post: false };
     const vb = this.viewBounds();
     if (this.sun.castShadow) this.placeSun(vb);
     const frustum = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse));
@@ -495,8 +540,12 @@ export class GlRenderer extends Renderer {
       this.preparedTraders = this.prepareCitizens(inView, this.frameDt);
       this.life.update(this.onScreen, this.preparedTraders, this.showCitizens && this.cam.zoom >= this.people3dFrom, this.towns.emitters, this.towns.emittersVersion, vb);
     }
+    if (time - this.dataAt < 1) this.patchSky(); // once with each data refresh: materials made since get the clouds' shadows
     const t0 = performance.now();
-    this.gl.render(this.scene, this.camera);
+    const usePost = g.post === 'always' || (g.post === 'night' && light.night > 0.04);
+    if (usePost) this.renderPost(light.night, mist);
+    else this.gl.render(this.scene, this.camera);
+    this.sky3d.post = usePost;
     this.stats.gpuMs = performance.now() - t0;
     this.stats.calls = this.gl.info.render.calls;
     this.stats.triangles = this.gl.info.render.triangles;
@@ -506,8 +555,73 @@ export class GlRenderer extends Renderer {
     ctx.clearRect(0, 0, this.viewW, this.viewH);
   }
 
-  /** The WebGL renderer draws weather itself (a later milestone); the Canvas clouds are flat and would float wrongly. */
-  protected override drawSkyLayer() { /* none yet */ }
+  /** The WebGL renderer draws its weather in the scene (`Sky`); the Canvas clouds are flat and would float wrongly. */
+  protected override drawSkyLayer() { /* drawn in 3D */ }
+
+  /** Sets the picture's clock (screenshots and the time-of-day control). */
+  setHour(h: number) { this.hour = ((h % 24) + 24) % 24; }
+
+  /** Gives the clouds' shadows to every lit material not yet patched (terrain, water, trees, towns, people). */
+  private patchSky() {
+    this.scene.traverse((o) => {
+      const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
+      if (!m || Array.isArray(m) || this.skyPatched.has(m)) return;
+      if (!(m instanceof THREE.MeshLambertMaterial || m instanceof THREE.MeshStandardMaterial)) return;
+      this.skyPatched.add(m);
+      if (m instanceof THREE.MeshStandardMaterial && m.envMap) this.envMats.set(m, m.envMapIntensity);
+      const prev = m.onBeforeCompile.bind(m), prevKey = m.customProgramCacheKey.bind(m);
+      m.onBeforeCompile = (sh, r) => { prev(sh, r); patchCloudShadows(sh, this.sky.uniforms); };
+      m.customProgramCacheKey = () => prevKey() + '|sky1';
+      m.needsUpdate = true;
+    });
+  }
+
+  /** Bloom (lit windows, the low sun) and a colour grade by the time of day, then tone mapping. */
+  private renderPost(night: number, mist: number) {
+    if (!this.post) {
+      const size = this.gl.getDrawingBufferSize(new THREE.Vector2());
+      const target = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: this.gfx.preset === 'cinematic' && this.gfx.antialias ? 4 : 0 }); // multisampling a float target costs a third of the frame on integrated GPUs
+      const composer = new EffectComposer(this.gl, target);
+      composer.addPass(new RenderPass(this.scene, this.camera));
+      const bloom = new UnrealBloomPass(new THREE.Vector2(size.x, size.y), 0.5, 0.5, 0.9);
+      composer.addPass(bloom);
+      const grade = new ShaderPass({
+        uniforms: { tDiffuse: { value: null }, uNight: { value: 0 }, uMist: { value: 0 }, uDusk: { value: 0 }, uAspect: { value: 1 } },
+        vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+        fragmentShader: `uniform sampler2D tDiffuse; uniform float uNight; uniform float uMist; uniform float uDusk; uniform float uAspect; varying vec2 vUv;
+void main() {
+  vec4 c = texture2D(tDiffuse, vUv);
+  float l = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
+  // night: less colour, a moonlit blue in the shadows (lit windows keep their warmth)
+  vec3 col = mix(c.rgb, vec3(l) * vec3(0.72, 0.85, 1.25), uNight * 0.45 * (1.0 - smoothstep(0.4, 1.2, l)));
+  col = mix(col, vec3(l), uMist * 0.12);
+  col *= mix(vec3(1.0), vec3(1.1, 0.95, 0.8), uDusk * 0.5); // the low sun's warmth
+  // a soft vignette
+  vec2 d = (vUv - 0.5) * vec2(uAspect, 1.0);
+  col *= 1.0 - 0.22 * smoothstep(0.35, 0.95, length(d));
+  gl_FragColor = vec4(col, c.a);
+}`,
+      });
+      composer.addPass(grade);
+      composer.addPass(new OutputPass());
+      this.post = { composer, bloom, grade, target };
+      this.sizePost();
+    }
+    const p = this.post;
+    p.bloom.strength = 0.18 + 0.55 * night;
+    p.bloom.threshold = 1.6; // above the water's glints: the lit windows and a low sun's brightest light only
+    p.grade.uniforms.uNight.value = night;
+    p.grade.uniforms.uMist.value = mist;
+    p.grade.uniforms.uDusk.value = this.sky.light.dusk;
+    p.grade.uniforms.uAspect.value = this.viewW / Math.max(1, this.viewH);
+    p.composer.render();
+  }
+
+  private sizePost() {
+    if (!this.post) return;
+    this.post.composer.setPixelRatio(this.gl.getPixelRatio());
+    this.post.composer.setSize(this.viewW, this.viewH);
+  }
 
   /** Swaps the terrain between diffuse and physically based lighting (profiling and presets). */
   setTerrainPbr(pbr: boolean) {
@@ -543,14 +657,14 @@ export class GlRenderer extends Renderer {
     this.rivers.geometry.dispose();
     (this.rivers.material as THREE.Material).dispose();
     this.rainTex.dispose();
+    this.sky.dispose();
+    if (this.post) { this.post.composer.dispose(); this.post.target.dispose(); this.post.bloom.dispose(); this.post = null; }
     this.overlayTex.dispose();
     this.sun.shadow.map?.dispose();
     this.scene.clear();
   }
 }
 
-/** Where the sun stands: in the north-west, about 32° above the horizon, so the relief casts long shadows. */
-const SUN_DIR = new THREE.Vector3(-0.62, 0.62, -0.48).normalize();
 
 /** Room above and below the land for the shadow camera (tiles). */
 const PEAK_MARGIN = 40;

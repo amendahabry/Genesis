@@ -1,9 +1,12 @@
 // Measures frame rates with dynamic resolution off and on, at four zoom levels, in the gallery's summer world:
-//   npm run build; node tools/gfx-dynres.mjs   (needs test-output/gallery from tools/make-gallery.ts)
+//   npm run build; node tools/gfx-dynres.mjs [--hour 22]   (needs test-output/gallery from tools/make-gallery.ts)
+// --hour sets the picture's clock (default 13; at night the High preset adds bloom and the colour grade).
 import puppeteer from 'puppeteer-core';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 const PORT = 4194;
+const hi = process.argv.indexOf('--hour');
+const HOUR = hi >= 0 ? +process.argv[hi + 1] : 13;
 const server = spawn('npx', ['vite', 'preview', '--port', String(PORT), '--strictPort', '--bypass-lock'], { shell: true });
 for (let k = 0; k < 60; k++) { try { const r = await fetch(`http://localhost:${PORT}/`); if (r.ok) break; } catch {} await new Promise((r) => setTimeout(r, 250)); }
 const browser = await puppeteer.launch({ executablePath: 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', headless: 'new', args: ['--ignore-gpu-blocklist'] });
@@ -35,7 +38,7 @@ try {
       return (performance.now() - t0) / 10; });
   for (const [vn, z] of [['world', 0], ['kingdom', 10], ['town', 28], ['street', 96]]) {
     for (const dyn of [false, true]) {
-      await page.evaluate((v) => { const r = window.genesis.r; window.genesis.gfx.apply({ dynamicRes: v.dyn }); if (!v.zoom) r.fit(); else { r.cam.x = v.x; r.cam.y = v.y; r.cam.zoom = v.zoom; } }, { ...town, zoom: z, dyn });
+      await page.evaluate((v) => { const r = window.genesis.r; window.genesis.gfx.apply({ dynamicRes: v.dyn }); r.setHour?.(v.hour); if (!v.zoom) r.fit(); else { r.cam.x = v.x; r.cam.y = v.y; r.cam.zoom = v.zoom; } }, { ...town, zoom: z, dyn, hour: HOUR });
       await wait(dyn ? 10000 : 2500);
       const r = await page.evaluate(() => new Promise((res) => { const ts = []; const tick = (t) => { ts.push(t); if (ts.length < 301) requestAnimationFrame(tick); else res({ ts, scale: window.genesis.r.stats.scale }); }; requestAnimationFrame(tick); }));
       const d = r.ts.slice(1).map((t, i) => t - r.ts[i]);

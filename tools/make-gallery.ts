@@ -92,7 +92,7 @@ fs.writeFileSync(`${dir}/staged.json`, staged);
 
 // the scenes: a world, a camera (tile coordinates, zoom in screen pixels per tile, 'fit' for the whole map;
 // at 1920 pixels across, zoom 10 shows 192 tiles, 28 about 70, 96 twenty: a street)
-// and, for renderers that have one, an hour of the day; the current renderer has no time of day
+// and, for renderers that have one, an hour of the day (noon when not given)
 const S = (name: string, world: string, x: number | 'fit', y: number, zoom: number | 'fit', extra: Record<string, unknown> = {}) => ({ name, world, x, y, zoom, ...extra });
 const B = sumSpots.big, WB = winSpots.big;
 const scenes = [
@@ -111,6 +111,13 @@ const scenes = [
   S('13-dense-city', 'staged', dense.x, dense.y, 28),
   S('14-dense-street', 'staged', dense.x, dense.y, 96),
   ...eraCaps.map((c) => S(`15-era${c.era}`, 'staged', c.x, c.y, 40, { era: c.era, town: c.name })),
+  // milestone 4: the time of day and the weather
+  S('16-dawn-kingdom', 'summer', B.x, B.y, 10, { hour: 6.4 }),
+  S('17-dusk-town', 'summer', B.x, B.y, 28, { hour: 19.3 }),
+  S('18-night-street', 'summer', B.x, B.y, 96, { hour: 23 }),
+  S('19-night-city', 'staged', dense.x, dense.y, 28, { hour: 22.5 }),
+  S('20-storm-close', 'winter', storm.x, storm.y, 24),
+  S('21-storm-dusk', 'winter', storm.x, storm.y, 24, { hour: 18.8 }),
 ];
 fs.writeFileSync(`${dir}/scenes.json`, JSON.stringify({ made: 'tools/make-gallery.ts', storm, scenes }, null, 1));
 console.log(`summer: year ${Math.floor(149 + 45 / DAYS_PER_YEAR) + 1}, ${JSON.parse(summer).citizens?.length ?? '?'} people; staged eras ${eraCaps.map((c) => c.era).join(',')}; dense city ${dense.name} (${dense._pop}); storm rain ${storm.rain.toFixed(2)}`);

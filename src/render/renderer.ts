@@ -53,6 +53,8 @@ export class Renderer {
   protected objects3d = false;
   /** Seconds since the last frame. */
   protected frameDt = 0.016;
+  /** Whether the simulation is running (not paused): the picture's clock runs only then. */
+  running = false;
 
   constructor(canvas: HTMLCanvasElement, public w: World) {
     this.canvas = canvas;

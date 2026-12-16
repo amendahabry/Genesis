@@ -1041,7 +1041,7 @@ export class App {
       const marked = [playerCitizen(this.w)?.id, this.sel.kind === 'citizen' ? this.sel.id : undefined].filter((x): x is number => x !== undefined);
       this.town.frame(t, marked);
       if (!this.town.isOpen) document.body.classList.remove('town-open');
-    } else this.r.draw(t);
+    } else { this.r.running = this.speed > 0; this.r.draw(t); }
     if (t - this.lastTop > 200) {
       this.renderTop();
       this.r.drawMinimap($('#minimap') as HTMLCanvasElement);
