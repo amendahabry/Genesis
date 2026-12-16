@@ -123,7 +123,12 @@ export function realmDialog(w: World, tab: RealmTab, onAct: (a: RulerAct) => Res
       else if (a.k === 'abet') (a as { amt: number }).amt = +v;
       else (a as { v: number }).v = +v / 100;
     }
-    if (a.k === 'abdicate' && !confirm('Give up the throne? The realm will choose a successor by its law, and you will live on as an ordinary person.')) return;
+    // giving up the throne asks twice, on the button itself (the browser's confirm() is refused in sandboxed pages)
+    if (a.k === 'abdicate' && !b.dataset.armed) {
+      b.dataset.armed = '1';
+      b.textContent = '👑 Click again to give up the throne: the realm chooses a successor by its law, and you live on as an ordinary person';
+      return;
+    }
     const res = onAct(a);
     if (!throneOf(w)) { closeModal(); onClose(); return; } // the throne was given up
     realmDialog(w, tab, onAct, onClose, res);

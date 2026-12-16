@@ -7,6 +7,7 @@ No image, model, texture or sound from another game or a stock library is used.
 | What | Where | Licence |
 |---|---|---|
 | three.js 0.187.0 (WebGL rendering library) | `node_modules/three`, bundled into the build | MIT, © 2010–2025 three.js authors |
+| Cinzel and Inter fonts | @fontsource/cinzel 5.3.1 and @fontsource/inter 5.3.2, bundled into the build | SIL Open Font License 1.1 |
 | Procedural detail texture, sky and environment light | generated at start-up by GENESIS's own code | part of GENESIS |
 | Terrain, water and realm shaders | `src/render/gl/shaders.ts` (injected into three.js's standard materials) | part of GENESIS |
 

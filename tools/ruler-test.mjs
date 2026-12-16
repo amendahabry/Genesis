@@ -64,9 +64,11 @@ async function recover(page, where) {
   const fallShown = () => page.evaluate(() => [...document.querySelectorAll('.modal')].some((m) => m.textContent.includes('The reign has ended')));
   let shown = false;
   for (let k = 0; k < 12 && !shown; k++) {
+    // close the other dialogs, never the fall itself: the game shows the fall once, and closing it loses it
+    if (await fallShown()) { shown = true; break; }
+    await page.evaluate(() => document.querySelectorAll('.modal [data-close]').forEach((b) => { if (!b.closest('.modal').textContent.includes('The reign has ended')) b.click(); }));
     // Escape only while some dialog is still open: with none open it opens the pause menu, which would hide the fall
-    if (k) { await page.evaluate(() => document.querySelectorAll('.modal [data-close]').forEach((b) => b.click())); if (!(await fallShown()) && await page.evaluate(() => !!document.querySelector('.modal'))) await page.keyboard.press('Escape'); }
-    else await page.evaluate(() => document.querySelectorAll('.modal [data-close]').forEach((b) => b.click()));
+    if (k && !(await fallShown()) && await page.evaluate(() => !!document.querySelector('.modal'))) await page.keyboard.press('Escape');
     await wait(500);
     shown = await fallShown();
   }
@@ -485,7 +487,12 @@ try {
     await wait(200);
     await page.click('.modal.realm [data-rtab="law"]');
     await wait(200);
-    await page.evaluate(() => [...document.querySelectorAll('.modal.realm [data-ra]')].find((x) => JSON.parse(x.dataset.ra).k === 'abdicate').click());
+    // twice: the first click asks, the second gives the throne up
+    const abd = () => page.evaluate(() => [...document.querySelectorAll('.modal.realm [data-ra]')].find((x) => JSON.parse(x.dataset.ra).k === 'abdicate')?.click());
+    await abd();
+    await wait(150);
+    check(await page.evaluate(() => !!window.genesis.w.playerRealm?.()), 'one click on abdicate only asks');
+    await abd();
     await wait(200);
   }
   await page.evaluate(() => window.genesis.setSpeed(1));
