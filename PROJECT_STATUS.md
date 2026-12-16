@@ -60,7 +60,8 @@ All numbers below were measured on this machine (Windows 11, Node via `tsx`, Edg
 | 8a25990 | `tools/ruler-test.mjs`: the spymaster section no longer depends on chance deaths and tiny realms |
 | 2ab2d4b | `tools/ruler-test.mjs`: the march, terms, split and join run far more often; a dead spymaster can be replaced at once |
 | fa3e70e | Why the throne falls in the test's war; a throne lost with its capital now says so |
-| (this commit) | The self-declared war: not the civil war; the test's check now matches by realm, not name |
+| 7811923 | The self-declared war: not the civil war; the test's check now matches by realm, not name |
+| (this commit) | `tools/ruler-test.mjs` plays on when a reign ends; an abdicated ruler is not chosen again; only a realm's own people are offered as spymaster or general; a new realm's court is not bound by the old court's waits |
 
 ## Features by area
 
@@ -867,7 +868,21 @@ In one batch of 20 `tools/ruler-test.mjs` runs, twice the player's realm "declar
 
 **Conclusion.** The two failures are not explained by any path found, and they have not recurred in 118 runs since. A name collision is possible but unproven. If it recurs, the check will now quote the event.
 
+## ruler-test: a reign that ends goes on (done)
+A ruler can die at any time: of a fever, a wound, old age or in battle. `tools/ruler-test.mjs` used to stop there. It now plays on as a player would.
+- *The test.*
+  - When the throne is lost mid-test, the test closes any open dialog and waits for the fall dialog, then checks that it was shown. If the successor is kin, it reigns on as the heir. Otherwise it takes another throne through "Take another throne". The checks that belonged to the old reign (the decrees' effect, the awaited building, the peace terms) are logged as not exercised. The end of the run lists every reign that ended and how it went on.
+  - A new section 10 does this on purpose. After the abdication, it takes a throne again with Shift+R, kills the ruler with a sudden illness and checks that the reign goes on: under the heir in the same realm, or on another throne.
+  - Smaller fixes: the war and law tabs are opened afresh after a new reign; the capital's coins are topped up before the gift; and the detachment is found by being new, not by having started that day.
+- *Three game bugs found by it.*
+  - **A new realm kept the old court's waits.** After a reign ended and the player took another realm's throne, the waits between decrees still applied. They are the old court's patience, so `takeThrone` now clears them when the realm changes. An heir of the same realm keeps them.
+  - **A ruler who abdicated could be chosen again.** The succession could pick the very person who had just given up the throne: in 4 of 80 measured abdications they ruled again within 300 days, 3 of them the same realm's next pick. The person the throne passes from is now left out of the succession's candidates (`src/sim/politics.ts`). A Mortal player can still be elected later, by standing in a scheduled election.
+  - **Foreigners offered as spymaster and general.** The Court and War tabs listed every adult living in the realm's towns, including people of another realm. The council then refused them ("cannot serve", or a general named but never listed). Both lists now hold only the realm's own people. This explains the "unexplained, once in about 140 runs" spymaster refusal and the rare general-check failure above.
+  - Each fix has a new test in `tests/abroad.test.ts`, and each test fails on the old code. Only player-reachable state changes: the 40-year hashes are unchanged (seed 11 e81e2471, 4242 d3d50f73, 777 6b51f561).
+- *Results.* In the last 20 runs, all passed. Section 10 went on under the heir 8 times and on another throne 12 times; one run also survived a throne lost during the war. Natural deaths seen and survived across the batches: a fever, an accident, starvation, a revolution, a battle and old age. The guide, Mortal, replay, polish, browser and agents-abroad browser tests pass, and `npm test` passes 110 of 110.
+- *Limits.* After a new reign the old war's peace terms, the awaited building and the decrees' effect go unchecked in that run. A Shift+R after the abdication can resume a throne the player's person still holds: it was the same person in every case seen, before the succession fix.
+
 ## Continuation point
-GENESIS 3.0: Phases 0 to 6, Ruler Mode depth, the founding-line wording, town view depth, the first steps of each mode, Ruler Mode generals, the spymaster abroad, the director-test failure, the ruler-test spymaster and war sections, the cause of the war-time falls and the self-declared war check are done. Next, in order:
-1. `tools/ruler-test.mjs`: survive a natural death of the ruler before the war sections (2 runs in 10 in the latest batch: a wound, a fall); the rare general-check and spymaster-candidate failures, using what they now print.
+GENESIS 3.0: Phases 0 to 6, Ruler Mode depth, the founding-line wording, town view depth, the first steps of each mode, Ruler Mode generals, the spymaster abroad, the director-test failure, the ruler-test spymaster and war sections, the cause of the war-time falls, the self-declared war check and surviving the end of a reign in the ruler test are done. Next, in order:
+1. `tools/ruler-test.mjs`: split and join still miss about 1 run in 3, when no army of six takes the field (a small realm, or a war that ends first).
 2. The old continuation items: diff-based undo; the Web Worker, following the protocol above; removing the unused `chronicleDialog`.

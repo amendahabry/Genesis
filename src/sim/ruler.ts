@@ -40,6 +40,10 @@ export function takeThrone(w: World, f: Faction): Result {
   const r = w.cById.get(f.ruler);
   if (!r || !alive(f)) return no(`The ${f.name} has no ruler to follow right now.`);
   const P = w.ext.player;
+  // the waits between decrees are a court's patience, and its neighbours': a different realm's court is not bound
+  // by them (an heir carrying on the same realm is)
+  const last = P?.realm ?? P?.fell?.realm;
+  if (P?.cool && last !== undefined && last !== f.id) P.cool = {};
   if (!P || P.cit !== r.id) possess(w, r);
   w.ext.player!.realm = f.id;
   w.ext.player!.fell = undefined;
@@ -580,6 +584,7 @@ export function generalCandidates(w: World, f: Faction, n = 10): Citizen[] {
   const out: Citizen[] = [];
   for (const s of f._settlements ?? []) for (const c of s._res ?? []) {
     const age = w.ageOf(c);
+    if (c.faction !== f.id) continue; // a town's residents may include another realm's people: only our own serve
     if (named.has(c.id) || c.prof === 'child' || age < 18 || age > 60 || c.health < 0.5 || c.id === f.ruler || c.id === f.decree?.spymaster || c.jailUntil > w.tick || c.army !== undefined || c.trip || c.migration !== undefined) continue;
     if (w.settlements.some((x) => x.leader === c.id)) continue; // governors keep their towns
     if (w.ext.plots.some((p) => p.faction === f.id && p.leader === c.id)) continue;
@@ -709,7 +714,7 @@ export function spymasterOf(w: World, f: Faction): Citizen | undefined {
 export function spymasterCandidates(w: World, f: Faction, n = 8): Citizen[] {
   const out: Citizen[] = [];
   for (const s of f._settlements ?? []) for (const c of s._res ?? []) {
-    if (c.prof === 'child' || c.id === f.ruler || c.jailUntil > w.tick || c.army !== undefined || w.ageOf(c) < 18) continue;
+    if (c.faction !== f.id || c.prof === 'child' || c.id === f.ruler || c.jailUntil > w.tick || c.army !== undefined || w.ageOf(c) < 18) continue;
     if (w.ext.plots.some((p) => p.faction === f.id && p.leader === c.id)) continue; // a plotter will not be offered, though one may hide among the rest
     out.push(c);
   }

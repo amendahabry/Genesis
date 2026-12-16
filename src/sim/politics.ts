@@ -134,7 +134,8 @@ function succession(w: World, f: Faction) {
     if (!cap) return;
     f.capital = cap.id;
   }
-  const pool = w.citizens.filter((c) => c.faction === f.id && c.home >= 0 && c.prof !== 'child' && w.ageOf(c) >= 16 && c.migration === undefined);
+  // never the one the throne passes from: dead, gone from the realm, or (alive and here) one who gave it up
+  const pool = w.citizens.filter((c) => c.faction === f.id && c.home >= 0 && c.prof !== 'child' && w.ageOf(c) >= 16 && c.migration === undefined && c.id !== prevId);
   if (!pool.length) return;
   const form = govForm(f);
   // score once per candidate (leaderScore draws from the RNG)

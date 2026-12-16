@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { smallWorld, run, checkInvariants, stateHash } from './helpers';
-import { takeThrone, rule, throneOf, spymasterCandidates, spymasterOf, spySkill, watchAbroad, networkIn, learnChance, caughtChance, courierCaught, NETWORK_COST, NETWORK_UPKEEP, NETWORKS_MAX } from '../src/sim/ruler';
+import { takeThrone, rule, throneOf, spymasterCandidates, generalCandidates, spymasterOf, spySkill, watchAbroad, networkIn, learnChance, caughtChance, courierCaught, NETWORK_COST, NETWORK_UPKEEP, NETWORKS_MAX } from '../src/sim/ruler';
 import { plotStrength, backing, BACKING_COINS, BACKING_MAX } from '../src/sim/statecraft';
 import { serializeWorld, deserializeWorld } from '../src/sim/serialize';
 import { DAYS_PER_YEAR, type Faction, type Plot } from '../src/sim/types';
@@ -207,4 +207,47 @@ test('a spymaster lost to death is replaced at once; a dismissed one still waits
   assert.equal(f3.decree?.spymaster, undefined, 'the watch records the loss');
   const r3 = rule(w3, { k: 'spymaster', cit: c.id });
   assert.ok(r3.ok, r3.msg);
+});
+
+test('a new throne in another realm is not bound by the last court\'s waits; an heir of the same realm is', () => {
+  const { w, f } = rulerWorld(519);
+  const sm = spymasterCandidates(w, f, 1)[0];
+  assert.ok(rule(w, { k: 'spymaster', cit: sm.id }).ok);
+  assert.ok(w.ext.player!.cool?.spymaster !== undefined);
+  // the same realm again (as an heir would): the wait stands
+  const same = copy(w), fs = same.fById.get(f.id)!;
+  same.ext.player!.fell = { t: same.tick, realm: f.id, how: 'test' }; same.ext.player!.realm = undefined;
+  assert.ok(takeThrone(same, fs).ok);
+  assert.ok(same.ext.player!.cool?.spymaster !== undefined, 'the same court kept its wait');
+  // another realm: no wait carried over, and a spymaster can be named at once
+  const o = w.factions.find((x) => x !== f && !x.dead && w.cById.has(x.ruler) && spymasterCandidates(w, x, 1).length)!;
+  assert.ok(takeThrone(w, o).ok);
+  assert.equal(w.ext.player!.cool?.spymaster, undefined);
+  const r = rule(w, { k: 'spymaster', cit: spymasterCandidates(w, o, 1)[0].id });
+  assert.ok(r.ok, r.msg);
+});
+
+test('a ruler who gives up the throne is not chosen again by the succession', () => {
+  for (const seed of [520, 521, 522, 523]) {
+    const { w, f } = rulerWorld(seed);
+    const me = w.cById.get(f.ruler)!;
+    me.renown = 500; me.skills.lead = 100; // the realm's likeliest choice, were they a candidate
+    assert.ok(rule(w, { k: 'abdicate' }).ok);
+    for (let d = 0; d < 60 && (f.ruler < 0 || f.ruler === me.id) && !f.dead; d++) w.step();
+    if (f.dead) continue;
+    assert.ok(f.ruler >= 0, `seed ${seed}: a successor was chosen`);
+    assert.notEqual(f.ruler, me.id, `seed ${seed}: the one who abdicated was put back on the throne`);
+  }
+});
+
+test('only the realm\'s own people are offered as spymaster or general, though others live in its towns', () => {
+  const { w, f } = rulerWorld(524);
+  const o = w.factions.find((x) => x !== f && !x.dead)!;
+  // two of the realm's likeliest candidates belong, for this test, to another realm while living in its towns
+  const sm = spymasterCandidates(w, f, 1)[0], gen = generalCandidates(w, f, 1)[0];
+  sm.faction = o.id; gen.faction = o.id;
+  assert.ok(!spymasterCandidates(w, f, 99).includes(sm), 'a foreigner offered as spymaster');
+  assert.ok(!generalCandidates(w, f, 99).includes(gen), 'a foreigner offered as general');
+  assert.equal(rule(w, { k: 'spymaster', cit: sm.id }).ok, false);
+  assert.equal(rule(w, { k: 'general', cit: gen.id, on: true }).ok, false);
 });

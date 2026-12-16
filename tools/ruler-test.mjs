@@ -25,6 +25,68 @@ const note = (page) => page.$eval('.modal .lnote', (e) => ({ ok: e.classList.con
 const setRange = (page, sel, v) => page.$eval(sel, (e, v) => { e.value = String(v); e.dispatchEvent(new Event('input', { bubbles: true })); }, v);
 const steps = (page, n) => page.evaluate((n) => { const w = window.genesis.w; for (let i = 0; i < n; i++) w.step(); }, n);
 
+
+/** Which throne the test takes, of those the choose-a-throne dialog offers (run in the page). */
+const chooseThrone = () => {
+    const w = window.genesis.w;
+    const ids = [...document.querySelectorAll('.modal [data-realm-pick]')].map((b) => +b.dataset.realmPick);
+    // and one with a neighbour worth fighting: a town besides its capital, within reach
+    const foeOf = (f) => w.factions.some((o) => !o.dead && o !== f && f.relations[o.id]?.state !== 'alliance' && (o._settlements ?? []).some((s) => s.id !== o.capital) && (o._settlements ?? []).some((s) => (f._settlements ?? []).some((m) => Math.hypot(s.x - m.x, s.y - m.y) < 75 * w.fxOf(f.id).travel && w.reachable(f.id, m.x, m.y, s.x, s.y))));
+    const score = (id) => { const f = w.fById.get(id), c = w.cById.get(f.ruler); return (f.law === 'election' || f.law === 'elective' || f.nextElection !== undefined || /League|Republic/.test(f.name) ? -100 : 0) + (foeOf(f) ? 60 : 0) - (c ? w.ageOf(c) : 99) + (f._settlements?.length ?? 0) * 3 + (f._settlements ?? []).reduce((a, s) => a + (s._pop ?? 0), 0) * 2
+      - (Object.values(f.relations).some((r) => r.state === 'war') ? 80 : 0); };
+    const adults = (id) => (w.fById.get(id)._settlements ?? []).flatMap((s) => s._res ?? []).filter((c) => c.prof !== 'child').length;
+    // a throne with a town worth marching on, if any is offered, and of those one with a court worth testing
+    // an election would end the whole test; a throne without a foe in reach only skips the war sections
+    const elective = (f) => f.law === 'election' || f.law === 'elective' || f.nextElection !== undefined || /League|Republic|Commune/.test(f.name);
+    const firm = ids.filter((id) => !elective(w.fById.get(id)));
+    const base = firm.length ? firm : ids;
+    const warlike = base.filter((id) => foeOf(w.fById.get(id)));
+    // a war it can win: at war a capital sends most of its soldiers away, and a stronger foe takes it (measured over
+    // 53 worlds: 62% of thrones fell within 400 days fighting the first foe in reach, 43% fighting the weakest, 18% at peace)
+    const weakFoe = (f) => w.factions.some((o) => !o.dead && o !== f && f.relations[o.id]?.state !== 'alliance' && (o._pop ?? 0) < (f._pop ?? 0) && (o._settlements ?? []).some((s) => s.id !== o.capital) && (o._settlements ?? []).some((s) => (f._settlements ?? []).some((m) => Math.hypot(s.x - m.x, s.y - m.y) < 75 * w.fxOf(f.id).travel && w.reachable(f.id, m.x, m.y, s.x, s.y))));
+    const winnable = warlike.filter((id) => weakFoe(w.fById.get(id)));
+    const pool0 = winnable.length ? winnable : warlike.length ? warlike : base;
+    // and a ruler not near the end of their years: the test runs for about four years of world time
+    const youngish = pool0.filter((id) => { const c = w.cById.get(w.fById.get(id).ruler); return c && w.ageOf(c) < 55; });
+    const pool = youngish.length ? youngish : pool0;
+    const big = pool.filter((id) => adults(id) >= 10);
+    return (big.length ? big : pool).sort((a, b) => score(b) - score(a))[0];
+  };
+
+/**
+ * The ruler died, or the throne was otherwise lost, before the test was done with it: as a player would, go on
+ * from the fall dialog, reigning on as the heir if one of the ruler's blood succeeds, else taking another throne.
+ */
+const recoveries = [];
+async function recover(page, where) {
+  const how = await page.evaluate(() => window.genesis.w.ext.player?.fell?.how ?? '?');
+  // the fall is shown once no other dialog is open: close them, the way a player would
+  const fallShown = () => page.evaluate(() => [...document.querySelectorAll('.modal')].some((m) => m.textContent.includes('The reign has ended')));
+  let shown = false;
+  for (let k = 0; k < 12 && !shown; k++) {
+    if (k) { await page.evaluate(() => document.querySelectorAll('.modal [data-close]').forEach((b) => b.click())); if (!(await fallShown())) await page.keyboard.press('Escape'); }
+    else await page.evaluate(() => document.querySelectorAll('.modal [data-close]').forEach((b) => b.click()));
+    await wait(500);
+    shown = await fallShown();
+  }
+  check(shown, `the fall was shown: ${how}`);
+  if (!shown) throw new Error(`the throne was lost ${where} and no fall dialog came: ${how} ${await page.evaluate(() => JSON.stringify({ mode: window.genesis.gameMode, cit: window.genesis.w.ext.player.cit, fell: window.genesis.w.ext.player.fell?.t, modals: [...document.querySelectorAll('.modal')].map((m) => `${m.className}: ${m.textContent.trim().slice(0, 60)}`) }))}`);
+  const heir = await page.evaluate(() => { const b = document.querySelector('.modal [data-f="heir"]'); if (b) b.click(); return !!b; });
+  if (!heir) {
+    await page.evaluate(() => document.querySelector('.modal [data-f="rule"]').click());
+    await page.waitForSelector('.modal [data-realm-pick]', { timeout: 5000 });
+    const id = await page.evaluate(chooseThrone);
+    await page.evaluate((id) => document.querySelector(`.modal [data-realm-pick="${id}"]`).click(), id);
+  }
+  await wait(800);
+  await page.evaluate(() => { const g = window.genesis; g.setSpeed(0); const f = g.w.playerRealm(); if (f) { const cap = g.w.sById.get(f.capital); if (cap) cap.treasury = Math.max(cap.treasury, 500); } document.querySelectorAll('.modal [data-close]').forEach((b) => b.click()); });
+  const r = await realm(page);
+  check(!!r, `${heir ? 'reigned on as the heir' : 'took another throne'} after the reign ended ${where}`);
+  if (!r) throw new Error(`no throne after the fall ${where}`);
+  recoveries.push(`${where}: ${how.slice(0, 80)} → ${heir ? 'the heir' : 'another throne'}`);
+  return r;
+}
+
 try {
   const page = await browser.newPage();
   // these tests drive the app directly: no welcome screen or tour
@@ -58,31 +120,7 @@ try {
   await page.screenshot({ path: `${out}/r1-choose.png` });
   // the most secure throne on offer, so that a natural fall (old age, an election, a coup, a small realm's collapse)
   // does not cut the test short: a populous realm at peace, not elective, with a young ruler
-  const pick = await page.evaluate(() => {
-    const w = window.genesis.w;
-    const ids = [...document.querySelectorAll('.modal [data-realm-pick]')].map((b) => +b.dataset.realmPick);
-    // and one with a neighbour worth fighting: a town besides its capital, within reach
-    const foeOf = (f) => w.factions.some((o) => !o.dead && o !== f && f.relations[o.id]?.state !== 'alliance' && (o._settlements ?? []).some((s) => s.id !== o.capital) && (o._settlements ?? []).some((s) => (f._settlements ?? []).some((m) => Math.hypot(s.x - m.x, s.y - m.y) < 75 * w.fxOf(f.id).travel && w.reachable(f.id, m.x, m.y, s.x, s.y))));
-    const score = (id) => { const f = w.fById.get(id), c = w.cById.get(f.ruler); return (f.law === 'election' || f.law === 'elective' || f.nextElection !== undefined || /League|Republic/.test(f.name) ? -100 : 0) + (foeOf(f) ? 60 : 0) - (c ? w.ageOf(c) : 99) + (f._settlements?.length ?? 0) * 3 + (f._settlements ?? []).reduce((a, s) => a + (s._pop ?? 0), 0) * 2
-      - (Object.values(f.relations).some((r) => r.state === 'war') ? 80 : 0); };
-    const adults = (id) => (w.fById.get(id)._settlements ?? []).flatMap((s) => s._res ?? []).filter((c) => c.prof !== 'child').length;
-    // a throne with a town worth marching on, if any is offered, and of those one with a court worth testing
-    // an election would end the whole test; a throne without a foe in reach only skips the war sections
-    const elective = (f) => f.law === 'election' || f.law === 'elective' || f.nextElection !== undefined || /League|Republic|Commune/.test(f.name);
-    const firm = ids.filter((id) => !elective(w.fById.get(id)));
-    const base = firm.length ? firm : ids;
-    const warlike = base.filter((id) => foeOf(w.fById.get(id)));
-    // a war it can win: at war a capital sends most of its soldiers away, and a stronger foe takes it (measured over
-    // 53 worlds: 62% of thrones fell within 400 days fighting the first foe in reach, 43% fighting the weakest, 18% at peace)
-    const weakFoe = (f) => w.factions.some((o) => !o.dead && o !== f && f.relations[o.id]?.state !== 'alliance' && (o._pop ?? 0) < (f._pop ?? 0) && (o._settlements ?? []).some((s) => s.id !== o.capital) && (o._settlements ?? []).some((s) => (f._settlements ?? []).some((m) => Math.hypot(s.x - m.x, s.y - m.y) < 75 * w.fxOf(f.id).travel && w.reachable(f.id, m.x, m.y, s.x, s.y))));
-    const winnable = warlike.filter((id) => weakFoe(w.fById.get(id)));
-    const pool0 = winnable.length ? winnable : warlike.length ? warlike : base;
-    // and a ruler not near the end of their years: the test runs for about four years of world time
-    const youngish = pool0.filter((id) => { const c = w.cById.get(w.fById.get(id).ruler); return c && w.ageOf(c) < 55; });
-    const pool = youngish.length ? youngish : pool0;
-    const big = pool.filter((id) => adults(id) >= 10);
-    return (big.length ? big : pool).sort((a, b) => score(b) - score(a))[0];
-  });
+  const pick = await page.evaluate(chooseThrone);
   // a great moment may be held on screen just now: the council waits for it, as a player would
   await page.waitForFunction(() => !window.genesis.hold, { timeout: 15000 }).catch(() => {});
   await page.evaluate((id) => document.querySelector(`.modal [data-realm-pick="${id}"]`).click(), pick);
@@ -142,17 +180,18 @@ try {
   // a season and a half passes: taxes follow, the order is begun
   await steps(page, 50);
   r = await realm(page);
-  if (!r) throw new Error(`the throne was lost while the decrees took effect (a natural fall, not a test of these decrees): ${await page.evaluate(() => JSON.stringify(window.genesis.w.ext.player?.fell ?? null))}`);
-  check(r.tax > tax0 + 0.08, `towns raised taxes after the decree (${tax0.toFixed(3)} → ${r.tax.toFixed(3)})`);
+  let newReign = false;
+  if (!r) { r = await recover(page, 'while the decrees took effect'); newReign = true; console.log('     (a new reign: the tax and building checks belong to the old one and are not exercised)'); }
+  else check(r.tax > tax0 + 0.08, `towns raised taxes after the decree (${tax0.toFixed(3)} → ${r.tax.toFixed(3)})`);
   // a town already building finishes its current work first: wait for it, for at most two more years
-  const begun = await page.evaluate((capId) => {
+  const begun = !newReign && await page.evaluate((capId) => {
     const w = window.genesis.w;
     const done = () => !w.playerRealm()?.decree.orders?.[capId] && w.events.some((e) => e.set === capId && e.txt.includes('began') && e.txt.includes('by order of'));
     for (let d = 0; d < 240 && !done() && w.playerRealm(); d++) w.step();
     return done();
   }, capId);
-  if (!(await realm(page))) throw new Error(`the throne was lost while the building was awaited (a natural fall): ${await page.evaluate(() => JSON.stringify(window.genesis.w.ext.player?.fell ?? null))}`);
-  check(begun, 'the capital began the ordered building');
+  if (!newReign && !(await realm(page))) { await recover(page, 'while the building was awaited'); console.log('     (a new reign: the building check belongs to the old one and is not exercised)'); }
+  else if (!newReign) check(begun, 'the capital began the ordered building');
 
   // 4b. Court: a spymaster, a conspiracy found, and an arrest (in peacetime, before the war below)
   await page.keyboard.press('KeyI');
@@ -181,6 +220,7 @@ try {
       await page.evaluate(() => [...document.querySelectorAll('.modal.realm [data-ra]')].find((x) => x.dataset.from === 'spym')?.click());
       await wait(200);
       if (await sharpen()) renamed++;
+      else console.log(`     (a new spymaster could not be named: ${JSON.stringify(await note(page))}; ${await page.evaluate(() => document.querySelectorAll('.modal.realm [data-in="spym"] option').length)} candidates offered)`);
     }
     // the planted plot lives only from just after the season's plot day (t%30 = 7) to just after the
     // spymaster's watch (t%30 = 0), so it can never grow or strike: the test cannot topple the throne itself
@@ -204,7 +244,7 @@ try {
       w.ext.plots = w.ext.plots.filter((p) => p.id !== id);
       return null;
     });
-    if (r?.lost) throw new Error(`the throne fell while the spymaster watched: ${await page.evaluate(() => window.genesis.w.ext.player?.fell?.how)}`);
+    if (r?.lost) { await recover(page, 'while the spymaster watched'); seasons.push('a new reign'); continue; }
     seasons.push(r?.noSpy ? 'no spymaster' : r === null ? 'not found' : 'found');
     if (r?.noSpy) continue;
     found = r;
@@ -227,7 +267,8 @@ try {
   await page.click('.modal [data-close]');
   await wait(100);
 
-  // 5. Foreign: a gift, then war and an envoy for peace
+  // 5. Foreign: a gift, then war and an envoy for peace (coins enough for a gift: the capital may have spent its own)
+  await page.evaluate(() => { const g = window.genesis, f = g.w.playerRealm(), cap = f && g.w.sById.get(f.capital); if (cap) cap.treasury = Math.max(cap.treasury, 500); });
   await page.keyboard.press('KeyN');
   await wait(300);
   check(!!(await page.$('.modal.realm [data-rtab="foreign"].on')), 'N opens the foreign tab');
@@ -309,7 +350,7 @@ try {
       await page.click('.modal.realm [data-from="gen"]');
       await wait(200);
       n = await note(page);
-      const g = await page.evaluate((id) => { const w = window.genesis.w, f = w.playerRealm(), c = w.cById.get(id); return { named: f.decree.generals?.includes(id), prof: c?.prof, row: !!document.querySelector(`.modal.realm [data-ra*='"k":"general"'][data-ra*='"cit":${id}'][data-ra*='"on":false']`) }; }, gpick);
+      const g = await page.evaluate((id) => { const w = window.genesis.w, f = w.playerRealm(), c = w.cById.get(id); return { named: f.decree.generals?.includes(id), prof: c?.prof, row: !!document.querySelector(`.modal.realm [data-ra*='"k":"general"'][data-ra*='"cit":${id}'][data-ra*='"on":false']`), roll: f.decree.generals, relieve: [...document.querySelectorAll('.modal.realm [data-ra]')].map((b) => b.dataset.ra).filter((x) => x.includes('"general"')), shown: !!c && document.querySelector('.modal.realm')?.textContent.includes(c.name), tab: document.querySelector('.modal.realm [data-rtab].on')?.dataset.rtab, faction: c?.faction === f.id }; }, gpick);
       check(n?.ok && g.named && g.prof === 'soldier' && g.row, `a general was named and listed (${n?.txt}${n?.ok && !(g.named && g.prof === 'soldier' && g.row) ? ` ${JSON.stringify({ ...g, id: gpick })}` : ''})`);
     }
     // an army of six or more in the field: let the war run until one marches. The war is put back as it was
@@ -340,27 +381,32 @@ try {
       await page.click('.modal.realm [data-rtab="war"]');
       await wait(200);
       const total0 = await page.evaluate(() => { const w = window.genesis.w, f = w.playerRealm(); return w.armies.filter((a) => a.faction === f.id).reduce((s, a) => s + a.soldiers.length, 0); });
+      // the detachment is the army that did not exist before the split (another may have marched out the same day)
+      const before = await page.evaluate(() => window.genesis.w.armies.map((a) => a.id));
       await page.$eval(`.modal.realm [data-in="spn${field.id}"]`, (e) => { e.value = '3'; });
       await page.select(`.modal.realm [data-in="spt${field.id}"]`, '');
       if (field.gen !== null) await page.click(`.modal.realm [data-in="spg${field.id}"]`);
       await page.click(`.modal.realm [data-from="spl${field.id}"]`);
       await wait(200);
       n = await note(page);
-      const sp = await page.evaluate((id) => {
+      const sp = await page.evaluate(({ id, before }) => {
         const w = window.genesis.w, f = w.playerRealm(), a = w.armies.find((x) => x.id === id);
-        const part = w.armies.find((x) => x.faction === f.id && x.id !== id && x.started === w.tick);
+        const part = w.armies.find((x) => x.faction === f.id && !before.includes(x.id));
         const ok = (x) => x.soldiers.every((s) => w.cById.get(s)?.army === x.id);
         return { main: a?.soldiers.length, part: part?.soldiers.length, partId: part?.id, state: part?.state, gen: part?.general ?? null, consistent: !!a && !!part && ok(a) && ok(part), total: w.armies.filter((x) => x.faction === f.id).reduce((s, x) => s + x.soldiers.length, 0) };
-      }, field.id);
+      }, { id: field.id, before });
       check(n?.ok && sp.part === 3 && sp.main === field.n - 3 && sp.state === 'return' && sp.consistent && sp.total === total0 && (field.gen === null || sp.gen === field.gen), `the army split: 3 go home${field.gen !== null ? ' with the general' : ''}, ${sp.main} march on (${n?.txt})`);
       // send the detachment against the town after all, then join the two again
       // the first enemy town the detachment can reach, as its own list offers them
       const dest = await page.$eval(`.modal.realm [data-in="ord${sp.partId}"]`, (s) => { const o = [...s.options].find((x) => x.value !== ''); if (!o) return null; s.value = o.value; return +o.value; });
-      await page.click(`.modal.realm [data-from="ord${sp.partId}"]`);
-      await wait(200);
-      n = await note(page);
-      const sent = dest !== null && await page.evaluate(({ id, t }) => { const a = window.genesis.w.armies.find((x) => x.id === id); return a?.state === 'march' && a.target === t; }, { id: sp.partId, t: dest });
-      check(n?.ok && sent, `the detachment was sent against the town (${n?.txt})`);
+      if (dest === null) console.log('     (no enemy town within the detachment\'s reach: sending it is not exercised)');
+      else {
+        await page.click(`.modal.realm [data-from="ord${sp.partId}"]`);
+        await wait(200);
+        n = await note(page);
+        const sent = await page.evaluate(({ id, t }) => { const a = window.genesis.w.armies.find((x) => x.id === id); return a?.state === 'march' && a.target === t; }, { id: sp.partId, t: dest });
+        check(n?.ok && sent, `the detachment was sent against the town (${n?.txt})`);
+      }
       const join = await page.evaluate(({ id, into }) => { const b = [...document.querySelectorAll('.modal.realm [data-ra]')].find((x) => { const a = JSON.parse(x.dataset.ra); return a.k === 'merge' && a.army === id && a.into === into; }); if (!b) return false; b.click(); return true; }, { id: sp.partId, into: field.id });
       await wait(200);
       n = await note(page);
@@ -377,12 +423,14 @@ try {
     // peace terms: after the envoys' wait, with the war going our way, demand a town
     if (!foe.fresh) await steps(page, 31); // the envoys' wait
     const terms = await page.evaluate((fac) => { const w = window.genesis.w, f = w.playerRealm(), o = w.fById.get(fac); return !f ? 'the throne was lost' : !o || o.dead ? 'the enemy realm fell' : f.relations[fac]?.state !== 'war' ? `the war ended (${f.relations[fac]?.state})` : ''; }, foe.fac);
-    if (terms === 'the throne was lost') throw new Error(`the throne was lost during the envoys' wait (a natural fall): ${await page.evaluate(() => JSON.stringify(window.genesis.w.ext.player?.fell ?? null))}`);
+    if (terms === 'the throne was lost') { await recover(page, "during the envoys' wait"); console.log('     (a new reign: the peace terms belong to the old war and are not exercised)'); }
     if (terms) console.log(`     (${terms} during the envoys' wait: peace terms not exercised)`);
     if (!terms) await page.evaluate((fac) => { const w = window.genesis.w, f = w.playerRealm(), o = w.fById.get(fac); f.relations[fac].warScore = 200; o.relations[f.id].warScore = 0; f.relations[fac].since = o.relations[f.id].since = w.tick - 240; }, foe.fac);
     if (!terms) {
-    await page.click('.modal.realm [data-rtab="war"]');
-    await wait(200);
+    // drawn afresh: the tab open during the envoys' wait shows the towns as they were before it (a player cannot
+    // let time pass with the council open; the test can)
+    await page.evaluate(() => window.genesis.openRealm('war'));
+    await wait(300);
     const cede = await page.evaluate((fac) => { const c = document.querySelector(`.modal.realm [data-cede][data-of="${fac}"]`); if (!c) return null; c.checked = true; return +c.value; }, foe.fac);
     const theirTowns = await page.evaluate((fac) => (window.genesis.w.fById.get(fac)?._settlements ?? []).filter((s) => s.id !== window.genesis.w.fById.get(fac).capital).length, foe.fac);
     if (cede === null && theirTowns === 0) console.log('     (the enemy has only its capital left, so the terms offer no town: peace terms not exercised)');
@@ -397,8 +445,8 @@ try {
     }
   }
 
-  // 6. Law & faith and the record of the reign
-  await page.click('.modal.realm [data-rtab="law"]');
+  // 6. Law & faith and the record of the reign (the council is opened afresh: a reign taken up again above closed it)
+  await page.evaluate(() => window.genesis.openRealm('law'));
   await wait(200);
   check(!!(await page.$('.modal.realm [data-in="law"]')), 'the law tab shows the succession law');
   await page.screenshot({ path: `${out}/r6-law.png` });
@@ -445,6 +493,7 @@ try {
   const fell = await page.evaluate(() => window.genesis.w.ext.player.fell);
   check(!!fell && fell.how.length > 0, `the fall is recorded: "${fell?.how}"`);
   await page.screenshot({ path: `${out}/r7-fall.png` });
+  const abdicated = await page.evaluate(() => window.genesis.w.ext.player.cit);
   const live = await page.$('.modal [data-f="live"]');
   if (live) {
     await live.click();
@@ -453,6 +502,40 @@ try {
     check(st2.mode === 'mortal' && st2.cit >= 0 && st2.realm === null, `lives on as an ordinary person (${JSON.stringify(st2)})`);
   }
   await page.screenshot({ path: `${out}/r8-after.png` });
+
+  // 10. a ruler's death: the reign goes on from the fall dialog, through an heir of the ruler's blood or another
+  // throne (as the test does whenever a ruler dies before it is done; here on purpose, so the path always runs)
+  // Shift+R is ignored while a dialog is open, and living on as an ordinary person may open one of its own
+  let picker = false;
+  for (let k = 0; k < 3 && !picker; k++) {
+    await page.evaluate(() => document.querySelectorAll('.modal [data-close]').forEach((b) => b.click()));
+    await page.keyboard.press('Escape');
+    await wait(300);
+    // the key first; once in Ruler mode a second press does nothing, so then the throne card's way in
+    if (k === 0) { await page.keyboard.down('Shift'); await page.keyboard.press('KeyR'); await page.keyboard.up('Shift'); }
+    else await page.evaluate(() => window.genesis.openRealm('treasury')); // with no throne, this offers one
+    picker = await page.waitForSelector('.modal [data-realm-pick]', { timeout: 4000 }).then(() => true).catch(() => false);
+    if (!picker && await page.evaluate(() => !!window.genesis.w.playerRealm())) break; // the player's person holds a throne again: Ruler mode resumes it
+  }
+  const resumed = !picker && await page.evaluate(() => !!window.genesis.w.playerRealm());
+  if (resumed) console.log(`     (the player's person holds a throne again, so Ruler mode resumed that reign: ${await page.evaluate((st) => { const w = window.genesis.w, f = w.playerRealm(), P = w.ext.player; return JSON.stringify({ realm: f.name, ruler: P.cit, sameAsAbdicated: P.cit === st, how: f.reignHow ?? null }); }, abdicated)})`);
+  if (!resumed) {
+    if (!picker) throw new Error(`Shift+R did not offer a throne: ${await page.evaluate(() => JSON.stringify({ mode: window.genesis.gameMode, modals: [...document.querySelectorAll('.modal')].map((m) => `${m.className}: ${m.textContent.trim().slice(0, 80)}`) }))}`);
+    const anew = await page.evaluate(chooseThrone);
+    await page.evaluate((id) => document.querySelector(`.modal [data-realm-pick="${id}"]`).click(), anew);
+    await wait(800);
+  }
+  await page.evaluate(() => document.querySelectorAll('.modal [data-close]').forEach((b) => b.click()));
+  const before10 = await page.evaluate(() => { const g = window.genesis, f = g.w.playerRealm(); g.setSpeed(0); return f ? { fac: f.id, ruler: f.ruler } : null; });
+  check(!!before10, 'a throne was taken again after the abdication');
+  if (before10) {
+    await page.evaluate(() => { const w = window.genesis.w; w.kill(w.cById.get(w.playerRealm().ruler), 'a sudden illness'); for (let i = 0; i < 3; i++) w.step(); });
+    const r10 = await recover(page, '(on purpose: the ruler died)');
+    const after10 = await page.evaluate(() => { const w = window.genesis.w, f = w.playerRealm(); return { fac: f?.id, ruler: f?.ruler, cit: w.ext.player.cit, mode: window.genesis.gameMode }; });
+    const heirPath = recoveries.at(-1).endsWith('the heir');
+    check(after10.mode === 'ruler' && after10.cit === after10.ruler && after10.ruler !== before10.ruler && (!heirPath || after10.fac === before10.fac), `the reign went on ${heirPath ? 'in the same realm under the heir' : 'on another throne'} (${JSON.stringify({ before: before10, after: after10 })})`);
+    void r10;
+  }
 } catch (e) {
   fails.push(`exception: ${e.message}`);
   console.log(`FAIL exception: ${e.stack ?? e}`);
@@ -460,6 +543,7 @@ try {
   await browser.close();
   spawn('taskkill', ['/pid', String(server.pid), '/T', '/F']);
   await wait(500);
+  if (recoveries.length) console.log(`reigns ended and taken up again: ${recoveries.join(' | ')}`);
   console.log(`errors: ${errors.length ? errors.join('\n') : 'none'}`);
   console.log(fails.length ? `${fails.length} check(s) failed` : 'all checks passed');
   process.exit(fails.length || errors.length ? 1 : 0);
