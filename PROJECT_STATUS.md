@@ -8,7 +8,7 @@ All numbers below were measured on this machine (Windows 11, Node via `tsx`, Edg
 | Command | What it checks |
 |---|---|
 | `npx tsc --noEmit` | Typecheck (src, tools, tests) |
-| `npm test` | 107 tests: determinism, save/load continuity, invariants, migration (v3/v4 to v5), split-day equivalence, economy, individuals, politics, history, divine powers, world codes, snapshots, municipal budgets, Mortal Mode, Ruler Mode (with army orders, generals, split armies, peace terms, the spymaster and agents abroad), town plans (with streets, the land and a day's walks), Director stories, the first steps of each mode, settings and the music's response to the world |
+| `npm test` | 138 tests: minds and the language-model service, determinism, save/load continuity, invariants, migration (v3/v4 to v5), split-day equivalence, economy, individuals, politics, history, divine powers, world codes, snapshots, municipal budgets, Mortal Mode, Ruler Mode (with army orders, generals, split armies, peace terms, the spymaster and agents abroad), town plans (with streets, the land and a day's walks), Director stories, the first steps of each mode, settings and the music's response to the world |
 | `npm run build` | Production bundle |
 | `npm run balance -- [years] [seeds] [aggression]` | Multi-seed long run with warnings for runaway food, saturated mood, hunger, collapse; optional rulers' temper |
 | `npm run bench -- 500,2000,5000,10000,25000 --ticks 200 --json out.json` | Scaling benchmark |
@@ -27,6 +27,10 @@ All numbers below were measured on this machine (Windows 11, Node via `tsx`, Edg
 | `node tools/director-shots.mjs` | Watches Director Mode for ten minutes over four worlds and checks the camera on every shot, not only the first: for rare cases one director-test run seldom meets |
 | `node tools/guide-test.mjs <outdir>` | The first steps of Mortal, Ruler and Director in the real app: the card appears and points at the right button, each step ticks only once the world shows the result and quotes it (a refused action ticks nothing; the season's report is checked against the capital and the ordered town), kept as done across a reload, hidden for good, brought back from Settings |
 | `node tools/polish-test.mjs <outdir>` | A first-time player in the real app: title screen and settings, sound on the first click, welcome screen and tour, music following the world, event sounds, frame rate with sound, every setting taking effect and surviving a reload, the menu, title screen and back |
+| `node tools/mind-test.mjs <outdir>` | The Living Mind in the real app: a world with minds, the feed and its filters, the Mind page, conversations, talking with someone who then remembers it, the record of ideas, speech on the map, settings, save/reload, waking a town by hand, and a stand-in language model that answers nonsense and is refused |
+| `npx tsx tools/mind-demo.ts [seed]` | Finds one spontaneous conversation that changed what someone did, and replays the day without it |
+| `npx tsx tools/mind-report.ts [seed] [years] [minds]` | What a thinking town did on its own |
+| `npx tsx --expose-gc tools/mind-bench.ts [seed] [years]` | What minds cost: speed, longest day, memory, save size |
 | `node tools/replay-test.mjs <outdir>` | Presets, world codes, starting conditions; marks a Moment, returns to it and checks the same history replays |
 
 ## Milestones (local commits only, nothing pushed)
@@ -1037,7 +1041,26 @@ Details, measurements and what is still open: `docs/GRAPHICS.md` §13. Licences:
   - The town test then failed 2 of its first 7 runs (a worked-field click, and a 30 s wait). The last 3 runs
     passed.
 
+## The Living Mind (done, except for a trial with a real language model)
+
+Design, use, costs and limits: `docs/LIVING_MIND.md`. A recorded run: `docs/LIVING_MIND_RUN.md`.
+
+- **M1** (4229ba7): the cognitive core, conversations and their consequences, and the demonstration.
+- **M2** (8481504): the optional language layer: one shared service, checks on its output, recording and replay.
+- **M3 and M4**: the Mind page, the feed of thoughts and talk with filters, Talk, speech above the map, settings, the preset and
+  waking a town by hand; the record of ideas in History. Fixed on the way: readers always took the oldest unread
+  writing, so in long runs new writings found no readers.
+- **M5**: reference run, benchmarks, documentation.
+- `tools/polish-test.mjs` waits for the welcome dialog instead of 0.9 s; it failed the same way before this work. `tools/guide-test.mjs`
+  fails now and then with "Node is detached" (a click racing a redraw), also before this work; not fixed.
+
+Open:
+1. No real language model has been run with it. `tools/mind-server.mjs` and `tools/mind-llm-bench.ts` are ready; latency, the
+   share of answers accepted and the quality of the wording are unknown.
+2. One thinking community per world. Widening it should wait until that one has been judged by eye.
+
 ## Continuation point
+The Living Mind: try it with a local model first (above).
 Project Ultra milestones 0 to 7 and the visual-quality slice V1 are done. Visual quality next, after V1's pictures are reviewed (docs/GRAPHICS.md §13.8): far-tree impostors are done (§13.9); next screen-space AO, KTX2 textures, then the village builder for eras 2 and above. Remaining performance work is listed under open issues in `docs/PERFORMANCE.md`: single simulation steps of 90 to 140 ms in the largest worlds, and the GPU-bound world view at 25,000 people. GENESIS 3.0: Phases 0 to 6, Ruler Mode depth, the founding-line wording, town view depth, the first steps of each mode, Ruler Mode generals, the spymaster abroad, the director-test failure, the ruler-test spymaster and war sections, the cause of the war-time falls, the self-declared war check and surviving the end of a reign in the ruler test are done. Next, in order:
 1. `tools/ruler-test.mjs`: split and join still miss about 1 run in 3, when no army of six takes the field (a small realm, or a war that ends first).
 2. The old continuation items: diff-based undo; the Web Worker, following the protocol above; removing the unused `chronicleDialog`.

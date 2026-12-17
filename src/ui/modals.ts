@@ -44,6 +44,7 @@ export function newWorldDialog(onCreate: (s: WorldSettings) => void, canCancel: 
       <label>Plague frequency<input id="nw-plague" type="range" min="0" max="3" step="0.25" value="1"><output></output></label>
       <label>Starting age<select id="nw-era"><option value="0">Stone Age</option><option value="1">Bronze Age</option><option value="2">Iron Age</option></select></label>
       <label>First peoples' size<input id="nw-pop" type="range" min="0.5" max="2" step="0.1" value="1"><output></output></label>
+      <label title="The people of the largest first town who remember, wonder, talk and change each other's minds">Thinking minds<input id="nw-minds" type="range" min="0" max="30" step="2" value="0"><output></output></label>
     </div>
     <label class="code-in">World code <span class="muted small">paste one to recreate a shared world exactly</span><div class="row"><input id="nw-code" placeholder="G1.…" spellcheck="false"><button id="nw-usecode">Use</button></div></label>
     <p class="muted small">Every world is generated from its seed. Peoples, names, languages, faiths and history emerge from simulation; nothing is scripted. The same code and the same choices give the same history.</p>
@@ -55,6 +56,7 @@ export function newWorldDialog(onCreate: (s: WorldSettings) => void, canCancel: 
     'nw-clim': (v) => (v <= -0.5 ? 'ice age' : v < -0.15 ? 'cold' : v >= 0.5 ? 'hothouse' : v > 0.15 ? 'warm' : 'temperate'),
     'nw-aggr': (v) => (v <= 0.4 ? 'peaceful' : v < 0.85 ? 'calm' : v <= 1.15 ? 'ordinary' : v < 1.6 ? 'quarrelsome' : 'warlike'),
     'nw-pop': (v) => `×${v.toFixed(1)}`,
+    'nw-minds': (v) => (v ? `up to ${v} people` : 'none'),
   };
   const refresh = () => m.querySelectorAll('input[type=range]').forEach((inp) => {
     const i = inp as HTMLInputElement;
@@ -73,21 +75,21 @@ export function newWorldDialog(onCreate: (s: WorldSettings) => void, canCancel: 
     }
     const set = (id: string, v: number | undefined) => { if (v !== undefined) el(id).value = String(v); };
     set('nw-tribes', s.tribes); set('nw-sea', s.seaLevel); set('nw-fert', s.fertility); set('nw-dis', s.disasterRate); set('nw-plague', s.plagueRate);
-    set('nw-aggr', s.aggression); set('nw-clim', s.climate); set('nw-era', s.startEra); set('nw-pop', s.startPop);
+    set('nw-aggr', s.aggression); set('nw-clim', s.climate); set('nw-era', s.startEra); set('nw-pop', s.startPop); set('nw-minds', s.minds);
     refresh();
   };
   m.querySelector('.presets')!.addEventListener('click', (e) => {
     const b = (e.target as HTMLElement).closest('[data-preset]') as HTMLElement | null;
     if (!b) return;
     const p = PRESETS.find((o) => o.id === b.dataset.preset)!;
-    fill({ ...PRESETS[0].s, width: 176, height: 110, ...p.s });
+    fill({ ...PRESETS[0].s, width: 176, height: 110, minds: 0, ...p.s });
     m.querySelectorAll('[data-preset]').forEach((o) => o.classList.toggle('on', o === b));
     m.querySelector('#nw-pdesc')!.textContent = p.desc;
   });
   m.querySelector('#nw-usecode')!.addEventListener('click', () => {
     const s = decodeWorldCode(el('nw-code').value);
     if (!s) { toast('That is not a valid world code.', 'dim'); return; }
-    fill({ aggression: 1, climate: 0, startEra: 0, startPop: 1, ...s });
+    fill({ aggression: 1, climate: 0, startEra: 0, startPop: 1, minds: 0, ...s });
     m.querySelectorAll('[data-preset]').forEach((o) => o.classList.remove('on'));
     m.querySelector('#nw-pdesc')!.textContent = `Recreating ${s.name} from its world code.`;
   });
@@ -104,6 +106,7 @@ export function newWorldDialog(onCreate: (s: WorldSettings) => void, canCancel: 
     if (+v('nw-clim') !== 0) s.climate = +v('nw-clim');
     if (+v('nw-era') !== 0) s.startEra = +v('nw-era');
     if (+v('nw-pop') !== 1) s.startPop = +v('nw-pop');
+    if (+v('nw-minds') >= 2) s.minds = +v('nw-minds');
     closeModal();
     onCreate(s);
   });

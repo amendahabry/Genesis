@@ -291,3 +291,15 @@ test('a world code carries its minds, and older codes still read', () => {
   assert.equal(decodeWorldCode(encodeWorldCode(s))!.minds, undefined);
   assert.equal(decodeWorldCode(encodeWorldCode(s) + '.99'), null);
 });
+
+test('people who can write leave writings, and others choose to read them and learn from them', () => {
+  const w = createWorld({ name: 'Letters', seed: 42, width: 120, height: 80, tribes: 5, seaLevel: 0, disasterRate: 0.6, plagueRate: 1, fertility: 1.25, startPop: 1.6, aggression: 0.5, startEra: 2, minds: 24 });
+  run(w, 120 * 20); // letters have to be learned first: hardly anyone can write in the first ten years
+  const M = w.ext.mind!;
+  assert.ok(M.docs.length >= 5, `${M.docs.length} writings`);
+  const old = M.docs.filter((d) => w.tick - d.t > 240);
+  assert.ok(old.filter((d) => d.read.length).length >= old.length * 0.5, 'most writings find a reader');
+  for (const d of M.docs) assert.ok(!d.read.includes(d.by), 'no one is their own reader');
+  assert.ok(M.lore.some((l) => l.pass.some((p) => p.how === 'read')), 'ideas travel by the page');
+  assert.ok(M.docs.some((d) => d.k === 'treatise') && M.docs.some((d) => d.k === 'journal'));
+});

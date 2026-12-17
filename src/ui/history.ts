@@ -8,11 +8,12 @@ import { factionColor } from '../render/renderer';
 import { openModal } from './modals';
 import { esc, facLink, citLink, setLink } from './dom';
 import { emblem } from '../render/heraldry';
+import { ideasTab } from './mind';
 
 const CAT_ICON: Record<EventCat, string> = { birth: '👶', death: '⚰️', social: '💬', economy: '💰', politics: '👑', war: '⚔️', disaster: '🌪️', discovery: '💡', religion: '🔆', settlement: '🏘️', divine: '✨' };
 const yr = (t: number) => Math.floor(t / DAYS_PER_YEAR) + 1;
-type Tab = 'chronicle' | 'timeline' | 'wars' | 'realms' | 'legends' | 'search';
-const TABS: [Tab, string][] = [['chronicle', '📜 Chronicle'], ['timeline', '🕰️ Timeline'], ['wars', '⚔️ Wars'], ['realms', '👑 Realms'], ['legends', '🌟 Legends'], ['search', '🔎 Archive']];
+type Tab = 'chronicle' | 'timeline' | 'wars' | 'realms' | 'legends' | 'ideas' | 'search';
+const TABS: [Tab, string][] = [['chronicle', '📜 Chronicle'], ['timeline', '🕰️ Timeline'], ['wars', '⚔️ Wars'], ['realms', '👑 Realms'], ['legends', '🌟 Legends'], ['ideas', '💭 Ideas'], ['search', '🔎 Archive']];
 
 function evLine(e: WorldEvent, why = true) {
   return `<p class="ce imp${e.imp}" data-imp="${e.imp}" data-ev="${e.id}">${CAT_ICON[e.cat]} ${esc(e.txt)}${why && e.causes?.length ? ` <button class="why" data-why="${e.id}" title="Show the recorded causes">why?</button>` : ''}</p>`;
@@ -174,8 +175,8 @@ function runSearch(w: World, q: string): string {
 }
 
 // ─── dialog ─────────────────────────────────────────────────────────────────
-export function historyDialog(w: World, tab: Tab = 'chronicle') {
-  const render = (t: Tab) => (t === 'chronicle' ? chronicleTab(w) : t === 'timeline' ? timelineTab(w) : t === 'wars' ? warsTab(w) : t === 'realms' ? realmsTab(w) : t === 'legends' ? legendsTab(w) : searchTab());
+export function historyDialog(w: World, tab: Tab = 'chronicle', idea?: string) {
+  const render = (t: Tab) => (t === 'chronicle' ? chronicleTab(w) : t === 'timeline' ? timelineTab(w) : t === 'wars' ? warsTab(w) : t === 'realms' ? realmsTab(w) : t === 'legends' ? legendsTab(w) : t === 'ideas' ? ideasTab(w, idea) : searchTab());
   const m = openModal(`History of ${esc(w.settings.name)}`, `<div class="htabs">${TABS.map(([k, l]) => `<button data-htab="${k}" class="${k === tab ? 'on' : ''}">${l}</button>`).join('')}</div><div id="hbody">${render(tab)}</div>`, 'wide history');
   const body = m.querySelector('#hbody') as HTMLElement;
   const wire = (t: Tab) => {
@@ -188,6 +189,7 @@ export function historyDialog(w: World, tab: Tab = 'chronicle') {
     }
   };
   wire(tab);
+  if (idea) m.querySelector(`#idea-${idea.replace('.', '-')}`)?.scrollIntoView({ block: 'center' });
   m.addEventListener('click', (e) => {
     const el = e.target as HTMLElement;
     const tb = el.closest('[data-htab]') as HTMLElement | null;

@@ -1,4 +1,5 @@
 // ─── Menus, settings and the first steps of a new player ────────────────────
+import { cleanUrl, isLocal } from '../ai/provider';
 import type { World } from '../sim/world';
 import type { GameMode } from '../sim/types';
 import { esc } from './dom';
@@ -137,7 +138,7 @@ export function menuDialog(w: World, onPick: (k: MenuItem) => void) {
 }
 
 // ─── Settings ───────────────────────────────────────────────────────────────
-export function settingsDialog(s: Settings, onChange: (s: Settings) => void, extra: { testSound: () => void; tour?: () => void }) {
+export function settingsDialog(s: Settings, onChange: (s: Settings) => void, extra: { testSound: () => void; tour?: () => void; testModel: (url: string, model: string) => Promise<string>; modelState: () => string }) {
   const firstSteps = s.guided.length ? `<button data-sx="guided" title="Show the first steps of Mortal, Ruler and Director again">🧭 First steps again</button>` : '';
   const chk = (k: keyof Settings, label: string, sub = '') => `<label class="st-row"><span><b>${label}</b>${sub ? `<em class="small muted">${sub}</em>` : ''}</span><input type="checkbox" data-st="${k}" ${s[k] ? 'checked' : ''}></label>`;
   const rng = (k: keyof Settings, label: string) => `<label class="st-row"><span><b>${label}</b></span><input type="range" min="0" max="100" step="5" data-st="${k}" value="${Math.round((s[k] as number) * 100)}"><output>${Math.round((s[k] as number) * 100)}%</output></label>`;
@@ -160,6 +161,14 @@ export function settingsDialog(s: Settings, onChange: (s: Settings) => void, ext
       ${chk('askMode', 'Ask how to enter each new world')}
       <div class="actions">${extra.tour ? '<button data-sx="tour">🧭 Take the tour</button>' : ''}${firstSteps}<button data-sx="reset">Reset to defaults</button></div>
     </section>
+    <section class="st-wide"><h4>Minds</h4>
+      ${chk('minds', 'Speech above the map', 'what people say, when you are close enough to hear it')}
+      ${chk('llm', 'Language model (optional)', 'gives thoughts and talk better words; without one, the simulation uses its own')}
+      <label class="st-row"><span><b>Address</b><em class="small muted">llama.cpp, Ollama, LM Studio or anything that speaks their chat format</em></span><input type="text" data-st="llmUrl" value="${esc(s.llmUrl)}" spellcheck="false"></label>
+      <label class="st-row"><span><b>Model</b><em class="small muted">leave empty for the one the server has loaded</em></span><input type="text" data-st="llmModel" value="${esc(s.llmModel)}" spellcheck="false"></label>
+      <div class="actions"><button data-sx="model">🔌 Test the connection</button> <span class="small muted" id="st-model">${esc(extra.modelState())}</span></div>
+      <p class="small warn" id="st-far" ${isLocal(s.llmUrl) ? 'hidden' : ''}>This address is not on your own computer. What your citizens think and say, and what you type to them, would be sent there.</p>
+    </section>
   </div><p class="muted small">Settings are kept in this browser only.</p>`, 'narrow settings');
   m.addEventListener('input', (e) => {
     const el = (e.target as HTMLElement).closest('[data-st]') as HTMLInputElement | HTMLSelectElement | null;
@@ -168,6 +177,7 @@ export function settingsDialog(s: Settings, onChange: (s: Settings) => void, ext
     const next = { ...s } as Record<string, unknown>;
     if (el instanceof HTMLInputElement && el.type === 'checkbox') next[k] = el.checked;
     else if (el instanceof HTMLInputElement && el.type === 'range') { next[k] = +el.value / 100; (el.nextElementSibling as HTMLOutputElement).value = `${el.value}%`; }
+    else if (el instanceof HTMLInputElement && el.type === 'text') { const v = k === 'llmUrl' ? cleanUrl(el.value) : el.value.trim(); if (v === undefined) return; next[k] = v; if (k === 'llmUrl') (m.querySelector('#st-far') as HTMLElement).hidden = isLocal(v); }
     else next[k] = +el.value;
     s = next as unknown as Settings;
     onChange(s);
@@ -176,6 +186,7 @@ export function settingsDialog(s: Settings, onChange: (s: Settings) => void, ext
     const b = (e.target as HTMLElement).closest('[data-sx]') as HTMLElement | null;
     if (!b) return;
     if (b.dataset.sx === 'test') extra.testSound();
+    else if (b.dataset.sx === 'model') { const o = m.querySelector('#st-model') as HTMLElement; o.textContent = 'Asking…'; void extra.testModel(s.llmUrl, s.llmModel).then((t) => { o.textContent = t; }); }
     else if (b.dataset.sx === 'tour') { closeModal(); extra.tour?.(); }
     else if (b.dataset.sx === 'guided') { s = { ...s, guided: [] }; onChange(s); settingsDialog(s, onChange, extra); }
     else if (b.dataset.sx === 'reset') { const d = { ...defaults(), toured: s.toured, guided: s.guided }; onChange(d); settingsDialog(d, onChange, extra); }

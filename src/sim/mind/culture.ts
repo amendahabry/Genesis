@@ -119,7 +119,14 @@ export function letters(w: World, M: MindState, m: Mind, c: Citizen) {
     }
   }
   if ((w.tick + c.id) % 20 || !literate(w, c)) return;
-  const d = M.docs.find((x) => x.set === c.home && x.by !== c.id && !x.read.includes(c.id));
+  // of what lies unread: someone they trust, a subject they care for, something new, something others speak of
+  let d: Doc | undefined, top = -1;
+  for (const x of M.docs) {
+    if (x.set !== c.home || x.by === c.id || x.read.includes(c.id)) continue;
+    const topic = loreOf(M, x.lore[0])?.topic;
+    const v = (m.soc[x.by]?.trust ?? 0.4) + (topic ? m.love[topic] ?? 0 : 0) * 0.6 + Math.max(0, 1 - (w.tick - x.t) / (DAYS_PER_YEAR * 4)) * 0.6 + Math.min(4, x.read.length) * 0.08;
+    if (v > top) { top = v; d = x; }
+  }
   if (d && dice(M, (r) => r.chance(0.1 + c.traits.cur * 0.3))) { adopt(w, M, m, c, { k: 'read', doc: d.id, who: d.by, why: `${d.nm} left it for whoever would read it`, topic: loreOf(M, d.lore[0])?.topic }); return; }
   const own = M.docs.filter((x) => x.by === c.id);
   if (own.length < 6 && (!own.length || w.tick - own[own.length - 1].t > DAYS_PER_YEAR) && dice(M, (r) => r.chance(0.02 + m.val.knowledge * 0.06))) adopt(w, M, m, c, { k: 'write', why: 'so that it is not lost with me', topic: 'kin' });
@@ -143,7 +150,8 @@ function compose(w: World, M: MindState, m: Mind, c: Citizen): Doc {
   if (n) d.title += n === 1 ? ', again' : `, a ${['third', 'fourth', 'fifth', 'sixth'][n - 2] ?? 'further'} time`;
   const doc: Doc = { id: M.next++, ...d };
   M.docs.push(doc);
-  if (M.docs.length > CAP.docs) M.docs.shift();
+  // what no one opens is lost first, the oldest of it before the rest; never the page just written
+  if (M.docs.length > CAP.docs) { let k = 0; for (let i = 1; i < M.docs.length - 1; i++) if (M.docs[i].read.length < M.docs[k].read.length) k = i; M.docs.splice(k, 1); }
   const first = M.docs.length === 1;
   const e = w.log('discovery', first ? 3 : 2, `${c.name} ${c.surname} wrote “${doc.title}”${first ? ', the first writing anyone in the town had left for others' : ''}.`, { cit: c.id, set: c.home });
   e.mind = true;

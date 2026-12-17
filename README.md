@@ -2,7 +2,7 @@
 
 An autonomous civilization simulator that runs entirely in the browser. A world is generated procedurally, then left to its people: they farm, trade, marry, quarrel, pray, migrate, found towns and empires, wage war and invent things. Nobody tells them to. You watch, inspect anything, and nudge the world with natural or divine powers.
 
-No servers or AI APIs are involved. Everything is local, deterministic, seeded TypeScript.
+No servers or AI services are needed. The simulation is local, deterministic, seeded TypeScript. One town in a world can be given minds ([The Living Mind](docs/LIVING_MIND.md)); a language model can be connected to improve its wording, and is off by default.
 
 ## Run
 
@@ -11,7 +11,7 @@ npm install
 npm run dev        # http://localhost:5173
 npm run build      # static build in dist/ (works from any path)
 npm run headless -- 150 777 -v   # simulate 150 years of seed 777 in the terminal
-npm test           # 33 tests: determinism, saves, invariants, economy, people, politics, history, powers
+npm test           # the test suite
 node tools/browser-test.mjs <outdir> 20   # end-to-end browser smoke test + screenshots (needs Edge)
 ```
 
@@ -34,6 +34,7 @@ See [PROJECT_STATUS.md](PROJECT_STATUS.md) for every check, measured benchmarks,
   - Armies march, fight battles and conquer towns. Unhappy towns revolt or secede.
 - **Individuals**: fears, loves and lifelong dreams formed from what people lived through; schooling, careers and honours; homes and social class; crime, trials and punishment; biographies written only from recorded events; family trees.
 - **Statecraft**: ruling houses and succession laws, elections, power blocs, plots, coups, civil wars, independence movements, royal marriages, claims, trade pacts and espionage.
+- **Minds** (optional): in one settlement, up to 30 people perceive, remember, wonder, talk, argue, test ideas and change their minds and their plans because of it. Each knows only what they saw, learned or were told. Ideas spread, split and turn into schools, stories and writings, and you can trace every one to its source.
 - **Technology**: 28 discoveries across 6 eras. Research is driven by scholars and a faction's needs, and each discovery modifies production, health, war and more.
 
 Historic moments such as golden ages, collapses, new faiths and great battles are detected from what actually happens. None are scripted. Events record their causes, so the History dialog can answer "why?" with a chain of real, dated events.
@@ -49,7 +50,8 @@ Historic moments such as golden ages, collapses, new faiths and great battles ar
 - **Inspection**: click anything to inspect it, and follow links through people, towns and peoples.
 - **Time controls**: speed buttons, or keys `Space` and `1`–`5`.
 - **The map**: animated water, seasons, clouds and rain from the simulated weather; towns built in their era's style; caravans, marching armies, plague, famine and unrest visible on the map; smooth zoom.
-- **Dialogs**: the living-history feed; History (`C`: chronicle with causes, timeline, war records, realm histories, legends, search); People (`P`); charts, the technology tree and a diplomacy matrix.
+- **Minds**: a live feed of thoughts and talk, a Mind page for each thinking person, speech above the map, and **Talk**, where you ask, advise, teach, argue or request as whoever you are playing.
+- **Dialogs**: the living-history feed; History (`C`: chronicle with causes, timeline, war records, realm histories, legends, ideas, search); People (`P`); charts, the technology tree and a diplomacy matrix.
 - **New worlds**: presets (Peaceful Garden, Age of Strife, Ice Age, Cradle of Empires…), rulers' temper, climate, starting age, and shareable world codes that recreate a world exactly.
 - **Moments** (`Y`): the world is kept every 10 years; return to any moment to replay the same history, or intervene and branch it.
 - **Saving**: autosave plus named save slots in IndexedDB (gzipped), with `.genesis` file export and import.
@@ -69,8 +71,10 @@ src/sim      pure simulation, no DOM: runs in the browser or headless
   politics   diplomacy, war, succession, research, titles
   persona, crime, biography      individual lives
   statecraft, history            houses, laws, elections, plots; war records, realm histories
+  mind/                          minds: perception, memory, belief, talk, intentions, culture
   finance, worldcode             ledgers and business cycle; world codes and presets
   environment, tech, names (procedural languages), stats, powers, serialize
+src/ai       the optional language model: provider, queue, checks on what it returns
 src/render   Canvas 2D: cached terrain painter (incremental), atmosphere (water, seasons, weather), overlays, entities
 src/ui       vanilla-TS app shell, inspector panels, modals, charts, storage
 ```

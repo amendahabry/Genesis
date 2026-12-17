@@ -55,7 +55,8 @@ try {
 
   // 2. a first world: the welcome screen and the tour
   await page.click('#t-quick');
-  await wait(900);
+  await page.waitForSelector('.modal.welcome [data-wl]', { timeout: 15000 }).catch(() => {}); // the world is built first, however long that takes
+  await wait(200);
   const wl = await page.evaluate(() => ({ cards: [...document.querySelectorAll('.modal.welcome [data-wl]')].map((b) => b.dataset.wl), tour: document.querySelector('[data-wl-tour]')?.checked }));
   check(wl.cards.join() === 'god,observer,mortal,ruler,director' && wl.tour === true, 'a first world asks how to enter it, with the tour offered');
   await page.screenshot({ path: `${out}/p3-welcome.png` });
@@ -175,7 +176,8 @@ try {
   const contAfter = await page.$eval('#t-cont', (b) => b.textContent).catch(() => '');
   check(contAfter.includes('Continue'), 'the world saved on the way to the title screen can be continued after a reload');
   await page.click('#t-quick');
-  await wait(900);
+  await page.waitForSelector('.modal.welcome [data-wl]', { timeout: 15000 }).catch(() => {});
+  await wait(200);
   const wl2 = await page.evaluate(() => ({ open: !!document.querySelector('.modal.welcome'), tour: document.querySelector('[data-wl-tour]')?.checked }));
   check(wl2.open && wl2.tour === false, 'the next world asks again, but no longer offers the tour by default');
   await page.click('[data-wl="god"]');

@@ -40,6 +40,13 @@ import { historyDialog } from './history';
 import { newWorldDialog, saveLoadDialog, chartsDialog, techDialog, diplomacyDialog, peopleDialog, familyTreeDialog, dynastyDialog, helpDialog, modalOpen, closeModal } from './modals';
 import { saveSlot, loadSlot, listSlots, exportFile, gunzip } from './storage';
 import { fmt } from '../core/util';
+import { Speech, convDialog, mindFeed, mindFilters, mindPanel, mindTabs, mindTown, noFilter, refreshTurn, talkDialog, thoughtLine, type MindFilter } from './mind';
+import { awakenWorld } from '../sim/mind/tick';
+import { mindOf } from '../sim/mind/mind';
+import { submit } from '../sim/mind/record';
+import { Muse } from '../ai/muse';
+import { MindService } from '../ai/service';
+import { OpenAICompatible, cleanUrl } from '../ai/provider';
 import { PROF_LABEL } from '../sim/world';
 
 const SPEEDS = [0, 4, 12, 30, 80, 400]; // ticks (days) per second
@@ -106,6 +113,7 @@ export class App {
   running = false;
   gameMode: GameMode = 'god';
   lastHud = 0;
+  private mindSeen = -1;
   hudHtml = '';
   /** Id of the ended life whose death dialog was already shown. */
   mourned = -1;
@@ -116,6 +124,14 @@ export class App {
   sound = new Sound(this.settings, () => this.w);
   tour?: Tour;
   guide?: Guide;
+  /** The inspector's face for people whose minds are awake. */
+  citTab: 'life' | 'mind' = 'life';
+  feedTab: 'history' | 'minds' = 'history';
+  mindFilter: MindFilter = noFilter();
+  speech?: Speech;
+  /** The language model at work, when one is switched on and this world has minds. */
+  muse?: Muse;
+  private museKey = '';
 
   async boot() {
     this.buildStatic();
@@ -208,11 +224,77 @@ export class App {
     this.sound.apply(s);
     document.body.classList.toggle('reduce-motion', s.reduceMotion);
     if (this.r) this.r.instant = s.reduceMotion;
+    if (this.speech) { this.speech.enabled = s.minds; }
+    this.wakeMuse();
     const lp = document.getElementById('ly-pause') as HTMLInputElement | null;
     if (lp) lp.checked = s.pauseOnWar;
   }
   openSettings() {
-    settingsDialog(this.settings, (s) => this.applySettings(s), { testSound: () => { this.sound.unlock(); this.sound.sfx('crown'); }, tour: this.w ? () => this.startTour() : undefined });
+    settingsDialog(this.settings, (s) => this.applySettings(s), { testSound: () => { this.sound.unlock(); this.sound.sfx('crown'); }, tour: this.w ? () => this.startTour() : undefined, testModel: (u, m) => this.testModel(u, m), modelState: () => this.modelState() });
+  }
+
+  // ─── minds ──────────────────────────────────────────────────────────────
+  /** Start or stop the language model's part, following the settings and the world. */
+  wakeMuse(anew = false) {
+    const s = this.settings, key = s.llm && this.w?.ext.mind ? `${s.llmUrl} ${s.llmModel}` : '';
+    if (key === this.museKey && !anew) return;
+    this.museKey = key;
+    this.muse?.close();
+    this.muse = undefined;
+    if (!key) return;
+    this.muse = new Muse(this.w, new MindService(new OpenAICompatible(s.llmUrl, s.llmModel)), (r, a) => {
+      if (!a.ok) return;
+      if (a.conv) refreshTurn(this.w, a.conv);
+      this.feedDirty = this.insDirty = true;
+      void r;
+    });
+  }
+  async testModel(url: string, model: string): Promise<string> {
+    const u = cleanUrl(url);
+    if (!u) return 'That is not an address.';
+    try { return `Connected: ${await new OpenAICompatible(u, model).probe(AbortSignal.timeout(6000))}`; } catch (e) { return `No answer (${e instanceof Error ? e.message : 'unknown'}). The simulation’s own words are used.`; }
+  }
+  modelState(): string {
+    if (!this.settings.llm) return 'Off. The simulation uses its own words.';
+    if (!this.muse) return this.w ? 'On, but no one in this world thinks yet.' : 'On.';
+    const s = this.muse.service.stats;
+    return `${s.ok} pieces accepted, ${s.refused} refused, ${s.failed} failed${s.calls ? `; about ${(s.meanMs / 1000).toFixed(1)} s each` : ''}${s.lastError && s.state === 'resting' ? `. Resting: ${s.lastError}` : ''}`;
+  }
+  openTalk(id: number) {
+    if (!mindOf(this.w, id)) return;
+    talkDialog({
+      w: this.w, mode: this.gameMode,
+      say: (s) => {
+        if (this.hold) return { ok: false, why: 'A moment is being kept… try again in an instant.' };
+        const r = submit(this.w, { k: 'say', say: s });
+        this.feedDirty = this.insDirty = true;
+        return r;
+      },
+      understand: this.muse ? (from, to, txt) => this.muse!.understand(from, to, txt) : undefined,
+      after: (v) => this.muse?.reword(v, 'player'),
+    }, id);
+  }
+  awaken(set: number) {
+    if (this.hold || this.w.ext.mind) return;
+    if (this.w.midTick) this.w.finishTick();
+    const M = awakenWorld(this.w, 24, set);
+    if (!M) return;
+    toast(`💭 ${M.minds.length} minds wake in ${esc(this.w.sById.get(set)!.name)}`);
+    this.speech?.reset(this.w);
+    this.wakeMuse();
+    this.setFeedTab('minds');
+    this.insDirty = true;
+  }
+  setFeedTab(t: 'history' | 'minds') {
+    this.feedTab = t;
+    document.querySelectorAll('[data-feed]').forEach((b) => b.classList.toggle('on', (b as HTMLElement).dataset.feed === t));
+    $('#feed').classList.toggle('minds', t === 'minds');
+    this.renderFeedFilters();
+    $('#feedlist').scrollTop = 0;
+    this.feedDirty = true;
+  }
+  renderFeedFilters() {
+    $('#feedfilters').innerHTML = this.feedTab === 'minds' ? (this.w ? mindFilters(this.w, this.mindFilter) : '') : FEED_FILTERS.map((f) => `<button data-ff="${f.id}" class="${f.id === this.feedFilter ? 'on' : ''}">${f.label}</button>`).join('');
   }
   openMenu() {
     if (!this.w) return;
@@ -324,6 +406,13 @@ export class App {
     else this.director.setWorld();
     if (!this.guide) this.guide = new Guide($('#mapwrap'), (m, how) => this.guideEnded(m, how));
     else this.guide.stop();
+    if (!this.speech) { this.speech = new Speech($('#mapwrap')); this.speech.enabled = this.settings.minds; }
+    this.speech.reset(w);
+    this.citTab = 'life';
+    this.mindFilter = noFilter();
+    this.setFeedTab(w.ext.mind ? 'minds' : 'history');
+    this.wakeMuse(true);
+    this.mindSeen = -1;
     w.onEvent = (e) => this.onEvent(e);
     this.sel = { kind: 'world' };
     this.back = [];
@@ -542,8 +631,12 @@ export class App {
     });
     $('#layers').innerHTML = `<label><input type="checkbox" id="ly-cit" checked> Citizens</label><label><input type="checkbox" id="ly-lab" checked> Labels</label><label><input type="checkbox" id="ly-rt" checked> Trade routes</label><label><input type="checkbox" id="ly-wx" checked> Weather</label><label><input type="checkbox" id="ly-pause"${this.settings.pauseOnWar ? ' checked' : ''}> Pause on wars</label>`;
     $('#ly-pause').addEventListener('change', (e) => this.applySettings({ ...this.settings, pauseOnWar: (e.target as HTMLInputElement).checked }));
-    $('#feedfilters').innerHTML = FEED_FILTERS.map((f) => `<button data-ff="${f.id}" class="${f.id === 'all' ? 'on' : ''}">${f.label}</button>`).join('');
+    this.renderFeedFilters();
+    document.querySelector('.feedhead h4')!.addEventListener('click', (e) => { const b = (e.target as HTMLElement).closest('[data-feed]') as HTMLElement | null; if (b) this.setFeedTab(b.dataset.feed as 'history' | 'minds'); });
+    $('#feedfilters').addEventListener('change', (e) => { const s = (e.target as HTMLElement).closest('[data-mf]') as HTMLSelectElement | null; if (s) { this.mindFilter = { ...this.mindFilter, [s.dataset.mf!]: s.value }; $('#feedlist').scrollTop = 0; this.feedDirty = true; } });
     $('#feedfilters').addEventListener('click', (e) => {
+      const k = (e.target as HTMLElement).closest('[data-mk]') as HTMLElement | null;
+      if (k) { this.mindFilter.kind = k.dataset.mk as MindFilter['kind']; this.renderFeedFilters(); $('#feedlist').scrollTop = 0; this.feedDirty = true; return; }
       const b = (e.target as HTMLElement).closest('[data-ff]') as HTMLElement | null;
       if (!b) return;
       this.feedFilter = b.dataset.ff!;
@@ -654,6 +747,16 @@ export class App {
     });
     // entity links anywhere
     document.addEventListener('click', (e) => {
+      const mt = (e.target as HTMLElement).closest('[data-conv],[data-idea],[data-mcit],[data-mfeed],[data-mtab]') as HTMLElement | null;
+      if (mt && this.w && !(e.target as HTMLElement).closest('[data-cit]')) {
+        const d = mt.dataset;
+        if (d.conv) convDialog(this.w, +d.conv);
+        else if (d.idea) historyDialog(this.w, 'ideas', d.idea);
+        else if (d.mtab) { this.citTab = d.mtab as 'life' | 'mind'; this.renderInspector(true); }
+        else if (d.mcit) { this.citTab = 'mind'; this.select({ kind: 'citizen', id: +d.mcit }, true); }
+        else if (d.mfeed) { this.mindFilter = { ...noFilter(), who: d.mfeed }; this.setFeedTab('minds'); $('#feedlist').scrollTop = 0; }
+        return;
+      }
       const a = (e.target as HTMLElement).closest('[data-cit],[data-set],[data-fac],[data-ev],[data-dyn]') as HTMLElement | null;
       if (!a || !this.w) return;
       if (a.dataset.dyn) { dynastyDialog(this.w, +a.dataset.dyn); return; }
@@ -683,7 +786,7 @@ export class App {
       }
       if (wb?.dataset.wact === 'moments') { this.open('moments'); return; }
       const tb = (e.target as HTMLElement).closest('[data-sact]') as HTMLElement | null;
-      if (tb && this.sel.kind === 'settlement') { if (tb.dataset.sact === 'town') this.openTown(this.sel.id); return; }
+      if (tb && this.sel.kind === 'settlement') { if (tb.dataset.sact === 'town') this.openTown(this.sel.id); else if (tb.dataset.sact === 'awaken') this.awaken(this.sel.id); return; }
       const fb = (e.target as HTMLElement).closest('[data-fact]') as HTMLElement | null;
       if (fb && this.sel.kind === 'faction') {
         const f = this.w.fById.get(this.sel.id);
@@ -702,6 +805,7 @@ export class App {
         return;
       }
       if (b.dataset.act === 'tree') { familyTreeDialog(this.w, id); return; }
+      if (b.dataset.act === 'talk') { this.openTalk(id); return; }
       const c = this.w.cById.get(id);
       if (!c) return;
       if (b.dataset.act === 'live') { this.liveAs(c); return; }
@@ -938,14 +1042,16 @@ export class App {
     const s = this.sel;
     if (s.kind === 'settlement') {
       const st = w.sById.get(s.id);
-      if (st) { html = settlementPanel(w, st); crumb = 'Settlement'; }
+      if (st) { html = settlementPanel(w, st).replace('<section class="sec">', () => `${mindTown(w, st)}<section class="sec">`); crumb = 'Settlement'; }
       else { html = `<p class="muted">This settlement no longer exists.</p>`; }
     } else if (s.kind === 'citizen') {
       const c = w.cById.get(s.id);
-      if (c) { html = citizenPanel(w, c); crumb = 'Citizen'; }
+      const tabs = mindTabs(w, s.id, this.citTab);
+      if (tabs && this.citTab === 'mind') { html = tabs + mindPanel(w, s.id); crumb = 'Mind'; }
+      else if (c) { html = tabs + thoughtLine(w, c) + citizenPanel(w, c); crumb = 'Citizen'; }
       else {
         const a = w.archive.get(s.id);
-        html = a ? deadPanel(w, a) : '<p class="muted">Forgotten by history.</p>';
+        html = a ? tabs + deadPanel(w, a) : '<p class="muted">Forgotten by history.</p>';
         crumb = 'In memoriam';
         this.follow = false;
       }
@@ -988,6 +1094,13 @@ export class App {
   }
 
   renderFeed() {
+    if (this.feedTab === 'minds') {
+      const list = $('#feedlist');
+      // a list being read is left where it is
+      if (list.scrollTop < 8) list.innerHTML = mindFeed(this.w, this.mindFilter);
+      this.feedDirty = false;
+      return;
+    }
     const minor = ($('#feed-minor') as HTMLInputElement).checked;
     const f = FEED_FILTERS.find((x) => x.id === this.feedFilter)!;
     const out: string[] = [];
@@ -1138,7 +1251,7 @@ export class App {
       this.acc -= n;
       if (this.acc > 4) this.acc = 4; // can't keep up: run slower rather than spiral
       this.tpsCount += n;
-      if (n) this.insDirty = true;
+      if (n) { this.insDirty = true; if (this.feedTab === 'minds') this.feedDirty = true; }
     } else this.simMs *= 0.9; // paused: the simulation costs nothing
     if (t - this.tpsTime > 1000) { this.tps = Math.round((this.tpsCount * 1000) / (t - this.tpsTime)); this.tpsCount = 0; this.tpsTime = t; }
     // camera keys & follow
@@ -1164,8 +1277,17 @@ export class App {
       if (this.titleFlight) { titleCaption(this.w, this.titleFlight.apply(this.r, t, this.settings.reduceMotion)); this.r.clampCam(); }
       this.r.running = this.speed > 0;
       this.r.draw(t);
+      this.speech?.frame(this.w, this.r, t, this.follows(), this.speed);
+    }
+    if (this.muse && !this.hold) {
+      const watch = this.muse.watch;
+      watch.clear(); for (const id of this.follows()) watch.add(id); if (this.sel.kind === 'citizen') watch.add(this.sel.id);
+      this.muse.update();
     }
     if (t - this.lastTop > 200) {
+      // who can be chosen in the feed's filters changes as minds wake and die
+      const n = this.w.ext.mind?.minds.length ?? 0;
+      if (n !== this.mindSeen) { this.mindSeen = n; if (this.feedTab === 'minds' && !$('#feedfilters').contains(document.activeElement)) this.renderFeedFilters(); }
       this.renderTop();
       this.r.drawMinimap($('#minimap') as HTMLCanvasElement);
       this.clock?.update(this.r);
