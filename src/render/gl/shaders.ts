@@ -69,6 +69,70 @@ varying float vAO;
 
 vec3 gAlbedo; float gRough; float gBump; float gWet;
 float gCoast;
+vec3 gTexN; float gTexDetail;
+
+#ifdef TEX_LAYERS
+// The real ground textures (public/assets/terrain, see assets.ts): layers of a texture array, each sampled at two
+// scales (a fine one up close, a coarse one farther off) and, against visible tiling, twice per scale: the second
+// sample turned and shifted, the two blended through large-scale noise.
+uniform highp sampler2DArray uTexAlb;   // rgb albedo
+uniform highp sampler2DArray uTexNrr;   // rg normal x, y; b roughness
+uniform vec3 uTexMean[8];               // each layer's mean colour
+uniform float uTexTint;                 // how far the land's own colour tints the textures
+uniform float uAntiTile;                // 1: two samples per scale
+uniform float uWetness;                 // rain where the view is (0 dry, 1 soaked)
+uniform float uSnowCover;               // fresh snow from the weather now falling
+uniform vec4 uVillages[8];               // detailed villages (x, z, radius): their own lanes replace the road lines
+const float L_GRASS = 0.0, L_DRY = 1.0, L_DIRT = 2.0, L_SOIL = 3.0, L_ROCK = 4.0, L_FOREST = 5.0, L_SAND = 6.0, L_SNOW = 7.0;
+const mat2 TURN = mat2(0.7986, 0.6018, -0.6018, 0.7986);
+float gFine; // 1 where the fine scale is shown, 0 where the coarse
+float gTileMix;
+// one layer at one scale: albedo (rgb) with its height (a, from brightness), and normal-roughness
+void texSample(float L, vec2 uv, out vec4 alb, out vec3 nrr) {
+  vec3 a = texture(uTexAlb, vec3(uv, L)).rgb;
+  vec3 n = texture(uTexNrr, vec3(uv, L)).rgb;
+  if (uAntiTile > 0.5) {
+    vec2 uv2 = TURN * uv * 0.83 + vec2(0.37, 0.71);
+    vec3 a2 = texture(uTexAlb, vec3(uv2, L)).rgb;
+    vec3 n2 = texture(uTexNrr, vec3(uv2, L)).rgb;
+    // the second sample's normal is turned back into the first's frame
+    vec2 nb = (n2.rg * 2.0 - 1.0) * TURN;
+    a = mix(a, a2, gTileMix); n = vec3(mix(n.rg, nb * 0.5 + 0.5, gTileMix), mix(n.b, n2.b, gTileMix));
+  }
+  alb = vec4(a, dot(a, vec3(0.3, 0.5, 0.2)));
+  nrr = n;
+}
+// a layer at the scale the view needs (the fine scale fades into the coarse one with distance)
+void texLayer(float L, vec2 P, out vec4 alb, out vec3 nrr) {
+  vec4 a1, a2; vec3 n1, n2;
+  float s = L == L_ROCK ? 0.5 : 1.0;
+  if (gFine > 0.001) texSample(L, P * 18.0 * s, a1, n1);
+  if (gFine < 0.999) texSample(L, P * 4.5 * s, a2, n2);
+  if (gFine >= 0.999) { alb = a1; nrr = n1; }
+  else if (gFine <= 0.001) { alb = a2; nrr = n2; }
+  else { alb = mix(a2, a1, gFine); nrr = mix(n2, n1, gFine); }
+}
+// rock on steep ground: projected along the axis the surface faces most (triplanar), so cliffs are not smeared
+void rockLayer(vec2 P, float elev, out vec4 alb, out vec3 nrr) {
+  vec3 w = pow(abs(vWNormal), vec3(4.0)); w /= (w.x + w.y + w.z);
+  vec4 ax, ay, az; vec3 nx, ny, nz;
+  texLayer(L_ROCK, P, ay, ny);
+  alb = ay * w.y; nrr = ny * w.y;
+  if (w.x > 0.02) { texLayer(L_ROCK, vec2(P.y, elev), ax, nx); alb += ax * w.x; nrr += nx * w.x; }
+  if (w.z > 0.02) { texLayer(L_ROCK, vec2(P.x, elev), az, nz); alb += az * w.z; nrr += nz * w.z; }
+}
+// one layer laid over what is under it, by its weight; the edge follows the textures' heights (stones and tufts
+// stand above the soil), so layers meet in natural, ragged lines rather than smooth fades
+vec4 tAlb; vec3 tNrr; vec3 tMean;
+void over(float L, float wgt, vec2 P, float elev) {
+  if (wgt < 0.004) return;
+  vec4 a; vec3 n;
+  if (L == L_ROCK) rockLayer(P, elev, a, n); else texLayer(L, P, a, n);
+  float k = smoothstep(0.0, 1.0, clamp((wgt * 1.7 - 0.35) + (a.a - tAlb.a) * 1.4, 0.0, 1.0));
+  k = max(k, smoothstep(0.85, 1.0, wgt));
+  tAlb = mix(tAlb, a, k); tNrr = mix(tNrr, n, k); tMean = mix(tMean, uTexMean[int(L)], k);
+}
+#endif
 
 ivec4 realmTexel(ivec2 c) { c = clamp(c, ivec2(0), ivec2(uMapSize) - 1); return ivec4(texelFetch(uRealm, c, 0) * 255.0 + 0.5); }
 
@@ -229,8 +293,13 @@ void terrainMaterial(float faceDir) {
     float ripple = sin(dot(P, vec2(0.8, 0.6)) * 26.0 + dMid.r * 12.0) * (1.0 - smoothstep(0.2, 0.5, fwidth(P.x * 26.0)));
     bump += wDesert * ripple * 0.006;
   }
+  // inside a detailed village the lanes, yards and greens are its own (village.ts): no fields or road lines there
+  float inVillage = 0.0;
+#ifdef TEX_LAYERS
+  for (int i = 0; i < 8; i++) { vec4 v = uVillages[i]; if (v.z > 0.0) inVillage = max(inVillage, 1.0 - smoothstep(v.z * 0.8, v.z * 1.08, length(P - v.xy) + (dMid.r - 0.5) * 0.25)); }
+#endif
   // fields
-  float cult = td.b;
+  float cult = td.b * (1.0 - inVillage);
 #ifdef NO_FIELDS
   float fieldW = 0.0;
 #else
@@ -304,12 +373,13 @@ void terrainMaterial(float faceDir) {
   }
   // ground worn bare where many people pass
   float worn = smoothstep(0.45, 0.9, td.a + (dFine.r - 0.5) * 0.3) * step(0.0, elev);
+  worn *= 1.0 - inVillage;
   vec3 roadC = mix(srgb(vec3(0.56, 0.47, 0.34)), srgb(vec3(0.66, 0.57, 0.42)), dMicro.b * 0.6 + dFine.g * 0.4);
   ground = mix(ground, mix(ground, roadC, 0.6), worn * 0.35);
   // roads: paths of packed earth between road tiles, wandering a little, with wheel ruts close up
   vec3 rn = roadNet(P + (dMid.gb - 0.5) * 0.14);
   float aaR = max(fwidth(rn.x), 1e-4);
-  float road = (1.0 - smoothstep(-aaR, aaR, rn.x)) * step(0.0, elev);
+  float road = (1.0 - smoothstep(-aaR, aaR, rn.x)) * step(0.0, elev) * (1.0 - inVillage);
   // a road thinner than a pixel fades rather than shimmering
   road *= smoothstep(0.3, 1.2, rn.z * 2.0 / aaR * 0.5);
   if (road > 0.001) {
@@ -344,6 +414,51 @@ void terrainMaterial(float faceDir) {
   ground = mix(ground, snowC, snow);
   rough = mix(rough, 0.6, snow);
   bump = mix(bump, bump * 0.4, snow);
+  gTexN = vWNormal; gTexDetail = 0.0;
+#ifdef TEX_LAYERS
+  // the real ground, near the view: chosen by the same masks as the colours above, tinted by them
+  {
+    float foot = length(uCamPos - vWPos) / max(uPxK, 1.0);  // tiles per pixel here
+    float texW = 1.0 - smoothstep(1.0 / 9.0, 1.0 / 4.5, foot * 4.5);  // the coarse repeat (9 m) at least 4.5 to 9 px
+    gFine = 1.0 - smoothstep(1.0 / 96.0, 1.0 / 40.0, foot * 18.0);   // the fine repeat (2 m) at least 40 to 96 px
+    gTileMix = smoothstep(0.35, 0.65, dBig.g * 0.7 + dMid.b * 0.3);
+    if (texW > 0.003 && elev > -0.04) {
+      float moist = cd.r;
+      float dry = clamp(smoothstep(0.42, 0.22, moist) + wDesert + smoothstep(0.35, 0.6, slope) * 0.5, 0.0, 1.0);
+      texLayer(L_GRASS, P, tAlb, tNrr); tMean = uTexMean[0];
+      over(L_DRY, dry, P, elev);
+      over(L_FOREST, cover * g3 * 0.95, P, elev);
+      over(L_SOIL, fieldW * (1.0 - uSeason.y * 0.35), P, elev);
+      float dirt = max(max(road, worn * 0.55), (1.0 - smoothstep(-0.05, 0.25, rs)) * 0.7);
+      over(L_DIRT, dirt, P, elev);
+      over(L_SAND, max(shore * (0.35 + 0.65 * max(wBeach, 1.0 - cover)) * (1.0 - fieldW), wDesert), P, elev);
+      over(L_ROCK, rockW, P, elev);
+      // fresh snow from the weather settles on level ground first
+      float fresh = uSnowCover * smoothstep(0.35, 0.1, slope) * smoothstep(0.3, 0.6, uSnowCover + dMid.r * 0.5);
+      over(L_SNOW, max(snow, fresh), P, elev);
+      // the land's colour (biome, season, field strips, realm-free) tints the texture, keeping its detail
+      // (the texture's variation about its own mean, mostly in brightness, applied to the land's colour)
+      vec3 det = tAlb.rgb / max(tMean, vec3(0.02));
+      det = clamp(mix(vec3(dot(det, vec3(0.2126, 0.7152, 0.0722))), det, 0.55), vec3(0.3), vec3(2.2));
+      vec3 tc = mix(tAlb.rgb, ground * det, uTexTint);
+      // wet ground darkens and shines; water gathers in hollows on level ground
+      float wetK = uWetness * (1.0 - max(snow, fresh));
+      float puddle = wetK * smoothstep(0.6, 0.7, dMid.g + (1.0 - tAlb.a) * 0.35) * smoothstep(0.1, 0.03, slope);
+      tc *= 1.0 - 0.32 * wetK;
+      tc = mix(tc, tc * 0.55, puddle);
+      ground = mix(ground, tc, texW);
+      rough = mix(rough, mix(tNrr.b, 0.35, wetK * 0.7), texW);
+      rough = mix(rough, 0.05, puddle * texW);
+      wet = max(wet, max(wetK * 0.5, puddle) * texW);
+      vec2 nxy = (tNrr.rg * 2.0 - 1.0) * (1.0 - puddle);
+      vec3 N = vWNormal;
+      vec3 Tg = normalize(vec3(1.0, 0.0, 0.0) - N * N.x), Bg = normalize(vec3(0.0, 0.0, 1.0) - N * N.z);
+      gTexN = normalize(Tg * nxy.x + Bg * nxy.y + N * sqrt(max(0.0, 1.0 - dot(nxy, nxy))));
+      gTexDetail = texW;
+      bump *= 1.0 - texW * 0.8;
+    }
+  }
+#endif
   // realms and the map mode's colours lie over the land (on land only: the sea has its own shader)
   float onLand = step(0.0, elev);
   ground = mix(ground, realm.rgb, realm.a * onLand);
@@ -358,7 +473,7 @@ void terrainMaterial(float faceDir) {
 `;
 
 /** Terrain layers that can be left out (lower quality presets, and profiling). */
-export const TERRAIN_FLAGS = { noRealm: false, noFields: false, noCanopy: false, noWarp: false, noBump: false, noRock: false };
+export const TERRAIN_FLAGS = { noRealm: false, noFields: false, noCanopy: false, noWarp: false, noBump: false, noRock: false, texLayers: false };
 
 function patchTerrain(mat: THREE.MeshStandardMaterial | THREE.MeshLambertMaterial, uniforms: Record<string, THREE.IUniform>) {
   mat.onBeforeCompile = (sh) => {
@@ -372,10 +487,10 @@ function patchTerrain(mat: THREE.MeshStandardMaterial | THREE.MeshLambertMateria
       .replace('#include <common>', '#include <common>\n' + TERRAIN_FRAG_PARS)
       .replace('#include <map_fragment>', 'terrainMaterial(gl_FrontFacing ? 1.0 : -1.0);\n  diffuseColor.rgb = gAlbedo;')
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = gRough;')
-      .replace('#include <normal_fragment_maps>', '#ifndef NO_BUMP\n normal = bumpNormal(normal, gBump, faceDirection);\n#endif')
+      .replace('#include <normal_fragment_maps>', 'if (gTexDetail > 0.0) normal = normalize(mix(normal, normalize(mat3(viewMatrix) * gTexN), gTexDetail));\n#ifndef NO_BUMP\n normal = bumpNormal(normal, gBump, faceDirection);\n#endif')
       .replace('#include <aomap_fragment>', 'reflectedLight.indirectDiffuse *= vAO; reflectedLight.indirectSpecular *= vAO; reflectedLight.directDiffuse *= mix(1.0, vAO, 0.35);');
   };
-  mat.customProgramCacheKey = () => 'genesis-terrain-4' + JSON.stringify(TERRAIN_FLAGS);
+  mat.customProgramCacheKey = () => 'genesis-terrain-5' + JSON.stringify(TERRAIN_FLAGS);
 }
 
 // ─── water ──────────────────────────────────────────────────────────────────

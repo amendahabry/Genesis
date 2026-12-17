@@ -27,10 +27,15 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { BokehPass } from 'three/examples/jsm/postprocessing/BokehPass.js';
 import { makeDetailTexture, WorldData, BIOME_PALETTE, CANOPY } from './textures';
 import { loadGfx, type Gfx } from './quality';
+import { loadAssets, assets, type AssetSet } from './assets';
+import { Village } from './village';
+import { Flora } from './flora';
 
 const FOV = 30;
 /** The steepest the camera leans, at street level (degrees from straight down). */
 const TILT_MAX = 52;
+/** The tilt at the closest zoom, among the houses. */
+const TILT_STREET = 68;
 
 /** One WebGL context and canvas for the page, reused by every world (browsers allow only a few contexts). */
 let shared: { gl: THREE.WebGLRenderer; canvas: HTMLCanvasElement; detail: THREE.DataTexture; env: THREE.Texture; antialias: boolean } | null = null;
@@ -80,7 +85,7 @@ const smoothstep = (a: number, b: number, x: number) => { const t = Math.max(0, 
 
 export class GlRenderer extends Renderer {
   override engine = 'webgl' as const;
-  override maxZoom = 220;
+  override maxZoom = 1600;
   gfx: Gfx;
   gl: THREE.WebGLRenderer;
   glCanvas: HTMLCanvasElement;
@@ -129,8 +134,21 @@ export class GlRenderer extends Renderer {
   private elevVersion = -1;
   private ray = new THREE.Raycaster();
   private v = new THREE.Vector3();
-  /** Frame statistics for the benchmarks: the render call's CPU time, draw calls, triangles, and the render scale in use. */
-  stats = { gpuMs: 0, calls: 0, triangles: 0, scale: 1 };
+  /**
+   * Frame statistics for the benchmarks: the render call's CPU time, draw calls, triangles, the render scale in use,
+   * and the size of the picture actually drawn (the drawing buffer, in pixels: the internal resolution).
+   */
+  stats = { gpuMs: 0, calls: 0, triangles: 0, scale: 1, width: 0, height: 0 };
+  /** The detailed villages (the first eras up close), once the asset library has loaded. */
+  village: Village | null = null;
+  /** The ground cover near the view (grass, crops, bushes, stones), once the asset library has loaded. */
+  flora: Flora | null = null;
+  /** The asset library in use (null until loaded, or when the preset uses none). */
+  private lib: AssetSet | null = null;
+  private libWanted = 0;
+  private libLoading: Promise<unknown> | null = null;
+  private libEnv: THREE.Texture | null = null;
+  private villageVersion = -1;
   /** Dynamic resolution: the share of the set render scale in use now, and what it has learned. */
   private dyn = { k: 1, last: 0, frames: [] as number[], calmSince: 0, failedAt: 2, retryAt: 0 };
 
@@ -195,6 +213,15 @@ export class GlRenderer extends Renderer {
       uPalA: { value: BIOME_PALETTE.map((p) => col(p[0])) },
       uPalB: { value: BIOME_PALETTE.map((p) => col(p[1])) },
       uCanopy: { value: BIOME_PALETTE.map((_, i) => col(CANOPY[i] ?? '#3d6030')) },
+      // the terrain's texture layers (assets.ts), placeholders until the library loads
+      uTexAlb: { value: emptyArray() },
+      uTexNrr: { value: emptyArray() },
+      uTexMean: { value: Array.from({ length: 8 }, () => new THREE.Vector3(0.5, 0.5, 0.5)) },
+      uTexTint: { value: 0.75 },
+      uAntiTile: { value: 1 },
+      uWetness: { value: 0 },
+      uSnowCover: { value: 0 },
+      uVillages: { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, 0, 0)) },
     };
     const tMat = terrainMaterial(this.uniforms, this.gfx.pbrTerrain);
     if (this.gfx.pbrTerrain) (tMat as THREE.MeshStandardMaterial).envMap = sh.env;
@@ -247,6 +274,69 @@ export class GlRenderer extends Renderer {
     this.scene.background = new THREE.Color('#0c2235');
     this.camera.up.set(0, 0, -1); // north is up the screen
     this.elevVersion = w.terrainVersion;
+    this.sun.shadow.radius = this.gfx.softShadows ? 2.5 : 1;
+    this.uniforms.uAntiTile.value = this.gfx.detail >= 0.7 ? 1 : 0;
+    this.useAssets();
+  }
+
+  /**
+   * Loads the asset library at the preset's size (none on Low) and, when it arrives, puts it to use: the terrain's
+   * texture layers, the sky's light (HDRI) and the detailed villages.
+   */
+  private useAssets() {
+    const want = this.gfx.assets;
+    if (want === this.libWanted && (this.lib || this.libLoading)) return;
+    this.libWanted = want;
+    if (!want) { this.dropAssets(); return; }
+    const an = Math.min(this.gfx.anisotropy, this.gl.capabilities.getMaxAnisotropy());
+    const p = this.libLoading = loadAssets(want, an).then((A) => {
+      if (this.libLoading !== p) return;
+      this.libLoading = null;
+      if (!A || this.disposed) return;
+      this.dropAssets();
+      this.lib = A;
+      const u = this.uniforms;
+      u.uTexAlb.value = A.terrainAlb;
+      u.uTexNrr.value = A.terrainNrr;
+      (u.uTexMean.value as THREE.Vector3[]).forEach((v, i) => v.copy(A.terrainMean[i]));
+      if (A.env) {
+        const pm = new THREE.PMREMGenerator(this.gl);
+        this.libEnv = pm.fromEquirectangular(A.env).texture;
+        pm.dispose();
+        this.setEnvironment(this.libEnv);
+      }
+      this.setTerrainFlags({ texLayers: true });
+      this.forest.setDetail(A, 150 / Math.max(0.35, this.gfx.detail));
+      this.village = new Village(this.w, this.el, A, this.uniforms, this.gfx.shadows);
+      this.towns.detailed = this.village;
+      this.scene.add(this.village.group);
+      this.flora = new Flora(this.w, this.el, A, this.uniforms, this.forest.uniforms.uWind, this.gfx.shadows);
+      const v = this.village;
+      this.flora.blocked = (x, z) => v.blocked(x, z);
+      this.flora.inTown = (x, z) => v.rings(x, z, 1).some(([rx, rz, rr]) => Math.hypot(x - rx, z - rz) < rr + 0.1);
+      this.scene.add(this.flora.group);
+    });
+  }
+
+  private disposed = false;
+
+  private dropAssets() {
+    if (this.village) { this.scene.remove(this.village.group); this.village.dispose(); this.village = null; }
+    this.forest.setDetail(null, 0);
+    if (this.flora) { this.scene.remove(this.flora.group); this.flora.dispose(); this.flora = null; }
+    this.towns.detailed = null;
+    this.towns.syncDetailed();
+    if (this.lib) this.setTerrainFlags({ texLayers: false });
+    if (this.libEnv) { this.setEnvironment(shared!.env); this.libEnv.dispose(); this.libEnv = null; }
+    this.lib = null;
+  }
+
+  /** The sky's light for every physically based material (terrain, water, rivers). */
+  private setEnvironment(env: THREE.Texture) {
+    this.scene.environment = env;
+    for (const m of [this.water.material, this.rivers.material, ...this.terrainMesh.group.children.map((c) => (c as THREE.Mesh).material)] as THREE.Material[]) {
+      if (m instanceof THREE.MeshStandardMaterial) { m.envMap = env; m.needsUpdate = true; }
+    }
   }
 
   /** The ground's elevation over the whole map, two samples per tile: for the water's depth and fast lookups. */
@@ -385,6 +475,11 @@ export class GlRenderer extends Renderer {
       this.sun.shadow.map = null;
     }
     this.terrainMesh.maxLod = g.terrainLod;
+    this.village?.setShadows(g.shadows);
+    this.flora?.setShadows(g.shadows);
+    this.useAssets();
+    this.sun.shadow.radius = g.softShadows ? 2.5 : 1; // a soft penumbra (PCF over a wider disc)
+    this.uniforms.uAntiTile.value = g.detail >= 0.7 ? 1 : 0;
     const det = this.uniforms.uDetail.value as THREE.Texture;
     const an = Math.min(g.anisotropy, this.gl.capabilities.getMaxAnisotropy());
     if (det.anisotropy !== an) { det.anisotropy = an; det.needsUpdate = true; }
@@ -395,7 +490,9 @@ export class GlRenderer extends Renderer {
   tiltFor(zoom: number) {
     const fit = Math.min(this.viewW / this.w.T.W, this.viewH / this.w.T.H);
     const k = zoom / Math.max(0.01, fit);
-    return (TILT_MAX * Math.PI / 180) * smoothstep(Math.log(1.4), Math.log(9), Math.log(Math.max(k, 1e-3)));
+    // and down among the houses (a house 200 px and more) the view comes up towards the horizon, as one standing in the street
+    const street = smoothstep(Math.log(160), Math.log(1400), Math.log(Math.max(zoom, 1e-3)));
+    return ((TILT_MAX + (TILT_STREET - TILT_MAX) * street) * Math.PI / 180) * smoothstep(Math.log(1.4), Math.log(9), Math.log(Math.max(k, 1e-3)));
   }
 
   /** Places the 3D camera from the logical one: a ground point, a scale, and the tilt that goes with it. */
@@ -452,12 +549,27 @@ export class GlRenderer extends Renderer {
     return new THREE.Vector4(ph(15, 20), ph(45, 22), ph(75, 22), ph(105, 32));
   }
 
+  /**
+   * The ground the sun's shadows cover: the view's, but no farther from the camera's target than a few times its
+   * distance. A view tilted towards the horizon would otherwise stretch the shadow map over miles of land, and the
+   * houses near the camera would cast shadows a texel or two across.
+   */
+  private shadowBounds() {
+    const R = this.camDist * 2.4 + 0.5, cx = this.cam.x, cy = this.cam.y;
+    const pts = [[0, 0], [this.viewW, 0], [0, this.viewH], [this.viewW, this.viewH], [this.viewW / 2, 0]].map(([sx, sy]) => {
+      const p = this.toWorld(sx, sy), d = Math.hypot(p.x - cx, p.y - cy);
+      return d > R ? { x: cx + (p.x - cx) * R / d, y: cy + (p.y - cy) * R / d } : p;
+    });
+    return { x0: Math.min(...pts.map((p) => p.x)), y0: Math.min(...pts.map((p) => p.y)), x1: Math.max(...pts.map((p) => p.x)), y1: Math.max(...pts.map((p) => p.y)) };
+  }
+
   /** Points the sun and fits its shadow to the ground in view. */
   private placeSun(vb: { x0: number; y0: number; x1: number; y1: number }) {
     const T = this.w.T;
     const x0 = Math.max(-8, vb.x0), x1 = Math.min(T.W + 8, vb.x1), y0 = Math.max(-8, vb.y0), y1 = Math.min(T.H + 8, vb.y1);
     const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
-    const half = Math.max(8, Math.max(x1 - x0, y1 - y0) / 2 * 1.1 + 2);
+    // (at least a little more than the box; close up, the box is a tile or two, and each texel a few centimetres)
+    const half = Math.max(0.6, Math.max(x1 - x0, y1 - y0) / 2 * 1.1 + Math.min(2, this.camDist * 0.2));
     const L = this.sky.sunDir;
     const R = half * 2 + 30;
     this.sun.position.set(cx + L.x * R, L.y * R, cy + L.z * R);
@@ -465,6 +577,8 @@ export class GlRenderer extends Renderer {
     this.sun.target.updateMatrixWorld();
     const sc = this.sun.shadow.camera;
     sc.left = -half; sc.right = half; sc.top = half; sc.bottom = -half;
+    // pushed off the surface by about two texels: enough against acne, little enough that a post's shadow stays at its foot
+    this.sun.shadow.normalBias = Math.min(0.04, (2 * half / this.sun.shadow.mapSize.x) * 2);
     sc.near = 1; sc.far = R * 2 + PEAK_MARGIN;
     sc.updateProjectionMatrix();
   }
@@ -534,7 +648,7 @@ export class GlRenderer extends Renderer {
     this.hemi.intensity += wea.flash * 2.6;
     this.sky3d = { hour: this.hour, night: light.night, rain: wea.amount, snow: wea.snow, storm: wea.storm, post: false };
     const vb = this.viewBounds();
-    if (this.sun.castShadow) this.placeSun(vb);
+    if (this.sun.castShadow) this.placeSun(this.shadowBounds());
     const frustum = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse));
     const halfH = Math.tan((FOV * Math.PI) / 360);
     // in the pixels actually drawn: at a lowered resolution the land needs fewer vertices for the same look
@@ -558,6 +672,28 @@ export class GlRenderer extends Renderer {
     // towns whose people changed are redrawn only near the view (the view's half-diagonal, in tiles, and a margin),
     // and only when close enough to see it: from afar lit windows and scaffolding are a pixel or two
     this.towns.update(time, this.cam, this.cam.zoom < 10 ? 0 : Math.hypot(this.viewW, this.viewH) / (2 * this.cam.zoom) + 12);
+    // the first eras' towns in full detail, from where a house is a dozen pixels on
+    if (this.village) {
+      const keep = this.cam.zoom < 14 ? 0 : Math.hypot(this.viewW, this.viewH) / (2 * this.cam.zoom) + 3;
+      this.village.update(this.cam, this.camera.position, keep);
+      this.towns.syncDetailed();
+      if (this.village.version !== this.villageVersion) { this.villageVersion = this.village.version; this.towns.refreshEmitters(); }
+      // the ground cover: from where a house is a few dozen pixels, around the view's centre
+      if (this.flora) {
+        const R = this.cam.zoom < 110 ? 0 : Math.min(5, this.camDist * 1.5 + 0.4);
+        this.flora.update(this.cam.x, this.cam.y, R, g.detail, `${w.terrainVersion}|${this.village.version}|${Math.floor(w.tick / 30)}`);
+      }
+      const rings = this.village.rings(this.cam.x, this.cam.y, 8);
+      (u.uVillages.value as THREE.Vector4[]).forEach((v, i) => { const r = rings[i]; if (r) v.set(r[0], r[1], r[2], 0); else v.set(0, 0, 0, 0); });
+    }
+    // the weather on the ground: wet in the rain (drying over a while), fresh snow where it falls
+    {
+      const k = Math.min(1, this.frameDt / 6);
+      const wetT = wea.snow ? 0 : wea.amount, snowT = wea.snow ? wea.amount : 0;
+      u.uWetness.value += (wetT - u.uWetness.value) * (wetT > u.uWetness.value ? k * 3 : k * 0.25);
+      u.uSnowCover.value += (snowT - u.uSnowCover.value) * k * 0.5;
+      if (!this.running) { u.uWetness.value = wetT; u.uSnowCover.value = snowT; } // a paused picture shows the weather as it is
+    }
     // everyone where the simulation puts them (positions smoothed once a frame, shared with the 2D layer)
     {
       const m = 2, vb2 = vb;
@@ -574,6 +710,8 @@ export class GlRenderer extends Renderer {
     this.stats.gpuMs = performance.now() - t0;
     this.stats.calls = this.gl.info.render.calls;
     this.stats.triangles = this.gl.info.render.triangles;
+    const db = this.gl.getDrawingBufferSize(this.v2);
+    this.stats.width = db.x; this.stats.height = db.y;
     // the 2D layer above is cleared, not painted: the GPU's picture shows through
     const ctx = this.ctx;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
@@ -602,7 +740,7 @@ export class GlRenderer extends Renderer {
   private patchSky() {
     this.scene.traverse((o) => {
       const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
-      if (!m || Array.isArray(m) || this.skyPatched.has(m)) return;
+      if (!m || Array.isArray(m) || this.skyPatched.has(m) || m.userData.shared) return;
       if (!(m instanceof THREE.MeshLambertMaterial || m instanceof THREE.MeshStandardMaterial)) return;
       this.skyPatched.add(m);
       if (m instanceof THREE.MeshStandardMaterial && m.envMap) this.envMats.set(m, m.envMapIntensity);
@@ -688,10 +826,13 @@ void main() {
   }
 
   /** Whether the view is still being refined (terrain detail being built): screenshots wait for it. */
-  busy() { return this.terrainMesh.pending > 0 || this.towns.pending > 0; }
+  busy() { return this.terrainMesh.pending > 0 || this.towns.pending > 0 || !!this.libLoading || (this.village?.pending ?? 0) > 0; }
+  private v2 = new THREE.Vector2();
 
   /** Frees this world's GPU resources (the context and canvas are kept for the next world). */
   dispose() {
+    this.disposed = true;
+    this.dropAssets();
     this.terrainMesh.dispose();
     this.water.geometry.dispose();
     (this.water.material as THREE.Material).dispose();
@@ -717,6 +858,13 @@ void main() {
 
 /** Room above and below the land for the shadow camera (tiles). */
 const PEAK_MARGIN = 40;
+
+/** A one-texel texture array: the terrain's layers before the library loads (never sampled: the layers are off). */
+function emptyArray() {
+  const t = new THREE.DataArrayTexture(new Uint8Array(8 * 4).fill(128), 1, 1, 8);
+  t.needsUpdate = true;
+  return t;
+}
 
 /** Hides the WebGL canvas (when the Canvas renderer is chosen). */
 export function hideGlCanvas() { if (shared) shared.canvas.style.display = 'none'; }

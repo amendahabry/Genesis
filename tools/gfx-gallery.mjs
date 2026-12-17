@@ -1,7 +1,7 @@
 // The visual gallery: fixed worlds and camera positions (tools/make-gallery.ts), photographed at chosen
 // resolutions with the world paused, so screenshots before and after a renderer change compare like with like.
 // Each shot also times 90 frames of the paused scene.
-//   node tools/gfx-gallery.mjs <outdir> [--res 1920x1080,2560x1440] [--dpr 1] [--hud] [--only 03,07] [--set k=v,...] [--gallery dir] [--renderer classic|webgl]
+//   node tools/gfx-gallery.mjs <outdir> [--res 1920x1080,2560x1440] [--dpr 1] [--hud] [--only 03,07] [--set k=v,...] [--gallery dir] [--scenes file] [--renderer classic|webgl]
 // --hud keeps the interface; by default the map alone fills the window.
 // --set passes graphics settings to a renderer that has them (window.genesis.gfx), e.g. --set preset=ultra.
 import puppeteer from 'puppeteer-core';
@@ -23,7 +23,8 @@ const engine = opt('renderer', '');
 const T0 = Date.now();
 // GALLERY_TRACE=1 prints each step with its time (to find where a run is slow)
 const trace = (m) => { if (process.env.GALLERY_TRACE) console.log(`  [${((Date.now() - T0) / 1000).toFixed(1)}s] ${m}`); };
-const { scenes } = JSON.parse(fs.readFileSync(`${gdir}/scenes.json`, 'utf8'));
+// --scenes names another list of cameras over the same worlds (e.g. tools/slice-scenes.json, the reference settlement)
+const { scenes } = JSON.parse(fs.readFileSync(opt('scenes', `${gdir}/scenes.json`), 'utf8'));
 fs.mkdirSync(out, { recursive: true });
 
 const PORT = 4193;

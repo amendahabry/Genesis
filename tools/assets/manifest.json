@@ -1,0 +1,258 @@
+{
+  "about": "Every external asset GENESIS uses: where it comes from, its licence and what it is for. tools/assets/fetch.mjs downloads the sources into asset-src/ (not committed); tools/assets/build.mjs turns them into the runtime assets under public/assets/. ASSET_LICENSES.md is the human-readable record.",
+  "terrain": [
+    {
+      "id": "grass",
+      "src": "acg:Grass004",
+      "use": "meadow grass"
+    },
+    {
+      "id": "drygrass",
+      "src": "acg:Grass003",
+      "use": "dry and rough grass, hills"
+    },
+    {
+      "id": "dirt",
+      "src": "acg:Ground067",
+      "use": "roads, paths, yards, worn ground"
+    },
+    {
+      "id": "soil",
+      "src": "ph:farm_soil",
+      "use": "tilled fields"
+    },
+    {
+      "id": "rock",
+      "src": "ph:rock_face_03",
+      "use": "cliffs and steep ground (triplanar)"
+    },
+    {
+      "id": "forest",
+      "src": "ph:forest_leaves_02",
+      "use": "forest floor"
+    },
+    {
+      "id": "sand",
+      "src": "ph:coast_sand_rocks_02",
+      "use": "beaches, river banks, deserts"
+    },
+    {
+      "id": "snow",
+      "src": "ph:snow_02",
+      "use": "snow cover"
+    }
+  ],
+  "materials": [
+    {
+      "id": "thatch",
+      "src": "ph:thatch_roof_angled",
+      "use": "thatched roofs"
+    },
+    {
+      "id": "daub",
+      "src": "ph:clay_plaster",
+      "use": "wattle-and-daub and clay-plastered walls"
+    },
+    {
+      "id": "lime",
+      "src": "ph:white_rough_plaster",
+      "use": "limewashed walls"
+    },
+    {
+      "id": "timber",
+      "src": "ph:rough_wood",
+      "use": "posts, beams, frames, fences"
+    },
+    {
+      "id": "planks",
+      "src": "ph:weathered_planks",
+      "use": "doors, shutters, plank walls, sheds"
+    },
+    {
+      "id": "stone",
+      "src": "ph:rustic_stone_wall",
+      "use": "foundations, chimneys, wells, field walls"
+    },
+    {
+      "id": "bark",
+      "src": "ph:bark_brown_02",
+      "use": "broadleaf trunks and branches"
+    },
+    {
+      "id": "pinebark",
+      "src": "ph:pine_bark",
+      "use": "conifer trunks"
+    }
+  ],
+  "leaves": [
+    {
+      "id": "broad",
+      "src": "acg:LeafSet024",
+      "use": "broadleaf foliage cards (summer)"
+    },
+    {
+      "id": "broad2",
+      "src": "acg:LeafSet004",
+      "use": "darker broadleaf foliage cards"
+    },
+    {
+      "id": "beech",
+      "src": "acg:LeafSet014",
+      "use": "light broadleaf foliage cards (spring)"
+    },
+    {
+      "id": "autumn",
+      "src": "acg:LeafSet015",
+      "use": "autumn foliage cards"
+    },
+    {
+      "id": "conifer",
+      "src": "acg:LeafSet019",
+      "use": "conifer sprig cards"
+    }
+  ],
+  "models": [
+    {
+      "id": "barrel",
+      "src": "ph:barrel_03",
+      "tris": [
+        1400,
+        300
+      ],
+      "use": "barrels by doors and in yards"
+    },
+    {
+      "id": "cask",
+      "src": "ph:wine_barrel_01",
+      "tris": [
+        2500,
+        500
+      ],
+      "use": "casks at workshops and the market"
+    },
+    {
+      "id": "crate",
+      "src": "ph:wooden_crate_01",
+      "tris": [
+        1200,
+        200
+      ],
+      "use": "crates at stalls and stores"
+    },
+    {
+      "id": "bucket",
+      "src": "ph:wooden_bucket_01",
+      "tris": [
+        900,
+        200
+      ],
+      "use": "buckets by wells and doors"
+    },
+    {
+      "id": "basket",
+      "src": "ph:wicker_basket_01",
+      "tris": [
+        1500,
+        300
+      ],
+      "use": "baskets at stalls and in gardens"
+    },
+    {
+      "id": "firepit",
+      "src": "ph:stone_fire_pit",
+      "tris": [
+        2000,
+        400
+      ],
+      "use": "hearth on the village green"
+    },
+    {
+      "id": "axe",
+      "src": "ph:wooden_axe_03",
+      "tris": [
+        600,
+        120
+      ],
+      "use": "axe in the chopping block"
+    },
+    {
+      "id": "stump",
+      "src": "ph:tree_stump_01",
+      "tris": [
+        2500,
+        500
+      ],
+      "use": "stumps at clearings and chopping blocks"
+    },
+    {
+      "id": "rock_a",
+      "src": "ph:rock_07",
+      "tris": [
+        1600,
+        300
+      ],
+      "use": "field stones, outcrops and (scaled) boulders"
+    },
+    {
+      "id": "rock_b",
+      "src": "ph:rock_09",
+      "tris": [
+        1600,
+        300
+      ],
+      "use": "field stones, outcrops and (scaled) boulders"
+    },
+    {
+      "id": "stone",
+      "src": "ph:stone_01",
+      "tris": [
+        1200,
+        250
+      ],
+      "use": "small stones"
+    },
+    {
+      "id": "shrub_a",
+      "src": "ph:shrub_03",
+      "tris": [
+        4000,
+        900
+      ],
+      "use": "shrubs at field edges and woods"
+    },
+    {
+      "id": "shrub_b",
+      "src": "ph:shrub_04",
+      "tris": [
+        4000,
+        900
+      ],
+      "use": "shrubs at field edges and woods"
+    },
+    {
+      "id": "fern",
+      "src": "ph:fern_02",
+      "tris": [
+        2500,
+        600
+      ],
+      "use": "ferns on the forest floor"
+    },
+    {
+      "id": "branches",
+      "src": "ph:dry_branches_medium_01",
+      "tris": [
+        1500,
+        300
+      ],
+      "use": "kindling and brush piles"
+    }
+  ],
+  "hdri": [
+    {
+      "id": "sky_day",
+      "src": "ph:kloofendal_48d_partly_cloudy_puresky",
+      "use": "image-based lighting by day"
+    }
+  ]
+}

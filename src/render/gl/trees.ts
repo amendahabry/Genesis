@@ -9,6 +9,8 @@
 // - They sway in the wind, harder in the simulation's storms; broadleaves turn in autumn, tree by tree, and
 //   stand bare in a cold winter; conifers carry snow.
 // Trees keep off fields, roads, rivers and towns' cleared ground.
+// Near the camera, once the asset library has loaded, broadleaves and conifers are drawn in detail instead
+// (treesNear.ts: bark, limbs and crowns of scanned leaf clusters), a few shapes of each.
 
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -16,6 +18,8 @@ import type { World } from '../../sim/world';
 import { Biome } from '../../sim/types';
 import type { Elevation } from './elevation';
 import { CANOPY } from './textures';
+import type { AssetSet } from './assets';
+import { nearBroadleaf, nearConifer, LEAF_CELLS } from './treesNear';
 
 const CHUNK = 16;
 
@@ -119,8 +123,9 @@ export class Forest {
   isBuilt: (x: number, y: number) => boolean = () => false;
   /** The most trees drawn (nearest first). */
   budget = 30000;
-  /** How many trees are drawn now. */
+  /** How many trees are drawn now (far shapes), and how many in detail. */
   count = 0;
+  nearCount = 0;
   uniforms: Record<string, THREE.IUniform>;
   private m4 = new THREE.Matrix4();
   private q = new THREE.Quaternion();
@@ -128,8 +133,16 @@ export class Forest {
   private sc = new THREE.Vector3();
   private CW: number;
   private CH: number;
+  /** The detailed trees near the camera: per species (broadleaf, conifer), a few shapes, each an instanced mesh. */
+  private near: { kind: Kind; mesh: THREE.InstancedMesh; seed: THREE.InstancedBufferAttribute; tint: THREE.InstancedBufferAttribute }[] = [];
+  /** How near (in pixels per tile at the tree) a tree is drawn in detail; 0 when off. */
+  nearPx = 0;
+  /** The most detailed trees drawn. */
+  nearBudget = 1500;
+  private shadows: boolean;
 
   constructor(private w: World, private el: Elevation, shared: Record<string, THREE.IUniform>, shadows: boolean) {
+    this.shadows = shadows;
     this.CW = Math.ceil(w.T.W / CHUNK); this.CH = Math.ceil(w.T.H / CHUNK);
     this.uniforms = {
       uTime: shared.uTime, uClim: shared.uClim, uMapSize: shared.uMapSize, uSeason: shared.uSeason, uWarm: shared.uWarm,
@@ -156,7 +169,105 @@ export class Forest {
     }
   }
 
-  setShadows(on: boolean) { for (const m of this.meshes) m.castShadow = on; }
+  setShadows(on: boolean) { this.shadows = on; for (const m of this.meshes) m.castShadow = on; for (const n of this.near) n.mesh.castShadow = on; }
+
+  /**
+   * Gives the forest the asset library (bark and the leaf atlas), or takes it away: the detailed near trees are
+   * built from it. `nearPx` is from how many pixels per tile a tree is drawn in detail.
+   */
+  setDetail(A: AssetSet | null, nearPx: number) {
+    for (const n of this.near) { this.group.remove(n.mesh); n.mesh.geometry.dispose(); n.mesh.dispose(); }
+    this.near = [];
+    this.nearPx = A ? nearPx : 0;
+    this.shown = '';
+    if (!A) return;
+    const cap = 1600;
+    const bark = this.nearMaterial(A, false, Kind.Broadleaf), leaves = [this.nearMaterial(A, true, Kind.Broadleaf), this.nearMaterial(A, true, Kind.Conifer)];
+    const pine = this.nearMaterial(A, false, Kind.Conifer);
+    const depth = [this.nearDepth(A, Kind.Broadleaf), this.nearDepth(A, Kind.Conifer)];
+    for (const [kind, shapes] of [[Kind.Broadleaf, [11, 23, 37]], [Kind.Conifer, [5, 17]]] as [Kind, number[]][]) {
+      for (const sd of shapes) {
+        const g = kind === Kind.Broadleaf ? nearBroadleaf(sd) : nearConifer(sd);
+        const seed = new THREE.InstancedBufferAttribute(new Float32Array(cap), 1);
+        const tint = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3);
+        seed.setUsage(THREE.DynamicDrawUsage); tint.setUsage(THREE.DynamicDrawUsage);
+        g.setAttribute('aSeed', seed); g.setAttribute('aTint', tint);
+        const mesh = new THREE.InstancedMesh(g, [kind === Kind.Conifer ? pine : bark, leaves[kind === Kind.Conifer ? 1 : 0]], cap);
+        mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+        mesh.count = 0;
+        mesh.frustumCulled = false;
+        mesh.castShadow = this.shadows;
+        mesh.receiveShadow = true;
+        mesh.customDepthMaterial = depth[kind === Kind.Conifer ? 1 : 0];
+        this.group.add(mesh);
+        this.near.push({ kind, mesh, seed, tint });
+      }
+    }
+  }
+
+  /** The detailed trees' materials: bark (textured), or leaves (cards from the atlas), with the far trees' sway and seasons. */
+  private nearMaterial(A: AssetSet, leaf: boolean, k: Kind) {
+    const src = k === Kind.Conifer ? A.maps.pinebark : A.maps.bark;
+    const m = leaf
+      ? new THREE.MeshStandardMaterial({ map: A.veg, alphaTest: 0.42, alphaToCoverage: true, side: THREE.DoubleSide, roughness: 0.78, metalness: 0, envMapIntensity: 0.6 })
+      : new THREE.MeshStandardMaterial({ map: src.map, normalMap: src.normal, roughnessMap: src.arm, aoMap: src.arm, metalness: 0, roughness: 1, envMapIntensity: 0.5 });
+    const cells = LEAF_CELLS;
+    const v4 = (c: { u0: number; v0: number; u1: number; v1: number }) => new THREE.Vector4(c.u0, c.v0, c.u1, c.v1);
+    m.onBeforeCompile = (sh) => {
+      Object.assign(sh.uniforms, this.uniforms, { uKind: { value: k }, uCells: { value: [v4(cells.broad), v4(cells.broad2), v4(cells.beech), v4(cells.autumn), v4(cells.conifer)] } });
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\n' + TREE_VERT + NEAR_VERT)
+        .replace('#include <begin_vertex>', /* glsl */`
+  vec3 ip = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+  float temp = texture(uClim, ip.xz / uMapSize).g - uWarm * 0.35;
+  bool broad = uKind < 0.5;
+  float turn = broad ? uSeason.z * smoothstep(0.25, 0.4, temp) * (1.0 - smoothstep(0.78, 0.9, temp)) * step(0.3, fract(aSeed * 7.13)) : 0.0;
+  float bare = broad ? uSeason.w * smoothstep(0.62, 0.45, temp) : 0.0;
+  nearLeaf(turn, bare, ip, normalize(objectNormal).y);
+  vec3 p = position;
+  // bare: the leaves fall (the cards shrink to nothing); the limbs stand
+  if (aPart > 0.5) p = mix(p, vec3(0.0, 0.26, 0.0), smoothstep(0.3, 0.8, bare));
+  vec3 transformed = treeShape(p, ip, 0.0);
+  ${leaf ? 'vMapUv = mix(vCell.xy, vCell.zw, uv);' : ''}`);
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vTreeCol;\nvarying float vSnow;\nvarying float vUp;\nvarying float vLeaf;')
+        .replace('#include <color_fragment>', `#include <color_fragment>
+  // the leaves take the land's canopy colour over their own (a little), and lighten in the sun
+  if (vLeaf > 0.5) diffuseColor.rgb *= vTreeCol;
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.68, 0.75), vSnow * smoothstep(0.2, 0.6, vUp));`)
+        // a card's back is lit as its front: both are the crown's surface there
+        .replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('normal *= faceDirection;', leaf ? '' : 'normal *= faceDirection;'));
+    };
+    m.customProgramCacheKey = () => `genesis-tree-near-${leaf ? 'leaf' : 'bark'}-${k}`;
+    return m;
+  }
+
+  /** The detailed trees' shadows: the same shape and sway, the leaves cut out by their cards' alpha. */
+  private nearDepth(A: AssetSet, k: Kind) {
+    const m = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: A.veg, alphaTest: 0.42 });
+    const cells = LEAF_CELLS;
+    const v4 = (c: { u0: number; v0: number; u1: number; v1: number }) => new THREE.Vector4(c.u0, c.v0, c.u1, c.v1);
+    m.onBeforeCompile = (sh) => {
+      Object.assign(sh.uniforms, this.uniforms, { uKind: { value: k }, uCells: { value: [v4(cells.broad), v4(cells.broad2), v4(cells.beech), v4(cells.autumn), v4(cells.conifer)] } });
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\n' + TREE_VERT + NEAR_VERT)
+        .replace('#include <begin_vertex>', `
+  vec3 ip = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+  float temp = texture(uClim, ip.xz / uMapSize).g - uWarm * 0.35;
+  bool broad = uKind < 0.5;
+  float bare = broad ? uSeason.w * smoothstep(0.62, 0.45, temp) : 0.0;
+  nearLeaf(0.0, bare, ip, 1.0);
+  vec3 p = position;
+  if (aPart > 0.5) p = mix(p, vec3(0.0, 0.26, 0.0), smoothstep(0.3, 0.8, bare));
+  vec3 transformed = treeShape(p, ip, 0.0);
+  vMapUv = mix(vCell.xy, vCell.zw, uv);`);
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying float vLeaf;')
+        .replace('#include <alphatest_fragment>', 'if (vLeaf > 0.5 && diffuseColor.a < 0.42) discard;');
+    };
+    m.customProgramCacheKey = () => 'genesis-tree-near-depth-' + k;
+    return m;
+  }
 
   private material(k: number) {
     const m = new THREE.MeshLambertMaterial({ color: 0xffffff });
@@ -287,10 +398,16 @@ export class Forest {
         if (c && c.sig !== this.chunkSig(key % this.CW, Math.floor(key / this.CW))) { this.chunks.delete(key); changed = true; }
       }
     }
-    const want = vis.map((v) => v.key).join(',') + '|' + terrainVersion;
+    // the detailed trees follow the camera: the set is rebuilt as it moves a share of the near distance
+    const nearD = this.nearPx > 0 ? pxK / this.nearPx : 0;
+    const q = Math.max(0.05, nearD * 0.12);
+    const want = vis.map((v) => v.key).join(',') + '|' + terrainVersion + (nearD > 0 ? `|${Math.round(camPos.x / q)},${Math.round(camPos.y / q)},${Math.round(camPos.z / q)}` : '');
     if (want === this.shown && !changed) return;
     this.lastBuild = time;
     const counts = new Array(KINDS).fill(0);
+    const nearCounts = this.near.map(() => 0);
+    const nearOf = (kind: Kind, sd: number) => { const opts = this.near.map((n, i) => [n, i] as const).filter(([n]) => n.kind === kind); return opts.length ? opts[Math.floor(fract(sd * 17.3) * opts.length)][1] : -1; };
+    let nearTotal = 0;
     let total = 0;
     const t0 = performance.now();
     let complete = true;
@@ -306,10 +423,26 @@ export class Forest {
         const a = c.items[k], mesh = this.meshes[k];
         for (let o = 0; o + 8 <= a.length; o += 8) {
           if (total >= this.budget || counts[k] >= mesh.instanceMatrix.count) break;
-          const n = counts[k]++;
-          total++;
           const s = a[o + 3];
           this.sc.set(s * (0.9 + 0.2 * fract(a[o + 4] * 13.7)), s, s * (0.9 + 0.2 * fract(a[o + 4] * 29.1)));
+          // near enough: drawn in detail (turned its own way), if a detailed shape exists for its species
+          if (nearD > 0 && nearTotal < this.nearBudget) {
+            const d = Math.hypot(a[o] - camPos.x, a[o + 1] - camPos.y, a[o + 2] - camPos.z);
+            const ni = d < nearD ? nearOf(k as Kind, a[o + 4]) : -1;
+            if (ni >= 0 && nearCounts[ni] < this.near[ni].mesh.instanceMatrix.count) {
+              const N = this.near[ni], j = nearCounts[ni]++;
+              nearTotal++;
+              this.q.setFromAxisAngle(UP, a[o + 4] * 6.283);
+              this.m4.compose(this.v.set(a[o], a[o + 1], a[o + 2]), this.q, this.sc);
+              this.q.identity();
+              N.mesh.setMatrixAt(j, this.m4);
+              N.seed.array[j] = a[o + 4];
+              N.tint.array[j * 3] = a[o + 5]; N.tint.array[j * 3 + 1] = a[o + 6]; N.tint.array[j * 3 + 2] = a[o + 7];
+              continue;
+            }
+          }
+          const n = counts[k]++;
+          total++;
           this.m4.compose(this.v.set(a[o], a[o + 1], a[o + 2]), this.q, this.sc);
           mesh.setMatrixAt(n, this.m4);
           this.seeds[k].array[n] = a[o + 4];
@@ -324,6 +457,12 @@ export class Forest {
       this.seeds[k].needsUpdate = true;
       this.tints[k].needsUpdate = true;
     }
+    this.near.forEach((N, i) => {
+      N.mesh.count = nearCounts[i];
+      N.mesh.instanceMatrix.needsUpdate = true;
+      N.seed.needsUpdate = true; N.tint.needsUpdate = true;
+    });
+    this.nearCount = nearTotal;
     this.count = total;
     this.shown = complete ? want : '';
     // the cache keeps what was built; drop chunks far out of use when it grows large
@@ -341,11 +480,36 @@ export class Forest {
   rebuild() { this.chunks.clear(); this.shown = ''; }
 
   dispose() {
+    this.setDetail(null, 0);
     for (const m of this.meshes) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); m.customDepthMaterial?.dispose(); m.dispose(); }
   }
 }
 
 function fract(x: number) { return x - Math.floor(x); }
+const UP = new THREE.Vector3(0, 1, 0);
+
+/** GLSL for the detailed trees: which atlas cell a card shows, and the leaves' colour. */
+const NEAR_VERT = /* glsl */`
+attribute float aCard;
+attribute float aAO;
+uniform vec4 uCells[5];
+varying vec4 vCell;
+varying float vLeaf;
+void nearLeaf(float turn, float bare, vec3 ip, float up) {
+  vLeaf = aPart;
+  // a tree keeps to one kind of leaf mostly, a card or two of another; autumn turns it card by card
+  float pick = fract(aSeed * 7.31) * 0.85 + aCard * 0.15;
+  vec4 cell = pick < 0.42 ? uCells[0] : pick < 0.72 ? uCells[1] : uCells[2];
+  if (turn > 0.01 && fract(aCard * 3.7 + aSeed) < turn * 1.2) cell = uCells[3];
+  vCell = uKind > 0.5 ? uCells[4] : cell;
+  // the land's canopy tint, about its own brightness (the leaves keep their scanned colour, nudged)
+  float l = max(0.02, dot(aTint, vec3(0.2126, 0.7152, 0.0722)));
+  vTreeCol = mix(vec3(1.0), aTint / l * 0.5 + 0.5, 0.45) * (0.8 + 0.25 * fract(aSeed * 3.7 + aCard * 0.3)) * aAO;
+  float snowy = uSeason.w * smoothstep(0.0, 0.15, 0.5 - texture(uClim, ip.xz / uMapSize).g + uWarm * 0.35) * aPart;
+  vSnow = uKind > 0.5 ? snowy : 0.0;
+  vUp = up;
+}
+`;
 /** A hash in 0..1 of a tile and a counter (stable across sessions). */
 function hash(i: number, k: number) {
   let h = (i * 374761393 + k * 668265263) | 0;

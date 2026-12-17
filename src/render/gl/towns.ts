@@ -242,6 +242,12 @@ export class Towns {
   emittersVersion = 0;
   /** Towns waiting to be (re)built: screenshots wait for them. */
   get pending() { return this.dirty.length; }
+  /**
+   * The detailed village (village.ts), when it draws a town up close: this town's own mesh is hidden then, its
+   * smoke comes from the village's chimneys, and a rebuild here asks the village to rebuild too.
+   */
+  detailed: { has(id: number): boolean; request(id: number): void; emittersOf(id: number): Emitter[] | undefined } | null = null;
+  private shownDetailed = '';
 
   constructor(private w: World, private el: Elevation, shared: Record<string, THREE.IUniform>, shadows: boolean) {
     this.shadows = shadows;
@@ -316,7 +322,7 @@ vec3 townShape(vec3 p) {
     if (this.ruinsMesh) this.ruinsMesh.castShadow = on;
   }
 
-  private showFar() { for (const t of this.towns.values()) { t.mesh.visible = !this.far; t.farMesh.visible = this.far; } }
+  private showFar() { for (const [id, t] of this.towns) { const on = !this.detailed?.has(id); t.mesh.visible = on && !this.far; t.farMesh.visible = on && this.far; } }
 
   /** From afar a house is a pixel or two: its shadow cannot be seen, and drawing it costs as much as the town. */
   setFar(far: boolean) {
@@ -394,10 +400,21 @@ vec3 townShape(vec3 p) {
     this.onChange?.(t.x - 9, t.y - 9, t.x + 9, t.y + 9);
   }
 
-  private refreshEmitters() {
+  refreshEmitters() {
     this.emitters = [];
-    for (const t of this.towns.values()) this.emitters.push(...t.emitters);
+    for (const [id, t] of this.towns) this.emitters.push(...((this.detailed?.has(id) && this.detailed.emittersOf(id)) || t.emitters));
     this.emittersVersion++;
+  }
+
+  /** Hides the towns the village draws in detail (each frame; cheap unless the set changed). */
+  syncDetailed() {
+    const d = this.detailed;
+    let sig = '';
+    if (d) for (const id of this.towns.keys()) if (d.has(id)) sig += id + ',';
+    if (sig === this.shownDetailed) return;
+    this.shownDetailed = sig;
+    for (const [id, t] of this.towns) { const on = !d?.has(id); t.mesh.visible = on && !this.far; t.farMesh.visible = on && this.far; }
+    this.refreshEmitters();
   }
 
   /** Builds (or rebuilds) one town's mesh from its plan. */
@@ -466,6 +483,8 @@ vec3 townShape(vec3 p) {
     this.group.add(mesh, farMesh);
     this.towns.set(s.id, { mesh, farMesh, sig: this.sig(s), works: this.works(s), life: this.life(s), stage: this.stage(s), built: performance.now(), cells, emitters, x: s.x, y: s.y });
     this.refreshEmitters();
+    this.shownDetailed = '?';
+    if (this.detailed?.has(s.id)) this.detailed.request(s.id);
     this.onChange?.(cx - plan.R - 1, cy - plan.R - 1, cx + plan.R + 2, cy + plan.R + 2);
   }
 

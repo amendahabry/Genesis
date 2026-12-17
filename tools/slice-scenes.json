@@ -1,0 +1,6 @@
+{ "scenes": [
+  { "name": "s0-probe-a", "world": "summer", "x": 98.5, "y": 48.5, "zoom": 300 },
+  { "name": "s0-probe-c", "world": "summer", "x": 98.7, "y": 48.2, "zoom": 1400 },
+  { "name": "s0-probe-f", "world": "summer", "x": 96.5, "y": 50.5, "zoom": 500 },
+  { "name": "s0-probe-g", "world": "summer", "x": 63.5, "y": 19.5, "zoom": 400 }
+] }

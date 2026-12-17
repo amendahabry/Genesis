@@ -9,11 +9,12 @@
 //   its realm's colour, facing its target;
 // - smoke from the chimneys and forges the towns report (towns.ts): only from a
 //   workshop or a home someone is in.
-// Figures turn to face the way they move. Nothing walks, sways or bobs on its own:
-// motion is only the simulation's.
+// Figures turn to face the way they move, and walk as far as the simulation moves
+// them: the stride's phase advances with the distance covered (1.5 m a step), so a
+// person standing still stands still, and the legs never slide or run in place.
 //
-// From far, figures grow (up to 4 times) so a crowd, a caravan or an army stays
-// visible at the kingdom view.
+// People are their real size (1.7 m, a child less) up close; from far, figures grow
+// (up to 5.5 times) so a crowd, a caravan or an army stays visible at the kingdom view.
 
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -37,17 +38,43 @@ function part(g: THREE.BufferGeometry, own: number, hex: number) {
 }
 const merged = (parts: THREE.BufferGeometry[]) => { const g = mergeGeometries(parts)!; g.computeVertexNormals(); return g; };
 
-/** A person: a tunic (tinted), legs, and a head; facing +x. About 0.06 tall. */
+/** Metres, in tiles (a tile is 36 m). */
+const M = 1 / 36;
+/** A person's height, in tiles. */
+const PERSON_H = 1.72 * M;
+
+/** A limb's part: tagged with which limb it is (for the walk), in metres; returned scaled to tiles. */
+function limb(g: THREE.BufferGeometry, own: number, hex: number, which: number) {
+  const p = part(g.scale(M, M, M), own, hex);
+  p.setAttribute('aLimb', new THREE.BufferAttribute(new Float32Array(p.attributes.position.count).fill(which), 1));
+  return p;
+}
+
+/**
+ * A person, in metres (1.72 m tall), facing +x: legs in hose with shoes, a tunic (tinted by their trade) belted
+ * at the waist, sleeves to the wrist, hands, a head with hair or a hood. Each leg and arm is its own limb (aLimb:
+ * the legs -1 and 1, the arms -2 and 2), swung about the hip or the shoulder by the walk.
+ */
 function personGeometry(spear: boolean) {
-  const p = [
-    part(new THREE.CylinderGeometry(0.009, 0.013, 0.026, 6).translate(0, 0.031, 0), 0, 0xffffff), // tunic
-    part(new THREE.CylinderGeometry(0.008, 0.007, 0.018, 5).translate(0, 0.009, 0), 1, 0x4a3b2e), // legs
-    part(new THREE.IcosahedronGeometry(0.0085, 0).translate(0, 0.052, 0), 1, 0xd9a77e), // head
-  ];
+  const skin = 0xd9a77e, hose = 0x4a3b2e, shoe = 0x2a1e16, hair = 0x3b2a1e;
+  const p: THREE.BufferGeometry[] = [];
+  for (const sd of [-1, 1]) {
+    p.push(limb(new THREE.CylinderGeometry(0.075, 0.06, 0.82, 7).translate(0, 0.43, sd * 0.1), 1, hose, sd));
+    p.push(limb(new THREE.BoxGeometry(0.24, 0.08, 0.11).translate(0.04, 0.04, sd * 0.1), 1, shoe, sd));
+    p.push(limb(new THREE.CylinderGeometry(0.058, 0.05, 0.56, 6).translate(0, 1.12, sd * 0.24), 0, 0xffffff, sd * 2));
+    p.push(limb(new THREE.IcosahedronGeometry(0.055, 0).translate(0, 0.8, sd * 0.24), 1, skin, sd * 2));
+  }
+  // the tunic: wider at the hem, a little narrower at the shoulders, with a collar
+  p.push(limb(new THREE.CylinderGeometry(0.17, 0.23, 0.82, 9).translate(0, 1.03, 0).scale(1, 1, 1.15), 0, 0xffffff, 0));
+  p.push(limb(new THREE.CylinderGeometry(0.2, 0.2, 0.07, 9).translate(0, 0.98, 0).scale(1, 1, 1.15), 1, 0x3a2a1c, 0)); // the belt
+  p.push(limb(new THREE.CylinderGeometry(0.07, 0.08, 0.1, 7).translate(0, 1.48, 0), 1, skin, 0)); // the neck
+  p.push(limb(new THREE.IcosahedronGeometry(0.115, 1).scale(1, 1.12, 0.95).translate(0.01, 1.6, 0), 1, skin, 0));
+  p.push(limb(new THREE.SphereGeometry(0.122, 8, 5, 0, Math.PI * 2, 0, Math.PI * 0.55).scale(1.05, 1.1, 1).translate(-0.015, 1.62, 0), 1, hair, 0));
   if (spear) {
-    p.push(part(new THREE.BoxGeometry(0.003, 0.085, 0.003).translate(0.006, 0.042, 0.012), 1, 0x6b5238)); // spear
-    p.push(part(new THREE.ConeGeometry(0.004, 0.012, 4).translate(0.006, 0.09, 0.012), 1, 0xb8bcc2)); // its head
-    p.push(part(new THREE.BoxGeometry(0.004, 0.022, 0.016).translate(0.012, 0.03, -0.01), 0, 0xffffff)); // shield
+    p.push(limb(new THREE.CylinderGeometry(0.02, 0.02, 2.3, 5).translate(0.12, 1.15, 0.3), 1, 0x6b5238, 0)); // spear
+    p.push(limb(new THREE.ConeGeometry(0.04, 0.22, 4).translate(0.12, 2.4, 0.3), 1, 0xb8bcc2, 0)); // its head
+    p.push(limb(new THREE.CylinderGeometry(0.34, 0.34, 0.05, 10).rotateX(Math.PI / 2).translate(0.2, 1.05, -0.32), 0, 0xffffff, 0)); // shield
+    p.push(limb(new THREE.SphereGeometry(0.135, 8, 5, 0, Math.PI * 2, 0, Math.PI * 0.5).translate(0, 1.63, 0), 1, 0x8a8e94, 0)); // helmet
   }
   return merged(p);
 }
@@ -77,34 +104,57 @@ attribute float aOwn;
 uniform vec3 uCamPos;
 uniform float uPxK;
 uniform float uMinPx;
+uniform float uFigH;
 // from far, figures grow about their feet so they stay a few pixels tall
 float lifeGrow() {
   vec3 ip = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
   float ppt = uPxK / max(0.01, length(uCamPos - ip));
-  return clamp(uMinPx / (ppt * 0.06), 1.0, 4.0);
+  return clamp(uMinPx / (ppt * uFigH), 1.0, 5.5);
 }
+#ifdef WALK
+attribute float aLimb;
+attribute vec2 aWalk; // the stride's phase (radians) and how much the figure is walking (0 to 1)
+// the walk: legs swing about the hip, arms (the other way) about the shoulder; the body bobs at each step
+vec3 lifePose(vec3 p) {
+  float s = sin(aWalk.x) * aWalk.y;
+  float side = sign(aLimb);
+  float leg = step(abs(aLimb), 1.5) * step(0.5, abs(aLimb));
+  float arm = step(1.5, abs(aLimb));
+  float a = s * side * (leg * 0.55 - arm * 0.45);
+  float pivot = mix(0.86, 1.4, arm) / 36.0;
+  vec2 q = vec2(p.x, p.y - pivot);
+  q = vec2(q.x * cos(a) - q.y * sin(a), q.x * sin(a) + q.y * cos(a));
+  vec3 r = mix(p, vec3(q.x, q.y + pivot, p.z), step(0.5, abs(aLimb)));
+  r.y += abs(cos(aWalk.x)) * aWalk.y * 0.035 / 36.0;
+  return r;
+}
+#else
+vec3 lifePose(vec3 p) { return p; }
+#endif
 `;
 
-function lifeMaterial(uniforms: Record<string, THREE.IUniform>, key: string) {
+function lifeMaterial(uniforms: Record<string, THREE.IUniform>, key: string, walk: boolean) {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true });
+  if (walk) m.defines = { WALK: '' };
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, uniforms);
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\n' + VERT)
-      .replace('#include <begin_vertex>', 'vec3 transformed = position * lifeGrow();')
+      .replace('#include <begin_vertex>', 'vec3 transformed = lifePose(position) * lifeGrow();')
       // parts with their own colour are not tinted by the instance
       .replace('#include <color_vertex>', '#include <color_vertex>\n  vColor.xyz = mix(vColor.xyz, color.xyz, aOwn);');
   };
   m.customProgramCacheKey = () => 'genesis-life-' + key;
   return m;
 }
-function lifeDepth(uniforms: Record<string, THREE.IUniform>, key: string) {
+function lifeDepth(uniforms: Record<string, THREE.IUniform>, key: string, walk: boolean) {
   const m = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
+  if (walk) m.defines = { WALK: '' };
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, uniforms);
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\n' + VERT)
-      .replace('#include <begin_vertex>', 'vec3 transformed = position * lifeGrow();');
+      .replace('#include <begin_vertex>', 'vec3 transformed = lifePose(position) * lifeGrow();');
   };
   m.customProgramCacheKey = () => 'genesis-life-depth-' + key;
   return m;
@@ -125,6 +175,9 @@ export class Life {
   /** The ground the smoke was last filled for: puffs are placed only near the view. */
   private smokeBox = { x0: 0, y0: 0, x1: -1, y1: -1 };
   private heading = new Map<number, number>();
+  /** Each walker's stride: its phase, how much it walks now, and where it was last frame. */
+  private gait = new Map<number, { ph: number; amt: number; x: number; y: number; t: number }>();
+  private now = 0;
   private m4 = new THREE.Matrix4();
   private q = new THREE.Quaternion();
   private v = new THREE.Vector3();
@@ -137,8 +190,13 @@ export class Life {
 
   constructor(private w: World, private el: Elevation, shared: Record<string, THREE.IUniform>, shadows: boolean) {
     this.uniforms = { uCamPos: shared.uCamPos, uPxK: shared.uPxK, uMinPx: { value: 5 } };
+    // people and soldiers are sized by their height; the carts and boats keep their old measure (0.06)
+    const figU = { ...this.uniforms, uFigH: { value: PERSON_H } }, oldU = { ...this.uniforms, uFigH: { value: 0.06 } };
     const make = (g: THREE.BufferGeometry, cap: number, key: string) => {
-      const m = new THREE.InstancedMesh(g, lifeMaterial(this.uniforms, key), cap);
+      const walk = !!g.attributes.aLimb;
+      if (walk) { const a = new THREE.InstancedBufferAttribute(new Float32Array(cap * 2), 2); a.setUsage(THREE.DynamicDrawUsage); g.setAttribute('aWalk', a); }
+      const U = walk ? figU : oldU;
+      const m = new THREE.InstancedMesh(g, lifeMaterial(U, key, walk), cap);
       m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3).fill(1), 3);
       m.instanceColor.setUsage(THREE.DynamicDrawUsage);
@@ -146,7 +204,7 @@ export class Life {
       m.frustumCulled = false;
       m.castShadow = shadows;
       m.receiveShadow = true;
-      m.customDepthMaterial = lifeDepth(this.uniforms, key);
+      m.customDepthMaterial = lifeDepth(U, key, walk);
       this.group.add(m);
       return m;
     };
@@ -231,6 +289,9 @@ varying float vAlpha;`)
    */
   update(people: Citizen[], traders: Citizen[], showPeople: boolean, smoke: Emitter[], smokeVersion: number, view: { x0: number; y0: number; x1: number; y1: number }) {
     let np = 0, nb = 0, nc = 0, ns = 0;
+    const t = performance.now() / 1000, dt = Math.min(0.25, Math.max(0, t - this.now));
+    this.now = t;
+    const walk = this.people.geometry.attributes.aWalk as THREE.InstancedBufferAttribute;
     if (showPeople) {
       for (const c of people) {
         if (np >= this.people.instanceMatrix.count) break;
@@ -240,7 +301,18 @@ varying float vAlpha;`)
         const child = c.prof === 'child';
         const hex = c.disease ? 0x8fcf5a : parseInt(PROF_COLOR[c.prof].slice(1), 16);
         if (st.wet && nb < this.boats.instanceMatrix.count) { this.put(this.boats, nb++, x, st.y, y, a, 1, 0xffffff); }
-        this.put(this.people, np++, x, st.y + (st.wet ? 0.008 : 0), y, a, (child ? 0.68 : 1) * 1.3, hex);
+        // the stride: the phase moves with the ground covered (a step is 0.75 m, a stride two), at most a brisk pace
+        let gt = this.gait.get(c.id);
+        if (!gt || t - gt.t > 1) gt = { ph: (c.id * 1.7) % 6.28, amt: 0, x, y, t };
+        const moved = Math.hypot(x - gt.x, y - gt.y) / M; // metres since last frame
+        const sz = child ? 0.68 : 1;
+        const speed = dt > 0 ? moved / dt : 0;
+        gt.ph += Math.min(moved, 3.2 * dt) / (1.5 * sz) * Math.PI * 2;
+        gt.amt += ((speed > 0.15 && !st.wet ? Math.min(1, 0.4 + speed / 2.5) : 0) - gt.amt) * Math.min(1, dt * 8);
+        gt.x = x; gt.y = y; gt.t = t;
+        this.gait.set(c.id, gt);
+        walk.setXY(np, gt.ph % (Math.PI * 2), gt.amt);
+        this.put(this.people, np++, x, st.y + (st.wet ? 0.008 : 0), y, a, sz, hex);
       }
     }
     // merchants on the road: ox carts with the goods they carry
@@ -270,7 +342,7 @@ varying float vAlpha;`)
         const x = army.x - fx * back - fz * side, z = army.y - fz * back + fx * side;
         const st = this.stand(x, z);
         if (st.wet) continue;
-        this.put(this.soldiers, ns++, x, st.y, z, a, 1.3, col);
+        this.put(this.soldiers, ns++, x, st.y, z, a, 1, col);
       }
     }
     // only the slots in use go to the GPU (the buffers are sized for the busiest view)
@@ -281,6 +353,7 @@ varying float vAlpha;`)
       m.instanceMatrix.needsUpdate = true;
       if (m.instanceColor) { m.instanceColor.clearUpdateRanges(); m.instanceColor.addUpdateRange(0, n * 3); m.instanceColor.needsUpdate = true; }
     }
+    if (np > 0) { walk.clearUpdateRanges(); walk.addUpdateRange(0, np * 2); walk.needsUpdate = true; }
     // smoke: refilled when the towns' chimneys change, or when the view leaves the ground it was filled for
     // (the view and a margin of half its size; again when zoomed far in, so a full buffer is not kept for a corner)
     const b = this.smokeBox, vw = view.x1 - view.x0, vh = view.y1 - view.y0;
@@ -309,6 +382,7 @@ varying float vAlpha;`)
     this.counts = { people: np, soldiers: ns, carts: nc, boats: nb, smoke: this.smoke.count };
     // forget the headings of those no longer about (bounded memory)
     if (this.heading.size > 20000) this.heading.clear();
+    if (this.gait.size > 20000) this.gait.clear();
   }
 
   dispose() {
