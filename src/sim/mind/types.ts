@@ -242,6 +242,9 @@ export interface MindState {
   pledges?: import('./pledges').Pledge[]; // promises made between people, and what became of them
   secrets?: import('./pledges').Secret[]; // what people keep to themselves, and who else knows
   meets?: { a: number; b: number; t: number; at: string }[]; // arranged meetings that took place
+  gatherings?: import('./gather').Gathering[]; // meals, meetings, funerals and weddings
+  invites?: import('./gather').Invite[]; // today's reasons for someone to seek someone out
+  sayings?: import('./sayings').Saying[]; // what experience taught someone, in words that pass between people
   n: { convs: number; changed: number; learned: number; asked: number; plans: number; kept: number; trials: number; insights: number };
   _by?: Map<number, Mind>;
   _lore?: Map<number, Lore>;

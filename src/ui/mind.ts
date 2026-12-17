@@ -15,7 +15,7 @@ import { parseSay, speakerFor, unreachable, type Say, type SayAct } from '../sim
 import type { Applied } from '../sim/mind/record';
 import type { Renderer } from '../render/renderer';
 import { openModal } from './modals';
-import { STANCE, basisList, dayPart, digestHtml, humanPart, liveStrip, ownIdeas, ownPart, traceOf } from './lives';
+import { STANCE, basisList, dayPart, digestHtml, humanPart, liveStrip, networkSvg, ownIdeas, ownPart, societyReport, traceOf } from './lives';
 import { citLink, el, esc, portrait } from './dom';
 
 const MOOD_ICON: Record<Emotion, string> = { joy: '🙂', sorrow: '😢', fear: '😨', anger: '😠', wonder: '✨', shame: '😳' };
@@ -128,7 +128,9 @@ export function mindTown(w: World, s: Settlement): string {
   const held = M.lore.filter((l) => l.k === 'idea' && l.parent === undefined).map((l) => ({ l, n: holders(M, l.key).length })).filter((x) => x.n > 1).sort((a, b) => b.n - a.n).slice(0, 5);
   const talk = M.convs.filter((v) => v.kind !== 'smalltalk').slice(-4).reverse();
   return sec('Minds', `<div class="muted small">${awake.length} people here think for themselves · ${M.n.convs} conversations · ${M.n.learned} things learned · ${M.n.changed} beliefs changed</div>
+    ${M.life ? societyReport(w, M) : ''}
     ${digestHtml(w)}
+    ${M.life ? networkSvg(w, M) : ''}
     ${held.length ? `<ul class="list beliefs">${held.map(({ l, n }) => `<li><div>${TOPIC[l.topic].icon} ${esc(capital(l.txt))}</div>${meter(n / Math.max(1, awake.length))}<div class="small muted">${n} of ${awake.length}${l.school && l.rose !== undefined ? ` · ${esc(l.school)}` : ''} · <a class="lnk" data-idea="${esc(l.key)}">history</a></div></li>`).join('')}</ul>` : ''}
     <div class="convs">${talk.map((v) => fold(`cv${v.id}`, convHead(w, v), transcript(w, v), 'conv')).join('')}</div>
     ${fold('mindfolk', 'Everyone whose mind is awake', `<div class="chips">${awake.map((m) => `<span class="chip">${MOOD_ICON[moodOf(m)]} ${citLink(w, m.id, nameOf(w, m.id))}</span>`).join('')}</div>`)}`);

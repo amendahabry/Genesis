@@ -10,6 +10,7 @@ import { clamp } from '../../core/util';
 import type { World } from '../world';
 import type { Citizen } from '../types';
 import { dice, think } from './mind';
+import { coin } from './sayings';
 import { VALUES, type Mind, type MindState, type ValueKey } from './types';
 
 export const PSY = ['esteem', 'sensitive', 'empathy', 'courage', 'envy', 'patience', 'loyalty', 'impulse', 'optimism', 'belong', 'recognition', 'ambition', 'trustful'] as const;
@@ -107,13 +108,14 @@ export function experience(w: World, M: MindState, m: Mind, c: Citizen, k: Exper
     if (Math.abs(now - was) < 0.004) continue;
     P.p[key] = now;
     if (n >= 2) {
-      const s: Shift = { t: w.tick, k: key, d: Math.round((now - was) * 1000) / 1000, why: list.slice(-3).map((x) => x[2]).join('; '), eps: list.map((x) => x[1]).filter((x) => x >= 0) };
+      const s: Shift = { t: w.tick, k: key, d: Math.round((now - was) * 1000) / 1000, why: [...new Set(list.slice(-3).map((x) => x[2]))].join('; '), eps: list.map((x) => x[1]).filter((x) => x >= 0) };
       P.log.push(s); out.push(s);
     }
   }
   if (P.log.length > 30) P.log.splice(0, P.log.length - 30);
   // when it has changed them, they notice it in themselves
-  if (out.length) think(w, M, m, 'reflection', `${CHANGE[k]} ${list.slice(-2).map((x) => x[2]).join(', and ')}.`, undefined, 'rules');
+  if (out.length) coin(w, M, m, c, k, [...new Set(list.slice(-2).map((x) => x[2]))].join(', and '));
+  if (out.length) think(w, M, m, 'reflection', `${CHANGE[k]} ${[...new Set(list.slice(-2).map((x) => x[2]))].join(', and ')}.`, undefined, 'rules');
   return out;
 }
 const CHANGE: Record<Experience, string> = {

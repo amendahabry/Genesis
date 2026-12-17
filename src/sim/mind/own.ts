@@ -343,7 +343,7 @@ function turn(w: World, M: MindState, r: Extract<OwnRecord, { k: 'turn' }>): Don
     secretSaid(w, M, v, r.who, txt);
     // a promise made aloud, one of those the engine offered: anything else is only words
     const to = inTalk(v).find((x) => x !== r.who && x > 0), want = clean(r.promise, 120);
-    const o = to !== undefined && want ? canPromise(w, M, P.m, P.c, to).find((x) => alike(x.txt, want) > 0.6) : undefined;
+    const o = to !== undefined && want ? canPromise(w, M, P.m, P.c, to, v.id).find((x) => alike(x.txt, want) > 0.6) : undefined;
     if (o) { const p = promise(w, M, P.c, o.p, v.id); if (typeof p !== 'string') v.out.push({ who: r.who, k: 'intent', txt: `${P.c.name} promised to ${p.txt}` }); }
   }
   v.last = w.tick;
@@ -372,7 +372,9 @@ function turn(w: World, M: MindState, r: Extract<OwnRecord, { k: 'turn' }>): Don
   }
   // two lines running that add nothing: they are going round in circles, and the talk ends
   const stale = v.lines.length >= 4 && nov < STALE && (v.lines[v.lines.length - 2].nov ?? 1) < STALE;
-  if (r.end === true || v.lines.length >= LINES || stale) shut(w, M, v, r.end === true ? `${nameOf(w, r.who)} ended it` : stale ? 'they were going over the same ground' : 'there was no more to say');
+  // two short agreements running, the second adding little: it is settled, and people part rather than say it again
+  const last2 = v.lines.slice(-2), settled = v.lines.length >= 5 && last2.every((l) => l.act === 'agree' && l.txt.length < 70) && nov < 0.5;
+  if (r.end === true || v.lines.length >= LINES || stale || settled) shut(w, M, v, r.end === true ? `${nameOf(w, r.who)} ended it` : settled ? 'it was settled, and they parted' : stale ? 'they were going over the same ground' : 'there was no more to say');
   return { ok: true, conv: v };
 }
 

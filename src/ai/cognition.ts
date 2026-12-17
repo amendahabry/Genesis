@@ -5,6 +5,7 @@
 // other's thoughts, the state of the world and the hidden rules are never in it. What
 // comes back is an offer. The engine (sim/mind/own.ts) decides what stands.
 
+import { PROF_SKILL } from '../sim/persona';
 import type { World } from '../sim/world';
 import type { Citizen } from '../sim/types';
 import { TECHS } from '../sim/tech';
@@ -18,6 +19,7 @@ import { tieText } from '../sim/mind/bonds';
 import { canPromise, pledgesOf, secretText, secretsKnown } from '../sim/mind/pledges';
 import { psyText, voice } from '../sim/mind/psyche';
 import { aimsText } from '../sim/mind/ambitions';
+import { sayingOf } from '../sim/mind/sayings';
 import { ACT_TEXT, GAUGE_TEXT, SIGHTS, SIGHT_TEXT, barTrial, fits, gauge } from '../sim/mind/life';
 import { LINES, alike, liveTalk, ownOf, surround, type Act, type Offered, type Stance } from '../sim/mind/own';
 import { submit, type Applied, type Incoming } from '../sim/mind/record';
@@ -93,7 +95,7 @@ function self(w: World, m: Mind, c: Citizen): string {
   const tech = (f?.techs ?? []).slice(-3).map((id) => TECHS.find((t) => t.id === id)?.name.toLowerCase()).filter(Boolean);
   return `You are ${c.name}, ${c.sex ? 'man' : 'woman'} of ${Math.floor(w.ageOf(c))}, ${trade(c)} in ${w.sById.get(c.home)?.name ?? 'the town'}. ${temperament(c)}. You feel ${FEELING[s.x > 0.12 ? s.e : moodOf(m)]}.`
     + (m.psy ? ` ${psyText(m.psy)}` : '') + (m.aims ? ` ${aimsText(m)}` : '') + (m.mourn ? ` You are grieving for ${nameOf(w, m.mourn.who)}.` : '')
-    + ` ${voice(w, c, m)}`
+    + ` ${voice(w, c, m)}` + (w.ext.mind?.life && sayingOf(w.ext.mind, c.id) ? ` A saying you hold to: “${sayingOf(w.ext.mind, c.id)}”` : '')
     + ` Family here: ${kin.join(', ') || 'none'}.${c.ambition && !c.ambition.done && !m.aims ? ` You want ${AMBITION_TEXT[c.ambition.k as AmbitionKind]}.` : ''}${loves.length ? ` Your thoughts often go to ${loves.join(' and ')}.` : ''}${tech.length ? ` Your people know ${tech.join(', ')}.` : ''}`;
 }
 
@@ -222,6 +224,11 @@ function opener(w: World, m: Mind, c: Citizen, o: number, rnd: () => number): st
     ['Begin lightly, with a joke if one comes to you.', c.traits.cha * 0.9 + m.emo.joy],
   ];
   if (m.mourn) ways.push([`You are grieving for ${nameOf(w, m.mourn.who)}; you came for some comfort as much as for the matter.`, 2.5]);
+  const oc = w.cById.get(o), sk = PROF_SKILL[c.prof];
+  if (oc && sk && c.skills[sk] > 50 && w.ageOf(oc) + 8 < w.ageOf(c)) ways.push(['You know your work better than they do; begin by showing or telling them something of it, as an older hand does.', 0.9]);
+  if (w.ageOf(c) > 55) ways.push(['Begin with something from long ago that this brings back to you.', 0.9]);
+  const told = (m.heard ?? []).filter((h) => h.from !== o && h.c > 0.4).pop();
+  if (told) ways.push([`Begin by passing on what ${nameOf(w, told.from)} told you: “${told.txt}”`, 0.6 + (1 - (m.psy?.p.loyalty ?? 0.5))]);
   if (S?.rift) ways.push([`You have not made up your quarrel about ${S.rift.about}. It shows in how you begin.`, 2]);
   if (m.emo.joy > 0.5) ways.push(['You are in good spirits, and it shows.', 1.2]);
   let x = rnd() * ways.reduce((a, b) => a + b[1], 0);
@@ -254,7 +261,7 @@ export function turnTask(w: World, v: Conversation, who: number, rnd: () => numb
       const deny = !!sec && m.psy !== undefined && (c.traits.kind < 0.4 || (m.psy.p.esteem > 0.7 && m.psy.p.recognition > 0.6) || m.emo.fear > 0.5);
       // gossip comes from who they are: the disloyal, or those with a grudge, are tempted to pass on what they were told in confidence
       const told = M.life && m.psy ? secretsKnown(M, who).find((s) => !others.includes(s.by) && !s.knows.includes(others[0]) && (m.psy!.p.loyalty < 0.4 || (m.soc[String(s.by)]?.resent ?? 0) > 0.4)) : undefined;
-      offers = to !== undefined && M.life && n >= 1 ? canPromise(w, M, m, c, to).map((x) => x.txt).sort(() => rnd() - 0.5).slice(0, 3) : [];
+      offers = to !== undefined && M.life && n >= 1 ? canPromise(w, M, m, c, to, v.id).map((x) => x.txt).sort(() => rnd() - 0.5).slice(0, 3) : [];
       const more = [...between, sec ? `Something you have told no one: ${sec}. ${deny ? 'If it comes up, you would sooner deny it than admit it.' : 'Keep it, unless you trust them enough to confide it.'}` : '', told ? `${person(w, told.by)} told you in confidence: ${told.txt.replace(/\bI\b/g, 'they').replace(/\bmy\b/g, 'their')}. You are tempted to pass it on.` : '', offers.length ? `If it fits what is said, you could give your word to: ${offers.join('; ')}. Only if you mean it.` : ''].filter(Boolean).join('\n');
       const careful = (more ? `\n${more}` : '') + (warn ? `\n\nYou were about to say: ${warn}. But you never saw that or heard it from anyone. Say only what you know; a guess must sound like a guess.` : '');
       return {
@@ -362,7 +369,22 @@ export class Cognition {
     // while days run too fast for it, only someone the player is speaking with still thinks
     for (const t of this.talks) if (this.on || outside(t.v)) this.follow(t);
     this.talks = this.talks.filter((t) => t.v.live || t.due.length || t.busy);
-    if (this.on && this.service.idle) this.think();
+    if (this.on && this.service.idle && !this.invite()) this.think();
+  }
+  /** A reason from their lives to seek someone out today: a talk begins with no thought asked for. One a day each. */
+  private invited = new Set<string>();
+  private invite(): boolean {
+    const w = this.w, M = w.ext.mind!, h = this.hour();
+    if (h < 8 || h >= 21 || this.talking.length >= this.talksAtOnce) return false;
+    for (const x of M.invites ?? []) {
+      const key = `${w.tick}:${x.a}:${x.b}`;
+      const ca = w.cById.get(x.a);
+      if (!ca || this.invited.has(key) || isPlayer(w, ca) || this.pending.has(x.a) || this.pending.has(x.b)) continue;
+      this.invited.add(key);
+      if (this.invited.size > 500) this.invited = new Set([...this.invited].slice(-200));
+      if (this.put({ k: 'open', a: x.a, b: x.b, why: x.why, subj: x.subj, refs: x.refs, h }, 'open', x.a).ok) return true;
+    }
+    return false;
   }
   /** Talks under way now. */
   get talking(): Conversation[] { return this.talks.filter((t) => t.v.live).map((t) => t.v); }
@@ -391,7 +413,8 @@ export class Cognition {
       if (!task) { this.end(t, 'one of them was gone'); return; }
       t.busy = true;
       const near = this.watch.has(v.a) || this.watch.has(v.b);
-      const miss = (why: string) => { t.busy = false; this.fail('turn', who, why, v.id); if (v.live && ++t.misses >= 3) this.end(t, 'the words ran out'); };
+      // saying again what was said counts double: a second time and the talk is over, rather than asking a third
+      const miss = (why: string) => { t.busy = false; this.fail('turn', who, why, v.id); t.misses += /said already/.test(why) ? 2 : 1; if (v.live && t.misses >= 3) this.end(t, /said already/.test(why) ? 'there was nothing more to say' : 'the words ran out'); };
       this.service.ask({
         kind: outside ? 'player' : near ? 'followed' : 'talk', fresh: true, ...task,
         done: (r) => this.ready.push(() => {

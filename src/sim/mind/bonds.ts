@@ -15,6 +15,7 @@ import { adjustRel, compatibility } from '../citizens';
 import { kinOf } from '../mortal';
 import { dice, feel, fullName, mindOf, nameOf, remember, social, think } from './mind';
 import { experience, psyche, psyOf, type Experience } from './psyche';
+import { funeral, wedding as weddingFeast } from './gather';
 import type { Conversation, Mind, MindState, Social } from './types';
 
 export const BOND_KINDS = ['friend', 'close', 'rival', 'estranged', 'drawn', 'courting', 'spurned'] as const;
@@ -90,7 +91,7 @@ export function bond(w: World, M: MindState, m: Mind, c: Citizen, o: number, k: 
   if (da) adjustRel(c, o, Math.round(da * 40));
   if (k !== 'together' && k !== 'talked') { (S.log ??= []).push({ t: w.tick, k, why, conv }); if (S.log.length > 12) S.log.shift(); }
   const e = MINE[k];
-  if (e) experience(w, M, m, c, e, why);
+  if (e) experience(w, M, m, c, e, k === 'quarrel' ? `I quarrelled with ${nameOf(w, o)} over ${why}` : why);
   label(w, M, m, c, o, S);
   return S;
 }
@@ -190,6 +191,8 @@ export function bondsDay(w: World, M: MindState, m: Mind, c: Citizen) {
       S.gone = w.tick;
       const dear = (S.aff ?? 0) > 0.35 || !!(w.archive.get(o) && (c.spouse === o || c.parents.includes(o) || c.children.includes(o)));
       if (dear) mourn(w, M, m, c, o, S);
+      // the first to mourn calls the others together
+      if (dear && !(M.gatherings ?? []).some((g) => g.k === 'funeral' && g.about === nameOf(w, o) && w.tick - g.t < 5)) funeral(w, M, o);
       continue;
     }
     // fondness not kept up drifts back towards what it was before they knew each other; kin stay kin
@@ -239,6 +242,7 @@ function wedding(w: World, M: MindState, m: Mind, c: Citizen) {
     w.log('social', 2, `${c.name} and ${oc.name} were wed in ${w.sById.get(c.home)?.name ?? 'their town'}, after a courtship everyone saw.`, { cit: c.id, set: c.home });
     bond(w, M, m, c, o, 'wed', `I married ${oc.name}`); bond(w, M, om, oc, c.id, 'wed', `I married ${c.name}`);
     delete S.st; delete T.st;
+    weddingFeast(w, M, c.id, o);
     remember(w, M, m, { k: 'event', txt: `I married ${oc.name}`, v: 0.9, w: 1, who: [o], topic: 'kin' });
     remember(w, M, om, { k: 'event', txt: `I married ${c.name}`, v: 0.9, w: 1, who: [c.id], topic: 'kin' });
     return;

@@ -36,8 +36,19 @@ const stems = (s: string): Set<string> => new Set((s.toLowerCase().match(/\p{L}{
 const PLACES = ['the well', 'the shrine', 'the market', 'the edge of the fields', 'the river'];
 const offered = (o: number, w: World) => nameOf(w, o);
 
+/** Why this promise would be one too many: made already, in this talk or still open, or a loan while one is unpaid. */
+function already(M: MindState, by: number, to: number, k: PledgeKind, conv?: number): string | undefined {
+  const L = M.pledges ?? [];
+  if (L.some((x) => x.by === by && x.to === to && x.k === k && (x.st === 'open' || (conv !== undefined && x.conv === conv)))) return 'they have already promised that';
+  if (k === 'lend' && L.some((x) => x.k === 'repay' && x.by === to && x.to === by && x.st === 'open')) return 'they are still owed from the last loan';
+  return undefined;
+}
+
 /** The promises one person could make another today: the engine knows how to carry out each. */
-export function canPromise(w: World, M: MindState, m: Mind, c: Citizen, o: number): { txt: string; p: Omit<Pledge, 'id' | 'st' | 't'> }[] {
+export function canPromise(w: World, M: MindState, m: Mind, c: Citizen, o: number, conv?: number): { txt: string; p: Omit<Pledge, 'id' | 'st' | 't'> }[] {
+  return offers(w, M, m, c, o).filter((x) => !already(M, c.id, o, x.p.k, conv));
+}
+function offers(w: World, M: MindState, m: Mind, c: Citizen, o: number): { txt: string; p: Omit<Pledge, 'id' | 'st' | 't'> }[] {
   const oc = w.cById.get(o);
   if (!oc || oc.home !== c.home || !M.life) return [];
   const n = offered(o, w), out: { txt: string; p: Omit<Pledge, 'id' | 'st' | 't'> }[] = [];
@@ -58,7 +69,8 @@ const SHARE = ['walking out to look at the land', 'to pray at the shrine', 'down
 export function promise(w: World, M: MindState, c: Citizen, p: Omit<Pledge, 'id' | 'st' | 't'>, conv?: number): Pledge | string {
   const L = (M.pledges ??= []);
   if (L.filter((x) => x.by === c.id && x.st === 'open').length >= 4) return 'they have promised enough already';
-  if (L.some((x) => x.by === c.id && x.to === p.to && x.k === p.k && x.st === 'open')) return 'they have already promised that';
+  const why = already(M, c.id, p.to, p.k, conv);
+  if (why) return why;
   const x: Pledge = { ...p, id: M.next++, t: w.tick, st: 'open', conv };
   if (x.k === 'lend') {
     // lent now, owed back later: the loan is made at once, the repayment is the promise of the other

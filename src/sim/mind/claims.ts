@@ -65,7 +65,7 @@ export function sources(w: World, M: MindState, m: Mind, c: Citizen, conv?: Conv
 }
 
 // a guess, a hope, a fear, a wish, an intention, a question: not a report of how things are
-const HEDGE = /\?|\b(maybe|perhaps|might|may|could|would|should|must be|must have|probably|likely|seems?|as if|as though|if|unless|wonder\w*|guess|suppose|fear|afraid|hope|wish|dream\w*|i think|we think|i believe|i doubt|i do not know|i don't know|not sure|who knows|will|shall|going to|let us|let's|i must|we must|i need|we need|i want|i ought|shows?|means?|so that|that is why|because)\b/i;
+const HEDGE = /\?|\b(maybe|perhaps|might|may|could|would|should|must be|must have|probably|likely|seems?|as if|as though|if|unless|wonder\w*|guess|suppose|fear|afraid|worry|worried|worries|hope|wish|(?:is|are) coming|soon|dream\w*|i think|we think|i believe|i doubt|i do not know|i don't know|not sure|who knows|will|shall|going to|let us|let's|i must|we must|i need|we need|i want|i ought|shows?|means?|so that|that is why|because)\b/i;
 // a report of what happened or how a particular thing is, as opposed to how things go in general
 const PAST = /\b(was|were|had|did|took|taken|sold|left|went|came|saw|seen|found|gave|given|told|said|made|built|ate|eaten|hid|hidden|stole|stolen|fled|died|lost|brought|bought|kept|got|heard|met|knew|fell|ran|grew|began|broke|paid|threw|wore|carried)\b|\b(i|we|he|she|they|you) \p{L}{3,}ed\b/iu;
 const PLACE = /\bin the (yard|stores?|granar\p{L}*|barns?|fields?|market|town|road|river|forest|square|huts?|houses?)\b/iu;
@@ -100,7 +100,7 @@ const KIND: Record<Source['k'], ClaimKind> = { seen: 'seen', lived: 'lived', tol
  */
 export interface Self { food: number; hungry: boolean; sick: boolean; coins: number }
 export const selfOf = (c: Citizen): Self => ({ food: c.food, hungry: c.hunger > 0.35, sick: c.disease > 0, coins: c.wealth });
-const OWN = /^(yes,?\s*|no,?\s*|but\s*|and\s*)?((my|our) (own )?(house|home|hut|store|food|larder|walls?|roof|hands?|back|feet|legs?|arms?|eyes|belly|bellies|stomach|bones|head|knees?|body|field|crops?|work|trade|tools?|children|family|wife|husband|son|daughter|mother|father)\b|(i am|i'm|i feel|i was|we are|i have|i work|i ate|i eat|i slept|i sleep)\b|i (always |often |usually |still |do )?(stay|go|pray|walk|keep|tend|cook|carry|fish|hunt|dig|cut|mend|wake|rise|sit|rest|wait|try|know how|remember)\b|(i|we) (have )?(never|not|hardly) (seen|heard|been|met|known|had)\b)/i;
+const OWN = /^(yes,?\s*|no,?\s*|but\s*|and\s*)?((my|our) (own )?(house|home|hut|store|food|larder|walls?|roof|hands?|back|feet|legs?|arms?|eyes|belly|bellies|stomach|bones|head|knees?|body|field|crops?|work|trade|tools?|children|family|wife|husband|son|daughter|mother|father)\b|(i am|i'm|i feel|i was|we are|i have|i work|i ate|i eat|i slept|i sleep)\b|i (always |often |usually |still |do )?(stay|go|pray|walk|keep|tend|cook|carry|fish|hunt|dig|cut|mend|wake|rise|sit|rest|wait|try|know how|remember)\b|(i|we) (have )?(never|not|hardly) (seen|heard|been|met|known|had)\b|it (has been |is )?weigh\w* on me|i (give|offer|owe|lend|will give|can give|will lend|can lend) you\b)/i;
 /** Said to the listener about them or what they said: "You look tired", "You have it right". A view, not a report. */
 const TO_YOU = /^(yes,?\s*|no,?\s*|but\s*|and\s*|so\s*|well,?\s*)?(you|your words)( (look|seem|sound|are|have|speak|talk|say|mean|think|know|ask|always|never)\b(?! (seen|been|told|heard|gone|taken|sold|given)\b))/i;
 /** Where something said of oneself plainly is not so, what it is that is not. */
@@ -137,6 +137,8 @@ export function claimsOf(txt: string, src: Source[], names: Map<string, number>,
     // "But Ri, I have never ...": the person spoken to, named, is no part of the claim
     const v = /^((?:[Bb]ut|[Aa]nd|[Ss]o|[Yy]es|[Nn]o|[Ww]ell)\s*,?\s*)?(\p{Lu}\p{L}+),\s*/u.exec(s), t = v && names.has(v[2]) ? (v[1] ?? '') + s.slice(v[0].length) : s;
     if (TO_YOU.test(t) && !PAST.test(t.replace(TO_YOU, ''))) { at('opinion'); continue; }
+    // "The cold bites harder when the belly is empty": how things go, not a report of what happened
+    if (/\bwhen(ever)?\b/i.test(t) && !PAST.test(t) && !WITNESSED.test(t)) { at('opinion'); continue; }
     if (OWN.test(t)) { const no = self && against(s, self); at(no ? 'unfounded' : 'lived'); if (no) out[out.length - 1].ref = no; continue; }
     if (HEDGE.test(s)) { at(top && top.f >= 0.34 ? 'inferred' : 'guess'); continue; }
     if (!PAST.test(s) && !PARTICULAR.test(s) && !PLACE.test(s) && ![...s.matchAll(/[\p{L}’'-]+/gu)].some((x, i) => i > 0 && names.has(x[0].replace(/[’']s$/, '')))) { at('opinion'); continue; }

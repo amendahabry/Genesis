@@ -1088,11 +1088,17 @@ Design and measurements: `docs/HUMAN_CONDITION.md`.
   progress, next steps that shape free hours, disappointment and giving up. A voice for each person and
   openers that follow their state. The life card shows all of it, secrets marked as visible only to the observer.
 
-Open: the one-hour regression with the real model on all of this; gatherings of several people; culture; the
-Living Society view (network graph, follow mode, daily report); the 24-hour soak with periodic saves.
+- **H2**: the one-hour regression with the real model, and what it led to: reasons from people's lives open talks
+  without a thought call; settled talks end; no repeated promises. Family meals, town meetings deciding by respected
+  voices on proposals the engine can carry out, funerals and weddings. Sayings coined from experience that spread
+  and are lost. A daily report of people's lives from the record, the web of ties, life stories, highlights while
+  following someone. Saves every N minutes and resuming from one, for the 24-hour soak (`tools/soak.sh`).
+
+Open: the 24-hour soak itself (`bash tools/soak.sh soak 24`, overnight); voicing
+meetings with the model; more kinds of cultural work.
 
 ## Continuation point
-The Human Condition: the one-hour regression run with the real model next (above).
+The Human Condition: a second real-model hour on H2, then the 24-hour soak (above).
 Project Ultra milestones 0 to 7 and the visual-quality slice V1 are done. Visual quality next, after V1's pictures are reviewed (docs/GRAPHICS.md §13.8): far-tree impostors are done (§13.9); next screen-space AO, KTX2 textures, then the village builder for eras 2 and above. Remaining performance work is listed under open issues in `docs/PERFORMANCE.md`: single simulation steps of 90 to 140 ms in the largest worlds, and the GPU-bound world view at 25,000 people. GENESIS 3.0: Phases 0 to 6, Ruler Mode depth, the founding-line wording, town view depth, the first steps of each mode, Ruler Mode generals, the spymaster abroad, the director-test failure, the ruler-test spymaster and war sections, the cause of the war-time falls, the self-declared war check and surviving the end of a reign in the ruler test are done. Next, in order:
 1. `tools/ruler-test.mjs`: split and join still miss about 1 run in 3, when no army of six takes the field (a small realm, or a war that ends first).
 2. The old continuation items: diff-based undo; the Web Worker, following the protocol above; removing the unused `chronicleDialog`.

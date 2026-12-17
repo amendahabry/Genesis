@@ -279,3 +279,101 @@ test('promises, secrets, quarrels, grief and aims survive a save, and the world 
   assert.equal(stateHash(c), stateHash(w));
   assert.ok((c.ext.mind!.pledges ?? []).length >= 3 && c.ext.mind!.minds.some((m) => m.psy && m.aims?.length));
 });
+
+import { network, stories } from '../src/sim/mind/society';
+
+test('the report of people’s lives tells only what was recorded, once for what was felt both ways', () => {
+  const w = run(town(), 60), M = w.ext.mind!, [a, b] = here(w), ca = w.cById.get(a.id)!, cb = w.cById.get(b.id)!;
+  const before = stories(w, M, w.tick, w.tick).length;
+  bond(w, M, a, ca, b.id, 'quarrel', 'the well'); bond(w, M, b, cb, a.id, 'quarrel', 'the well');
+  const S = stories(w, M, w.tick, w.tick);
+  assert.equal(S.length - before, 1, 'one quarrel, told once');
+  assert.match(S.find((x) => x.k === 'quarrel')!.txt, /quarrelled over the well/);
+  assert.ok(S.every((x) => x.ev.length > 0), 'every line names its record');
+  const N = network(w, M);
+  assert.ok(N.edges.some((e) => e.a === a.id && e.b === b.id && e.rift));
+});
+
+import { gatherDay } from '../src/sim/mind/gather';
+
+test('a town meeting decides by the voices of those there, and what was decided is carried out by the engine', () => {
+  const w = run(town(), 60), M = w.ext.mind!, s = w.sById.get(M.set)!;
+  M.gatherings = []; // no meeting lately
+  s.stock.food = 0;
+  const people = here(w);
+  for (const m of people) { const c = w.cById.get(m.id)!; c.food = 30; }
+  // one selfish, disloyal person among them
+  const [x] = people, cx = w.cById.get(x.id)!; psyche(w, M, x, cx); x.val.wealth = 1; x.val.fairness = 0; x.psy!.p.empathy = 0; x.psy!.p.loyalty = 0.05;
+  for (const m of people.slice(1)) { psyche(w, M, m, w.cById.get(m.id)!); m.val.fairness = 1; m.val.wealth = 0; m.psy!.p.empathy = 0.9; m.val.faith = 0; m.psy!.p.optimism = 0.1; }
+  gatherDay(w, M);
+  const g = (M.gatherings ?? []).filter((y) => y.k === 'assembly').pop()!;
+  assert.ok(g, 'they met');
+  const tot: Record<string, number> = {}; for (const v of g.votes!) tot[v.for] = (tot[v.for] ?? 0) + v.w;
+  assert.equal(g.decided, Object.entries(tot).sort((a, b) => b[1] - a[1])[0][0], 'the weightier side carried it');
+  assert.equal(g.decided, 'share');
+  assert.ok(s.stock.food > 0 && g.gave!.length > 0, 'food went into the store');
+  if (g.who.includes(x.id)) {
+    assert.deepEqual(g.held, [x.id], 'the one against it kept theirs back');
+    const other = people.find((m) => m.id !== x.id && g.who.includes(m.id))!;
+    assert.ok(other.soc[String(x.id)].log!.some((l) => /kept their food back/.test(l.why)));
+  }
+  assert.equal(new Set(g.lines.map((l) => l.txt)).size > 1, true, 'not everyone says the same words');
+});
+
+test('a talk that has settled into short agreements ends, rather than going round', () => {
+  const w = run(town(), 60), [a, b] = here(w);
+  const v = submit(w, { k: 'open', a: a.id, b: b.id, why: 'We need wood.', subj: 'wood', refs: ['n:season'] }).conv!;
+  const say = (m: Mind, txt: string, stance?: 'agree') => submit(w, { k: 'turn', conv: v.id, who: m.id, txt, refs: [], stance });
+  say(a, 'Maybe we should gather wood before the cold.');
+  say(b, 'Perhaps the cold will come early this year.', 'agree');
+  say(a, 'Maybe we go tomorrow, then.', 'agree');
+  say(b, 'Maybe we go now, then.', 'agree');
+  assert.ok(v.live, JSON.stringify(v.lines.map((l) => [l.act, l.nov])) + v.fin);
+  const last = say(a, 'Maybe now, then. We go.', 'agree');
+  assert.equal(v.live, false, JSON.stringify(last));
+  assert.match(v.fin!, /settled/);
+});
+
+test('the same promise is not made twice in one talk, and no second loan while the first is unpaid', () => {
+  const w = run(town(), 60), M = w.ext.mind!, [a, b] = here(w), ca = w.cById.get(a.id)!;
+  ca.wealth = 200;
+  const lend = () => canPromise(w, M, a, ca, b.id, 99).find((x) => x.p.k === 'lend' && x.p.what === 'coins');
+  assert.ok(typeof promise(w, M, ca, lend()!.p, 99) !== 'string');
+  assert.equal(lend(), undefined, 'not offered again');
+  const help = canPromise(w, M, a, ca, b.id, 99).find((x) => x.p.k === 'help')!;
+  const p = promise(w, M, ca, help.p, 99) as Exclude<ReturnType<typeof promise>, string>;
+  p.st = 'kept';
+  assert.equal(typeof promise(w, M, ca, help.p, 99), 'string', 'kept already, in this same talk');
+});
+
+import { coin, sayingsDay } from '../src/sim/mind/sayings';
+
+test('a saying comes from what someone lived through, passes between people, and is lost when no one remembers it', () => {
+  const w = run(town(), 60), M = w.ext.mind!, [a, b] = here(w), ca = w.cById.get(a.id)!;
+  for (let i = 0; i < 40 && !(M.sayings ?? []).length; i++) coin(w, M, a, ca, 'betrayed', 'Nelt broke his word');
+  const s = M.sayings![0];
+  assert.ok(s && /promise|friend|sacks/i.test(s.txt) && s.why === 'Nelt broke his word');
+  a.life!.day.slots = [{ h: 19, k: 'visit', who: b.id, txt: 'visits' }];
+  for (let i = 0; i < 200 && !s.knows.some(([id]) => id === b.id); i++) sayingsDay(w, M);
+  assert.ok(s.knows.some(([id, , , from]) => id === b.id && from === a.id), 'b heard it from a');
+  // no one left who knows it
+  s.knows = [[999999, w.tick, 'made']];
+  sayingsDay(w, M);
+  assert.equal(s.lost, w.tick);
+});
+
+import { invitesDay } from '../src/sim/mind/gather';
+
+test('a quarrel left long enough, in a patient person, becomes a reason to go and make it up, and the talk opens on the record', () => {
+  const w = run(town(), 60), M = w.ext.mind!, [a, b] = here(w), ca = w.cById.get(a.id)!;
+  bond(w, M, a, ca, b.id, 'quarrel', 'the well');
+  psyche(w, M, a, ca).p.patience = 0.9; a.psy!.p.empathy = 0.9;
+  remember(w, M, a, { k: 'event', txt: `${w.cById.get(b.id)!.name} and I said hard things at the well`, v: -0.4, w: 0.6, who: [b.id] });
+  let x;
+  for (let i = 0; i < 30 && !x; i++) { w.tick++; invitesDay(w, M); x = (M.invites ?? []).find((y) => y.a === a.id && y.k === 'mend'); }
+  assert.ok(x, 'a reason to mend it');
+  assert.match(x!.why, /quarrelled about the well/);
+  const r = submit(w, { k: 'open', a: x!.a, b: x!.b, why: x!.why, subj: x!.subj, refs: x!.refs });
+  assert.ok(r.ok && r.conv!.why === x!.why);
+  assert.ok(M.log.some((l) => l.k === 'open' && (l as { a: number }).a === a.id), 'recorded, so a replay needs no one to think of it again');
+});

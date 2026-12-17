@@ -1,4 +1,5 @@
 import { World, createWorld } from '../sim/world';
+import { stories } from '../sim/mind/society';
 import { DAYS_PER_YEAR, BIOME_NAMES, type WorldEvent, type WorldSettings, type EventCat } from '../sim/types';
 import { serializeWorld, serializeWorldAsync, deserializeWorld } from '../sim/serialize';
 import { applyPower, POWERS, BRUSH_POWERS, type PowerId } from '../sim/powers';
@@ -1144,6 +1145,13 @@ export class App {
     if (e.cat === 'war' && e.imp >= 5 && ($('#ly-pause') as HTMLInputElement)?.checked && e.txt.includes('declared war')) this.setSpeed(0);
   }
 
+  /** Following someone in a world of lives: the moments that matter in their life are shown as they happen. */
+  private highlights(days: number) {
+    const M = this.w.ext.mind, sel = this.sel;
+    if (!M?.life || !this.follow || sel.kind !== 'citizen') return;
+    for (const x of stories(this.w, M, this.w.tick - days + 1, this.w.tick)) if (x.who.includes(sel.id) && x.weight >= 2.5) toast(`${esc(x.txt)}`, 'dim');
+  }
+
   /** People whose lesser moments still deserve a sound: bookmarks and the life you live. */
   private followSet?: { t: number; set: Set<number> };
   follows() {
@@ -1315,7 +1323,7 @@ export class App {
       this.acc -= n;
       if (this.acc > 4) this.acc = 4; // can't keep up: run slower rather than spiral
       this.tpsCount += n;
-      if (n) { this.insDirty = true; if (this.feedTab === 'minds') this.feedDirty = true; }
+      if (n) { this.insDirty = true; if (this.feedTab === 'minds') this.feedDirty = true; this.highlights(n); }
     } else this.simMs *= 0.9; // paused: the simulation costs nothing
     if (t - this.tpsTime > 1000) { this.tps = Math.round((this.tpsCount * 1000) / (t - this.tpsTime)); this.tpsCount = 0; this.tpsTime = t; }
     // camera keys & follow

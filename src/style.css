@@ -789,3 +789,8 @@ body.photo-mode #speech, body.title-open #speech, body.town-open #speech, body.g
 .tbar { display: inline-block; width: 42px; height: 6px; margin: 0 6px 0 2px; vertical-align: middle; border-radius: 3px; background: var(--panel-3); overflow: hidden; }
 .tbar i { display: block; height: 100%; background: #7d93c4; }
 .list.ties li { margin-bottom: 6px; }
+.ties-net { width: 100%; max-width: 420px; display: block; margin: 0 auto; }
+.ties-net .nnode circle { fill: #c9d3ea; }
+.ties-net .nnode text { font-size: 9px; fill: var(--text, #ddd); }
+.ties-net path:hover { opacity: 1; stroke-width: 4; }
+.stories li { margin: 2px 0; }

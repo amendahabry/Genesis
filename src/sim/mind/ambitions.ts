@@ -88,7 +88,8 @@ function wants(w: World, M: MindState, m: Mind, c: Citizen): [AimKind, number][]
 
 /** Take up a new aim. */
 function adopt(w: World, M: MindState, m: Mind, c: Citizen, why: string): Aim | undefined {
-  const held = new Set((m.aims ?? []).filter((a) => a.st === 'held' || (a.st === 'given up' && w.tick - (a.end ?? 0) < 360)).map((a) => a.k));
+  // not what they hold, nor what they have done, nor what they gave up within a few years
+  const held = new Set((m.aims ?? []).filter((a) => a.st === 'held' || a.st === 'done' || (a.st === 'given up' && w.tick - (a.end ?? 0) < 360)).map((a) => a.k));
   const opts = wants(w, M, m, c).filter(([k]) => !held.has(k) && progress(w, M, m, c, k) < 0.9);
   if (!opts.length) return undefined;
   const k = dice(M, (r) => r.weighted(opts, (x) => x[1] * x[1]))![0];

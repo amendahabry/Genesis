@@ -16,6 +16,7 @@ import { bondsOf } from '../sim/mind/bonds';
 import { psyOf, psyText, shiftsText } from '../sim/mind/psyche';
 import { AIM_TEXT, stepOf } from '../sim/mind/ambitions';
 import { pledgesOf, secretsKnown, secretsOf } from '../sim/mind/pledges';
+import { network, stories } from '../sim/mind/society';
 
 /**
  * At the live pace a day is played through. Most of it is spent on the waking hours:
@@ -165,5 +166,30 @@ export function humanPart(w: World, M: MindState, m: Mind, c: Citizen | undefine
   const word = pl.length ? sec('Promises', `<ul class="list small">${pl.map((p) => `<li class="${p.st === 'open' ? '' : 'no'}">${p.st === 'open' ? '◇' : p.st === 'kept' ? '✔' : p.st === 'failed' ? '…' : p.st === 'broken' ? '✘' : '–'} ${p.by === m.id ? 'Promised to' : `${name(w, p.by)} promised to`} ${esc(p.txt)}${p.st === 'open' ? ` <span class="muted">due ${p.due - w.tick <= 0 ? 'today' : `in ${p.due - w.tick} days`}</span>` : ` <span class="muted">${esc(p.out ?? p.st)}</span>`}</li>`).join('')}</ul>`) : '';
   const S2 = secretsOf(M, m.id), K = secretsKnown(M, m.id);
   const hid = S2.length || K.length ? sec('Kept to themselves <span class="muted small">(only you can see this)</span>', `<ul class="list small">${S2.map((s) => `<li>🗝 ${esc(s.txt)}${s.knows.length ? ` <span class="muted">· known to ${s.knows.map((k) => name(w, k)).join(', ')}</span>` : ''}${s.found !== undefined ? ' <span class="muted">· they found out it was told</span>' : ''}</li>`).join('')}${K.map((s) => `<li>👂 Knows, from ${name(w, s.by)}: ${esc(s.txt.replace(/\bI\b/g, nameOf(w, s.by)))}</li>`).join('')}</ul>`) : '';
-  return who + want + tie + word + hid;
+  const SY = (M.sayings ?? []).filter((x) => x.knows.some(([id]) => id === m.id)).slice(-4).reverse();
+  const says = SY.length ? sec('Sayings', `<ul class="list small">${SY.map((x) => { const k = x.knows.find(([id]) => id === m.id)!; return `<li>“${esc(x.txt)}” <span class="muted">${k[2] === 'made' ? `their own, since ${esc(x.why)}` : `${k[2] === 'scorn' ? 'heard, and does not hold with it' : 'heard'} from ${name(w, k[3] ?? x.by)}${x.by !== k[3] ? `; first said by ${name(w, x.by)}` : ''}`}</span></li>`; }).join('')}</ul>`) : '';
+  return who + want + tie + word + says + hid;
+}
+
+// ─── the living society: the days in people's lives, and the web of ties ─────
+const STORY_ICON: Record<string, string> = { quarrel: '⚡', reconciled: '🤝', apology: '🙇', 'broke-word': '✘', 'let-down': '…', 'kept-word': '✔', 'spilled-secret': '🗝', confided: '🗝', 'caught-out': '✘', given: '🎁', wed: '💍', envied: '😒', colder: '－', close: '♥', rival: '⚔', estranged: '⛔', courting: '♡', 'aim done': '★', 'aim given up': '✕', grief: '🕯️', changed: '↻', promise: '◇', loan: '🪙', lie: '🎭', assembly: '🏛️', funeral: '⚱️', saying: '❝' };
+/** Each of the last days, the stories of people's lives that the record holds: no more than it holds. */
+export function societyReport(w: World, M: MindState, days = 3, each = 6): string {
+  const parts: string[] = [];
+  for (let d = 0; d < days; d++) {
+    const t = w.tick - d, S = stories(w, M, t, t).slice(0, each);
+    if (!S.length) continue;
+    parts.push(`<div class="digest"><div class="small muted">${d === 0 ? 'Today' : d === 1 ? 'Yesterday' : w.dateStr(t)}</div><ul class="list small stories">${S.map((x) => `<li title="from: ${esc(x.ev)}">${STORY_ICON[x.k] ?? '·'} ${esc(x.txt)}${x.conv !== undefined ? ` <span class="muted">·</span> <a class="dg-link" data-conv="${x.conv}">the talk</a>` : ''}</li>`).join('')}</ul></div>`);
+  }
+  return parts.length ? sec('In people’s lives', parts.join('')) : '';
+}
+/** The ties among those who think, drawn round a circle; each line can be hovered for what last changed it. */
+export function networkSvg(w: World, M: MindState): string {
+  const N = network(w, M);
+  if (N.nodes.length < 2) return '';
+  const R = 120, C = 150, pos = new Map(N.nodes.map((id, i) => { const a = (i / N.nodes.length) * Math.PI * 2 - Math.PI / 2; return [id, [C + Math.cos(a) * R, C + Math.sin(a) * R]] as const; }));
+  const col = (e: (typeof N.edges)[number]) => (e.st === 'estranged' || e.st === 'rival' || e.rift ? '#d46a5f' : e.st === 'courting' || e.st === 'drawn' ? '#d88ac9' : e.aff > 0 ? '#7fb47a' : '#b0905a');
+  const lines = N.edges.map((e) => { const [x1, y1] = pos.get(e.a)!, [x2, y2] = pos.get(e.b)!, mx = (x1 + x2) / 2 + (y2 - y1) * 0.06, my = (y1 + y2) / 2 - (x2 - x1) * 0.06; return `<path d="M${x1.toFixed(0)} ${y1.toFixed(0)}Q${mx.toFixed(0)} ${my.toFixed(0)} ${x2.toFixed(0)} ${y2.toFixed(0)}" stroke="${col(e)}" stroke-width="${(1 + Math.abs(e.aff) * 2).toFixed(1)}" fill="none" opacity="0.8"><title>${esc(`${nameOf(w, e.a)} → ${nameOf(w, e.b)}: ${e.st ?? (e.aff > 0 ? 'fond' : 'cool')}, trust ${Math.round(e.trust * 100)}${e.rift ? ', an unresolved quarrel' : ''}${e.last ? `\nlast: ${e.last}` : ''}`)}</title></path>`; }).join('');
+  const dots = N.nodes.map((id) => { const [x, y] = pos.get(id)!; return `<g class="nnode" data-cit="${id}"><circle cx="${x.toFixed(0)}" cy="${y.toFixed(0)}" r="5"/><text x="${(x + (x < C ? -8 : 8)).toFixed(0)}" y="${(y + 3).toFixed(0)}" text-anchor="${x < C ? 'end' : 'start'}">${esc(nameOf(w, id))}</text></g>`; }).join('');
+  return sec('The web of ties', `<svg class="ties-net" viewBox="-60 0 420 300">${lines}${dots}</svg><div class="small muted">Green fond, red a quarrel or rivalry, pink drawn or courting; thicker is stronger. Each line runs one way: what one feels for the other. Hover for what last changed it.</div>`);
 }

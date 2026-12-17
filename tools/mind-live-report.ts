@@ -13,7 +13,7 @@ const i = a.indexOf('--talks'), N = i >= 0 ? +a.splice(i, 2)[1] : 8;
 type Saved = Conversation & { names: Record<string, string> };
 const r = JSON.parse(readFileSync(a[0], 'utf8')) as {
   model: string; seconds: number; day: number; start: number; now: number; town: string; notes: Note[]; convs: Saved[]; own?: Own[]; usage: { ramMB: number; gpuMB: number; cpuS: number; load: number }[];
-  minds: (Mind & { name: string; prof?: string; rel: [number, number][] })[]; pledges?: Pledge[]; secrets?: Secret[]; feed?: { t: number; who: number; txt: string }[]; start_: { rel: [number, [number, number][]][]; n: Record<string, number> }; n: Record<string, number>; stats: Record<string, number>; stepMs?: number; replay?: { applied: number; refused: number; same: boolean };
+  minds: (Mind & { name: string; prof?: string; rel: [number, number][] })[]; pledges?: Pledge[]; secrets?: Secret[]; saves?: { s: number; tick: number; bytes: number; ms: number }[]; errors?: { s: number; msg: string }[]; resumed?: string; feed?: { t: number; who: number; txt: string }[]; start_: { rel: [number, [number, number][]][]; n: Record<string, number> }; n: Record<string, number>; stats: Record<string, number>; stepMs?: number; replay?: { applied: number; refused: number; same: boolean };
 };
 const out: string[] = [], p = (s = '') => out.push(s);
 const ok = (k: Note['what']) => r.notes.filter((n) => n.what === k && n.ok), bad = r.notes.filter((n) => !n.ok);
@@ -72,6 +72,10 @@ p(`| Secrets | ${SE.length} kept (${tally(SE.map((s) => s.k)).map(([k, n]) => `$
 p(`| Lies told | ${lies} lines, each a denial of something the speaker hides |`);
 p(`| Aims | ${tally(AM.map((a) => `${a.k} ${a.st}`)).slice(0, 12).map(([k, n]) => `${k} ${n}`).join(', ')} |`);
 p(`| Changed in themselves | ${r.minds.reduce((a, m) => a + (m.psy?.log.filter((s) => s.t >= r.start).length ?? 0), 0)} shifts, each with the experiences behind it |`);
+const SV = r.saves ?? [];
+if (r.resumed) p(`| Resumed from | ${r.resumed} |`);
+if (SV.length) p(`| Saves | ${SV.length}, from ${(SV[0].bytes / 1e6).toFixed(1)} MB to ${(SV[SV.length - 1].bytes / 1e6).toFixed(1)} MB (${(((SV[SV.length - 1].bytes - SV[0].bytes) / Math.max(1, SV[SV.length - 1].tick - SV[0].tick)) / 1e3).toFixed(1)} kB a day), each in ${pc(SV.map((x) => x.ms), 0.5)} ms (most ${Math.max(...SV.map((x) => x.ms))}) |`);
+p(`| Errors | ${(r.errors ?? []).length}${(r.errors ?? []).length ? `: ${tally((r.errors ?? []).map((e) => e.msg.split('\n')[0].slice(0, 80))).slice(0, 3).map(([k, n]) => `${k} (${n})`).join('; ')}` : ''} |`);
 p(`| Things heard as so, kept as testimony | ${heardN}, ${doubted} of them doubted by someone who saw otherwise |`);
 p(`| Repeated dialogue | ${same} lines word for word, ${again} close to an earlier line (${((again / Math.max(1, L.length)) * 100).toFixed(1)}%). The engine refuses near-repeats within a talk by the same likeness test, so this does not count talk that goes round in circles in new words |`);
 p(`| Time for one answer | ${(['muse', 'turn', 'after', 'try'] as const).map((k) => { const x = r.notes.filter((n) => n.what === k).map((n) => (n.ms ?? 0) / 1000); return `${k} ${pc(x, 0.5).toFixed(1)} s (95% under ${pc(x, 0.95).toFixed(1)})`; }).join(', ')} |`);

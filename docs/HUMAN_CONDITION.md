@@ -146,6 +146,66 @@ begin in different ways depending on how they feel and what is between them: a
 neighbourly word first, asking advice, a grumble, a joke, coming for comfort while
 grieving, or with an unresolved quarrel showing.
 
+## 7. When people come together (`src/sim/mind/gather.ts`)
+
+- **Family meals**: a household in which two or more think eats together every few
+  days; each says what is on their mind (grief, hunger, a good day, an aim that is
+  going nowhere, or small talk); the children learn a little of their parents' trade.
+- **Town meetings**: when the stores run low or sickness spreads, and once a year
+  before winter, up to nine adults meet, those whose word counts first. Only what the
+  engine can carry out may be proposed: every household with food to spare gives some
+  to the store, everyone prays together, or nothing is done. Each takes a side from
+  their own values, temper and larder, says why in words from their own situation, and
+  the voices count as far as the others respect the speaker. The decision is carried
+  out at once. Someone who was against sharing, and is neither loyal nor generous, may
+  keep their food back; the others see it, and it is remembered against them.
+- **Funerals and weddings**: those who were close to the dead mourn together; those
+  close to either partner come to a wedding.
+
+## 8. Sayings (`src/sim/mind/sayings.ts`)
+
+A person whom experience has changed may put it into a saying ("A promise is wind
+until it is kept", after being let down twice). Sayings pass on shared evenings and
+meals, are known by whoever heard them (and from whom), outlive their makers, and are
+lost when no one living remembers them. Someone whose own life taught them otherwise
+keeps a saying only as a thing people say, with scorn. A saying a person holds is part
+of how they speak. Sayings are a fixed set of plain, pre-modern phrasings: the model
+does not invent them.
+
+## 9. For the one watching
+
+- **The life card** shows who someone is and how they have changed (with causes),
+  what they want and how it is going, what others are to them with the events behind
+  each tie, their promises, their sayings, and their secrets and what they know of
+  others' (marked as visible only to the observer).
+- **In people's lives**: each day's stories from the record (quarrels, making up,
+  betrayals, confidences, loans, weddings, griefs, meetings and who stood against them,
+  aims achieved or abandoned, lies, changes in a person). Each line names the record it
+  comes from; the report cannot say what was not recorded. Something felt both ways is
+  told once.
+- **The web of ties**: everyone who thinks, round a circle; one line per direction,
+  coloured by what it is; hovering a line shows what last changed it.
+- **Following a life**: while you follow someone, the moments that matter in their
+  life appear as they happen.
+
+## Cost of the richer person
+
+Each prompt now carries who the person is, how they speak, what they want and, in a
+talk, what is between the two of them. Measured on the thought prompt for 20 people
+after 240 days (seed 11): the person's own description grew from 173 to 626 characters,
+the whole prompt from about 756 to 863 tokens (+14%). The claim checker, the tie and
+promise logic and the report add no model calls. Idle minds with nothing new are not
+asked to think (`fresh < 0.15` and fewer than 12 days since their last thought).
+
+## 10. Long runs
+
+`tools/mind-live.ts` takes `--save-every <minutes>` (a full save, its size and time
+recorded) and `--resume <save>`; errors are caught and recorded without stopping the
+run. `tools/soak.sh <name> <hours>` runs two legs with the local model, the second
+resumed from the first one's save, and writes a report for each. In a short check with
+a stand-in model, a leg resumed from a save and the world replayed from day 0 with the
+whole record came out identical to the last byte.
+
 ## Saves and replay
 
 All new state lives in the mind state (`Mind.psy`, `Mind.aims`, `Mind.mourn`,
@@ -198,6 +258,47 @@ unchanged (0.77 recall, 0.85 precision); the held-out set fell from 0.77 / 0.77 
 0.69 / 0.69 (one more miss, "Your back is tired, not the earth", and one more false
 refusal). The trade was made because the fixed refusals were frequent in real talk;
 it is a word-level checker and these figures should be read as roughly three in four.
+
+### The one-hour regression (`h1.json`, 60 minutes, 20 minds, days 240 to 299)
+
+Everything up to commit 344bbb7, with the real model, left alone.
+
+| | Independent Minds hour | This hour |
+|---|---|---|
+| Lines spoken with a claim nothing supported | 51 of 151 (checker) | none accepted; 23 refused, 13 times followed by a grounded line |
+| Accepted sentences by kind | | opinion 90, inferred 40, guess 21, lived 18, told 9, seen 8, unsure 2, misremembered 1 |
+| Trials whose gauge fits the idea | 37 of 61 | 58 of 58 |
+| What changed between people | 110 warmer, 1 colder (opinion numbers only) | agreed 37, kept their word 17, spoke against 10, caught in a falsehood 8, helped 5, cooled 3, broke their word 3, quarrelled 2, gifts 2 |
+| Promises | none existed | 30: 22 kept (meetings, help with work, loans, outings), 3 broken, 5 still open |
+| People changed by experience | none existed | 65 shifts, each with its causes |
+| Talks begun by the people themselves | 18 | 10 |
+| Lines adding almost nothing new | 16.6% | 23.6%; 5 talks ended for circling |
+| Time per answer (median) | thought 12.4 s, line 7.8 s, afterthought 12.5 s | thought 14.2 s, line 9.6 s, afterthought 15.5 s |
+| Model calls | 403 | 321, 0 failed, 0 errors |
+| Replay with no model | | 269 records, 0 refused, same world to the last byte |
+
+No lies and no confidences occurred in the hour: the conditions (a secret, and someone
+it comes up with) are rare in an hour, and no one in the hour had a secret but debts.
+
+What the hour showed, and what was changed after it (not yet measured with the model):
+
+- Talks were fewer, because the single model lane was mostly spent on thoughts and a talk
+  began only when a thought said "go to someone". Now **people's lives give them reasons
+  to seek each other out**: an arranged meeting taking place, courting, a quarrel a patient
+  person wants to mend, a friend in mourning, a debt falling due, or an evening visit to
+  a friend with something on their mind. Such a talk opens without a thought being asked
+  for, and is recorded like any other. In a rules-only world this gives about one
+  reason every four days, besides meetings people arrange in talk.
+- Talks that settled into short agreements went round ("Take your axe. We start now."
+  four times). Two short agreements running, the second adding little, now end the talk;
+  a second repetition ends it rather than asking a third time.
+- The same promise could be made twice in one talk, and a second loan while the first
+  was unpaid. Neither is possible now.
+- More false refusals: "I worry it won't", "Then the rain is coming", "It has been
+  weighing on me like a stone in my boots", "I give you ten coins", "The cold bites
+  harder when the belly is empty". Worry and things coming are guesses, feelings and
+  offers are a person's own, general "when" statements are opinions. Agreement with the
+  hand labels is unchanged by these (0.77 / 0.85 tuned, 0.69 / 0.69 held out).
 
 ### Without a model (`tools/human-probe.ts 720 <seed>`)
 
