@@ -46,7 +46,10 @@ try {
   page.on('dialog', (d) => d.accept());
   await page.goto(`http://localhost:${PORT}/`, { waitUntil: 'networkidle0' });
   await page.evaluate(async () => { await new Promise((r) => { const q = indexedDB.deleteDatabase('genesis-saves'); q.onsuccess = q.onerror = q.onblocked = r; }); });
-  await page.click('#t-quick');
+  // another world every time, as a new player has; a seed as the third argument brings one back
+  const seed = +(process.argv[3] ?? Math.floor(Math.random() * 1e9));
+  console.log(`     seed ${seed}`);
+  await page.evaluate((x) => { const r = Math.random; Math.random = () => (x + 0.5) / 1e9; document.querySelector('#t-quick').click(); Math.random = r; }, seed);
   await wait(800);
   await page.evaluate(() => { const g = window.genesis; g.setSpeed(0); for (let i = 0; i < 120 * 25; i++) g.w.step(); });
   check(!(await card(page)).on, 'no first steps in God mode');
@@ -58,12 +61,12 @@ try {
   const pick = await page.evaluate(() => {
     const w = window.genesis.w;
     const ids = [...document.querySelectorAll('.modal.life [data-pick]')].map((b) => +b.dataset.pick);
-    return ids.find((id) => { const c = w.cById.get(id); return c && w.ageOf(c) >= 18 && c.jailUntil <= w.tick && c.army === undefined && c.migration === undefined && c.home >= 0; }) ?? ids[0];
+    return ids.find((id) => { const c = w.cById.get(id); return c && w.ageOf(c) >= 18 && c.jailUntil <= w.tick && c.army === undefined && c.migration === undefined && c.home >= 0 && !w.factions.some((f) => !f.dead && f.ruler === id); }) ?? ids[0]; // not someone with a throne already: Ruler would skip the choice of realm
   });
   await page.waitForFunction(() => !window.genesis.hold, { timeout: 15000 }).catch(() => {});
   await page.evaluate((id) => document.querySelector(`.modal.life [data-pick="${id}"]`).click(), pick);
   await wait(900);
-  await page.evaluate(() => { const g = window.genesis; g.setSpeed(0); const c = g.w.cById.get(g.w.ext.player.cit); c.wealth = Math.max(c.wealth, 400); });
+  await page.evaluate(() => { const g = window.genesis; g.setSpeed(0); const c = g.w.cById.get(g.w.ext.player.cit); c.wealth = Math.max(c.wealth, 400); c._s.stock.food = Math.max(c._s.stock.food, (c._s._pop ?? 1) * 2 + 60); }); // now and then a town has nothing to sell
   await wait(400); // the life card redraws with the new purse; click only once it has
   await until(page, () => document.getElementById('guide').classList.contains('on'), 3000);
   let k = await card(page);
@@ -72,7 +75,7 @@ try {
   check(k.steps[0]?.next && k.glow.includes('work'), `Mortal: the Work button is pointed at (${k.glow})`);
   await page.screenshot({ path: `${out}/g1-mortal.png` });
 
-  await page.click('#lifehud [data-life="work"]');
+  await page.locator('#lifehud [data-life="work"]').click();
   await wait(300);
   const job = await page.$('.modal.life .tbl.life button[data-la]:not([disabled])');
   check(!!job, 'Mortal: the work dialog offers work');
@@ -89,7 +92,7 @@ try {
   await wait(400);
   check(!refused.ok && !(await card(page)).steps[1].done, `Mortal: a refused visit ticks nothing ("${refused.msg}")`);
 
-  await page.click('#lifehud [data-life="people"]');
+  await page.locator('#lifehud [data-life="people"]').click();
   await wait(300);
   const talk = await page.$('.modal.life button[data-la*="talk"]:not([disabled])');
   check(!!talk, 'Mortal: the people dialog offers a visit');
@@ -134,7 +137,7 @@ try {
   k = await card(page);
   check(k.on && /Your first season/.test(k.head) && k.glow.includes('treasury'), `Ruler: the card appears and points at the Treasury (${k.head}; ${k.glow})`);
   check(k.below, 'Ruler: the card sits below the throne card');
-  await page.click('#lifehud [data-realm="treasury"]');
+  await page.locator('#lifehud [data-realm="treasury"]').click();
   await wait(300);
   await page.$eval('.modal.realm [data-in="tax"]', (e) => { e.value = '30'; e.dispatchEvent(new Event('input', { bubbles: true })); });
   await page.click('.modal.realm [data-from="tax"]');

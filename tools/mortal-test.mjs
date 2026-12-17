@@ -59,7 +59,7 @@ try {
   await page.screenshot({ path: `${out}/m3-life.png` });
 
   // 3. work: take up a different open job through the dialog
-  await page.click('#lifehud [data-life="work"]');
+  await page.locator('#lifehud [data-life="work"]').click();
   await wait(300);
   const jobBtn = await page.$$('.modal.life .tbl.life button[data-la]:not([disabled])');
   check(jobBtn.length > 0, `work dialog lists open work (${jobBtn.length})`);

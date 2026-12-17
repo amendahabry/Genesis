@@ -111,7 +111,7 @@ try {
   await page.evaluate(() => { const g = window.genesis; g.setSpeed(0); g.director.pending = []; g.director.interludes = 0; });
   const cuts = [];
   for (let i = 0; i < 3; i++) {
-    await page.click('#lifehud [data-dir="next"]');
+    await page.locator('#lifehud [data-dir="next"]').click();
     await wait(900);
     cuts.push(await page.evaluate(() => ({ title: window.genesis.director.shot.scene.title, kind: window.genesis.director.shot.scene.kind, town: window.genesis.town.isOpen ? window.genesis.town.sid : null, cam: window.genesis.director.shot.scene.camera })));
     if (i === 1) await page.screenshot({ path: `${out}/d3-town.png` });
@@ -120,9 +120,9 @@ try {
   check(cuts[1].town !== null && cuts[1].town === cuts[1].cam.settlement, 'an interlude cuts into the largest town');
   const pop = await page.evaluate((sid) => { const s = window.genesis.w.sById.get(sid); return s ? `${s._pop} people live in ${s.name}` : ''; }, cuts[1].cam.settlement);
   check(!!pop && (await page.$eval('#dircap .dc-lines', (e) => e.textContent)).length > 0, `the town interlude states what is true now ("${pop}")`);
-  await page.click('#lifehud [data-dir="town"]');
+  await page.locator('#lifehud [data-dir="town"]').click();
   check(await page.evaluate(() => !window.genesis.director.townCuts && !window.genesis.town.isOpen), 'the Towns switch turns town cuts off and returns to the map');
-  await page.click('#lifehud [data-dir="town"]');
+  await page.locator('#lifehud [data-dir="town"]').click();
 
   // 4b. a town shot whose town is gone shows the place on the map (a famine once emptied a town two seconds into its shot)
   const townShot = (sid, x, y) => page.evaluate(({ sid, x, y }) => {

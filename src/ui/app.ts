@@ -110,6 +110,8 @@ export class App {
   /** When the pointer last moved over the inspector: it is not rebuilt under a pointer about to click. */
   insMoved = 0;
   insPress = false;
+  /** A button of the life or realm card is held down: redrawing the card now would lose the click. */
+  private hudPress = false;
   running = false;
   gameMode: GameMode = 'god';
   lastHud = 0;
@@ -605,7 +607,7 @@ export class App {
     const box = document.getElementById('lifehud');
     if (!box) return;
     const html = !this.w ? '' : this.gameMode === 'mortal' ? lifeHud(this.w, this.w.ext.player) : this.gameMode === 'ruler' ? realmHud(this.w) : this.gameMode === 'director' && this.director ? directorHud(this.director) : '';
-    if (html !== this.hudHtml) { box.innerHTML = html; this.hudHtml = html; }
+    if (html !== this.hudHtml && !this.hudPress) { box.innerHTML = html; this.hudHtml = html; }
     box.classList.toggle('on', !!html);
     box.classList.toggle('realm', this.gameMode === 'ruler');
     box.classList.toggle('dir', this.gameMode === 'director');
@@ -732,6 +734,8 @@ export class App {
       const b = (e.target as HTMLElement).closest('[data-gm]') as HTMLElement | null;
       if (b && this.w) { this.setGameMode(b.dataset.gm as GameMode); this.sound.sfx('click'); }
     });
+    $('#lifehud').addEventListener('pointerdown', () => (this.hudPress = true));
+    for (const k of ['pointerup', 'pointercancel', 'blur']) window.addEventListener(k, () => { if (this.hudPress) setTimeout(() => (this.hudPress = false), 0); }); // once the click itself has been heard
     $('#lifehud').addEventListener('click', (e) => {
       const r = (e.target as HTMLElement).closest('[data-realm]') as HTMLElement | null;
       if (r) { this.openRealm(r.dataset.realm as RealmTab); return; }
