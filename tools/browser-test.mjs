@@ -37,8 +37,9 @@ try {
   await new Promise((r) => setTimeout(r, 800));
   await page.screenshot({ path: `${out}/4-citizen.png` });
   // bookmark the citizen and open their family tree
-  await page.click('[data-act="mark"]');
-  await page.click('[data-act="tree"]');
+  // (locators retry when the inspector is rebuilt under the click: it refreshes twice a second while the world runs)
+  await page.locator('[data-act="mark"]').click();
+  await page.locator('[data-act="tree"]').click();
   await new Promise((r) => setTimeout(r, 500));
   await page.screenshot({ path: `${out}/4b-family.png` });
   await page.keyboard.press('Escape');

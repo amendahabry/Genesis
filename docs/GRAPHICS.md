@@ -382,3 +382,198 @@ Details, figures and method in `docs/PERFORMANCE.md` ("Fixed after milestone 7")
   - the GPU-bound world view at 25,000 people (27 fps);
   - dynamic resolution's floor;
   - Cinematic on integrated graphics.
+
+## 13. Visual quality correction (V1): the asset pipeline and the reference village
+
+The brief: the 3D view still read as a low-poly prototype. Before widening anything, build one early-era settlement
+(woodland, fields, hills and a river) to a convincing standard, from real textures and models, and show it in
+before-and-after pictures. This section covers that slice. Later eras still use the milestone 3 buildings.
+
+### 13.1 Audit of the assets before V1
+
+| Part | Before V1 |
+|---|---|
+| Terrain | Procedural colour per biome, painted in the shader from noise and a 256 px detail texture. No real albedo, normal or roughness, and visible tile-scale bands. |
+| Buildings | Extruded boxes with flat-coloured pitched roofs (`towns.ts`). No doors, windows, timber frames, eaves or foundations, at any distance. |
+| Roads and lanes | Straight strips along the town plan's grid. Inside towns, everything sat on a rectangular grid. |
+| Trees | Cones and icosahedra (two shapes), instanced. Close up they read as toys. |
+| Ground cover | None. Grass, crops and stones were colour alone. |
+| People | Capsule figures 2.8 m tall, gliding without a gait. |
+| Water | Correct shapes, but the ripples were bump-mapped from screen-space derivatives, so close up they broke into 2×2-pixel blocks. |
+| Rain and snow | 1-pixel lines and square flakes sized in screen pixels. Snow showed as white squares. |
+| Smoke | Icosahedra. |
+| Sky light | Hemisphere and sun only. No image-based light. |
+| File formats | No external assets at all: nothing to load, cache or compress. |
+
+### 13.2 The asset pipeline (`tools/assets/`)
+
+- **Sources.** Poly Haven and ambientCG, all CC0. Every file is listed in `tools/assets/manifest.json`, with its
+  URL, author and use. Kenney and Quaternius were considered, but their CC0 packs are low-poly and stylised, which
+  is the look being replaced. The licences are in `ASSET_LICENSES.md` and, machine-readable, in
+  `public/assets/index.json`.
+- **Steps.**
+  1. `fetch.mjs` downloads the sources into `asset-src/`. This folder is not committed; downloads are checked and
+     skipped when present.
+  2. `textures.py` builds the textures.
+     - Terrain layers: albedo plus a packed normal-and-roughness map, flattened so a repeat shows no banding.
+     - Building materials: albedo, normal, and ARM (AO, roughness, metalness).
+     - The vegetation atlas (2048×1024, 8 cells): leaf clusters assembled from scanned leaves, plus procedural
+       grass, wheat and meadow tufts.
+  3. `models.mjs` simplifies each scanned model (meshoptimizer) into two levels of detail, with textures at
+     512 px.
+  4. `build.mjs` compresses everything:
+     - meshopt geometry (`EXT_meshopt_compression`) and WebP textures;
+     - 512 and 1024 px texture sets (the `assets` setting);
+     - `index.json`, which records sizes, triangle counts and sources.
+- **The result.** 114 files, 24 MB, in `public/assets/`.
+
+### 13.3 At run time (`src/render/gl/assets.ts`)
+
+- **Loading.** One library for the session, loaded when a preset with `assets` > 0 is chosen.
+  - It is fetched once and cached by the browser; repeat visits load from cache.
+  - Materials are shared by every world and are never patched per world: the village clones them.
+- **Terrain textures.** Two `DataArrayTexture`s (albedo, and normal-roughness), 8 layers each, with mipmaps and
+  anisotropic filtering.
+  - The shader picks layers by the masks that colour the land (grass, dry grass, dirt, soil, rock, forest floor,
+    sand, snow) and blends them along the textures' heights, so edges are ragged rather than smooth fades.
+  - Each layer is tinted by the land's own colour, keeping 55% of its detail's chroma.
+  - **Distance-dependent detail:** a 2 m scale close up fades into a 9 m scale farther off, and the textures fade
+    out where a texel is under a few pixels.
+  - **Against repetition:** at the coarse scale, a second sample is turned and shifted, and the two are blended
+    through large-scale noise.
+  - Rock is triplanar on steep ground.
+  - **Wetness and snow:** rain darkens the ground, and puddles gather in hollows on bare earth only. Falling snow
+    settles on level ground first.
+- **Image-based light.** The HDR sky (Poly Haven, CC0) is prefiltered (PMREM) and lights every physically based
+  material. It gives way to the sun at the golden hour.
+- **Instancing and LOD.**
+  - Props are instanced. Each one uses its 1,000–2,500-triangle scan only where it would be drawn over 70 px tall,
+    and its 300-triangle version everywhere else.
+  - Ground cover is instanced, within a radius that follows the camera.
+  - Near trees are instanced from five generated shapes.
+  - Far trees keep the milestone 2 impostors.
+  - Villages are built for era ≤ 1 towns near the view, nearest first, a few per frame, and dropped as the view
+    leaves.
+
+### 13.4 The reference village (`village.ts`, `mesher.ts`)
+
+Era 0 and 1 settlements within the view are rebuilt as architecture in metres (1 tile ≈ 36 m), from the
+simulation's own town plan, buildings and people.
+- **Buildings.**
+  - Stone footings; limewashed timber frames with sills, posts and braces.
+  - Thick thatched roofs with eaves, verges and ridges.
+  - Plank doors; shuttered windows, lit at night when someone is home.
+  - Chimneys that smoke in the cold months.
+  - Round houses in era 0, longhouses, the chieftain's hall with a watchtower, a granary on staddle stones, a
+    smithy, market stalls, a shrine or stone circle, and building sites with scaffolding.
+- **Organic layout.**
+  - Each lot is nudged and turned toward its street door.
+  - Lanes curve from the green out through the gates, with a path from every door to the nearest lane.
+  - The palisade follows the town's real outline, with gates where the roads leave and gaps where a river runs
+    through.
+  - Yards, wattle-fenced gardens, woodpiles, stumps, barrels, buckets and baskets; a well or a firepit on the green.
+  - The ground decal (lanes, worn yards, gardens) is painted per town and draped on the land. It takes rain
+    (puddles) and snow (trodden slush), and never crosses water.
+- **Trees close up** (`treesNear.ts`). Broadleaves have bark limbs and lobed crowns of leaf-cluster cards. Conifers
+  have whorls of drooping branch cards. Both have baked crown shading, seasons, a gentle sway and cut-out shadows.
+- **Ground cover** (`flora.ts`). Everything is deterministic per place and kept off lanes, yards, buildings and
+  water.
+  - Crossed-card grass and meadow tufts, tinted by biome and season. They are shown only close up: from higher, a
+    tuft reads as a star.
+  - Crops on cultivated land, coloured and grown by the same parcels, strips and seasons the terrain shader paints
+    under them.
+  - Bushes, fallen branches, stumps, stones and boulders.
+- **People** (`life.ts`). True scale (1.72 m; children 0.68 of that) with a walk cycle (legs, arms, a bob).
+  - The gait is driven by the distance each citizen actually moved this frame. A citizen standing still stands.
+  - Soldiers carry spear, shield and helmet.
+
+### 13.5 Atmosphere and image quality
+
+- **Water.** Ripple normals now come from heights sampled at the neighbouring pixels (`bumpNormalD`), not
+  screen-space derivatives. Close up, the 2×2-pixel blocks are gone.
+- **Rain and snow.**
+  - Rain is soft streaks of true length (about 0.7 m, faint at the ends) and is never thinner than a pixel. When it
+    falls far away it is fainter rather than thinner.
+  - Snow is round, soft flakes.
+- **Smoke.** Soft, lumpy, camera-facing puffs that grow from 0.6 m to 3 m and drift downwind.
+- **Shadows.**
+  - The shadow box is bounded near the camera, so close-up shadows are sharp at any tilt.
+  - The normal bias scales with the shadow texel.
+  - Soft shadows (a wider PCF kernel) are a setting.
+- **Resolution.**
+  - The `resolution` setting (1080, 1440, 2160) draws exactly that many rows, whatever the window, render scale or
+    dynamic resolution, so 2160 is a native 3840×2160 picture, not an upscale.
+  - The graphics panel shows the drawing buffer's size, measured every half second.
+  - Screenshots render at their own width (`capture`), independent of the render scale.
+  - Cinematic draws at the screen's full native resolution (render scale 1, device pixel ratio up to 4, no dynamic
+    resolution).
+- **Default preset by GPU.** A first start on an integrated or mobile chip (Intel UHD/Iris, Mali, Adreno, software
+  renderers) begins on Medium; other chips begin on High. This is only the starting point: every preset, Cinematic
+  included, can be chosen on any chip.
+
+### 13.6 The before-and-after gallery
+
+`tools/slice-scenes.json` holds ten fixed cameras on the gallery's own worlds.
+
+| Scene | What it shows |
+|---|---|
+| v01 | Town overview |
+| v02 | Street level |
+| v03 | A lane |
+| v04 | Sunset (19:18) |
+| v05 | Night (22:30) |
+| v06 | Rain |
+| v07 | Snow (the winter world) |
+| v08 | Conifer forest |
+| v09 | River |
+| v10 | Fields |
+
+The rain and snow scenes name their weather (`weatherShown`, which affects the picture only).
+- **"Before"** was built from commit a302a64, the commit before V1, in a separate worktree. Two lines were added
+  for photography only: the same `weatherShown` hook, and the camera's zoom limit raised so it can reach the same
+  street-level cameras.
+- **Captures.** Both sides used the High preset on the same GPU (Intel UHD 630):
+  - native 1920×1080 (`test-output/slice-before`, `test-output/slice-after`);
+  - after only, native 3840×2160 drawn through the new resolution setting (`test-output/slice-after-4k`).
+- **Side by side:** `test-output/slice-compare/`.
+- **Command:**
+
+  ```
+  node tools/gfx-gallery.mjs <outdir> --scenes tools/slice-scenes.json --set preset=high[,resolution=2160]
+  ```
+
+### 13.7 Cost, measured (Intel UHD 630, Edge, 1920×1080, the simulation paused; `tools/gfx-parts.mjs`)
+
+| Preset, street-level camera | Before V1 | After V1 |
+|---|---|---|
+| High, dynamic resolution off | 33 ms | 83–100 ms |
+| Medium, dynamic resolution off | — | 67 ms |
+| Medium, dynamic resolution on (the integrated default) | — | 33 ms |
+| Low (no assets) | — | 17 ms |
+
+- **Where High's time goes**, by removing one part at a time; frame times are rounded to 60 Hz intervals:
+  - textured terrain, about 33 ms;
+  - the village (including its shadow pass), about 33 ms;
+  - image-based light, about 17 ms;
+  - soft shadows, about 17 ms.
+- **Fixed along the way:**
+  - props used their full scans everywhere: now per-instance LOD, 290k fewer triangles at street level;
+  - ground cover used full-detail stones: it now uses the light level;
+  - the coarse terrain scale no longer fetches normals where the fine scale is also drawn.
+- **Still open.** On this integrated chip, High at native 1080p is a 10–12 fps preset. It is meant for discrete
+  GPUs. The integrated default is Medium with dynamic resolution, which runs at the old High frame rate.
+
+### 13.8 Not done yet, and what the pictures still show
+
+- **Ambient occlusion.** Only baked AO exists: the scans' AO maps, tree crowns and ground-cover shading. Screen-space
+  AO (the `ao` setting in the Ultra and Cinematic presets) is not implemented yet, and the setting does nothing.
+- **GPU texture compression.** WebP compresses the download only, so textures sit uncompressed in GPU memory (about
+  100 MB at 1024 px). KTX2/Basis would cut that by about 4×.
+- **Far trees** are still the low-poly cones and spheres. They are visible beyond the village in the overview and
+  sunset shots, and they are the largest remaining gap in the wide shots.
+- **Conifers close up** are recognisable but stylised: their branch cards are too regular.
+- **Later eras** (2 and above) still use the milestone 3 buildings. The village builder covers eras 0 and 1 only, as
+  the brief's first step asked.
+- **People** have the right scale and gait, but they are simple figures without faces or cloth.
+- **Rain** at overview height is subtle: correct in scale, but easy to miss.
+- **Trade-route dashes** from the map's 2D layer still appear in photographs.

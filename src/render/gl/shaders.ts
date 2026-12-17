@@ -32,6 +32,15 @@ vec3 bumpNormal(vec3 n, float h, float faceDir) {
   vec3 g = sign(d) * (dH.x * r1 + dH.y * r2);
   return normalize(abs(d) * n - g);
 }
+// the same, from the height's change towards the next pixel across (x) and down (y), sampled exactly: without
+// the 2x2-pixel blocks screen-space derivatives of a fine height give
+vec3 bumpNormalD(vec3 n, vec2 dH, float faceDir) {
+  vec3 sx = mat3(viewMatrix) * dFdx(vWPos), sy = mat3(viewMatrix) * dFdy(vWPos);
+  vec3 r1 = cross(sy, n), r2 = cross(n, sx);
+  float d = dot(sx, r1) * faceDir;
+  vec3 g = sign(d) * (dH.x * r1 + dH.y * r2);
+  return normalize(abs(d) * n - g);
+}
 `;
 
 const VERT_PARS = /* glsl */`
@@ -88,16 +97,24 @@ const mat2 TURN = mat2(0.7986, 0.6018, -0.6018, 0.7986);
 float gFine; // 1 where the fine scale is shown, 0 where the coarse
 float gTileMix;
 // one layer at one scale: albedo (rgb) with its height (a, from brightness), and normal-roughness
-void texSample(float L, vec2 uv, out vec4 alb, out vec3 nrr) {
+void texSample(float L, vec2 uv, bool anti, out vec4 alb, out vec3 nrr) {
   vec3 a = texture(uTexAlb, vec3(uv, L)).rgb;
-  vec3 n = texture(uTexNrr, vec3(uv, L)).rgb;
-  if (uAntiTile > 0.5) {
+  // the coarse scale (anti) is seen from farther off, where the relief is a pixel or less: its albedo carries it,
+  // and its normal is read at a lower mip (the cheaper fetch) only when the fine scale is not also drawn
+  vec3 n = anti && gFine > 0.001 ? vec3(0.5, 0.5, 0.8) : texture(uTexNrr, vec3(uv, L)).rgb;
+  if (anti && uAntiTile > 0.5 && gTileMix > 0.01 && gTileMix < 0.99) {
     vec2 uv2 = TURN * uv * 0.83 + vec2(0.37, 0.71);
     vec3 a2 = texture(uTexAlb, vec3(uv2, L)).rgb;
     vec3 n2 = texture(uTexNrr, vec3(uv2, L)).rgb;
     // the second sample's normal is turned back into the first's frame
     vec2 nb = (n2.rg * 2.0 - 1.0) * TURN;
     a = mix(a, a2, gTileMix); n = vec3(mix(n.rg, nb * 0.5 + 0.5, gTileMix), mix(n.b, n2.b, gTileMix));
+  } else if (anti && uAntiTile > 0.5 && gTileMix >= 0.99) {
+    // wholly the second sample: one fetch, not two
+    vec2 uv2 = TURN * uv * 0.83 + vec2(0.37, 0.71);
+    a = texture(uTexAlb, vec3(uv2, L)).rgb;
+    vec3 n2 = texture(uTexNrr, vec3(uv2, L)).rgb;
+    n = vec3((n2.rg * 2.0 - 1.0) * TURN * 0.5 + 0.5, n2.b);
   }
   alb = vec4(a, dot(a, vec3(0.3, 0.5, 0.2)));
   nrr = n;
@@ -106,8 +123,9 @@ void texSample(float L, vec2 uv, out vec4 alb, out vec3 nrr) {
 void texLayer(float L, vec2 P, out vec4 alb, out vec3 nrr) {
   vec4 a1, a2; vec3 n1, n2;
   float s = L == L_ROCK ? 0.5 : 1.0;
-  if (gFine > 0.001) texSample(L, P * 18.0 * s, a1, n1);
-  if (gFine < 0.999) texSample(L, P * 4.5 * s, a2, n2);
+  // (the fine scale's repeats are lost among the layers' own blending: the turned second sample is for the coarse)
+  if (gFine > 0.001) texSample(L, P * 18.0 * s, false, a1, n1);
+  if (gFine < 0.999) texSample(L, P * 4.5 * s, true, a2, n2);
   if (gFine >= 0.999) { alb = a1; nrr = n1; }
   else if (gFine <= 0.001) { alb = a2; nrr = n2; }
   else { alb = mix(a2, a1, gFine); nrr = mix(n2, n1, gFine); }
@@ -125,7 +143,7 @@ void rockLayer(vec2 P, float elev, out vec4 alb, out vec3 nrr) {
 // stand above the soil), so layers meet in natural, ragged lines rather than smooth fades
 vec4 tAlb; vec3 tNrr; vec3 tMean;
 void over(float L, float wgt, vec2 P, float elev) {
-  if (wgt < 0.004) return;
+  if (wgt < 0.03) return; // (a layer this faint would hardly show through the height-blended edge)
   vec4 a; vec3 n;
   if (L == L_ROCK) rockLayer(P, elev, a, n); else texLayer(L, P, a, n);
   float k = smoothstep(0.0, 1.0, clamp((wgt * 1.7 - 0.35) + (a.a - tAlb.a) * 1.4, 0.0, 1.0));
@@ -440,10 +458,13 @@ void terrainMaterial(float faceDir) {
       // (the texture's variation about its own mean, mostly in brightness, applied to the land's colour)
       vec3 det = tAlb.rgb / max(tMean, vec3(0.02));
       det = clamp(mix(vec3(dot(det, vec3(0.2126, 0.7152, 0.0722))), det, 0.55), vec3(0.3), vec3(2.2));
-      vec3 tc = mix(tAlb.rgb, ground * det, uTexTint);
+      // (snow is snow-white whatever the land under it: it takes no tint)
+      vec3 tc = mix(tAlb.rgb, ground * det, uTexTint * (1.0 - max(snow, fresh)));
       // wet ground darkens and shines; water gathers in hollows on level ground
       float wetK = uWetness * (1.0 - max(snow, fresh));
-      float puddle = wetK * smoothstep(0.6, 0.7, dMid.g + (1.0 - tAlb.a) * 0.35) * smoothstep(0.1, 0.03, slope);
+      // (only on bare earth: roads, worn ground and tilled soil; grass drinks the rain and stays matte)
+      float bare = max(dirt, fieldW * 0.7);
+      float puddle = wetK * smoothstep(0.62, 0.72, dMid.g * 0.6 + (1.0 - tAlb.a) * 0.6 + bare * 0.25) * smoothstep(0.1, 0.03, slope) * smoothstep(0.35, 0.7, bare);
       tc *= 1.0 - 0.32 * wetK;
       tc = mix(tc, tc * 0.55, puddle);
       ground = mix(ground, tc, texW);
@@ -500,7 +521,14 @@ uniform sampler2D uClim;   // temperature, for ice
 uniform sampler2D uRain;   // the simulation's rain field, for storms
 uniform vec2 uRainSize;
 
-vec3 gWater; float gAlpha; float gWRough; float gWBump;
+vec3 gWater; float gAlpha; float gWRough; float gWBump; vec2 gWdH;
+float seaH(vec2 P, float t, float storm) {
+  float sw1 = det(P * 0.11 + t * vec2(0.012, 0.007)).r;
+  float sw2 = det(P * 0.29 - t * vec2(0.010, 0.016)).r;
+  float rip = det(P * 1.3 + t * vec2(0.03, -0.02)).r;
+  float rip2 = det(P * 3.1 - t * vec2(0.05, 0.04)).b;
+  return (sw1 * 0.55 + sw2 * 0.3) * (0.10 + storm * 0.25) + (rip * 0.6 + rip2 * 0.4) * (0.02 + storm * 0.03);
+}
 
 float dFineW(vec2 P) { return det(P * 0.21).g; }
 
@@ -525,6 +553,7 @@ void waterMaterial() {
   alpha = max(alpha, smoothstep(-5.0, 0.0, outside));
   // waves: two swells and a ripple, scrolling with the wind; rougher in a storm
   float t = uTime;
+  vec2 Px = dFdx(P), Py = dFdy(P);
   float sw1 = det(P * 0.11 + t * vec2(0.012, 0.007)).r;
   float sw2 = det(P * 0.29 - t * vec2(0.010, 0.016)).r;
   float rip = det(P * 1.3 + t * vec2(0.03, -0.02)).r;
@@ -551,6 +580,8 @@ void waterMaterial() {
   gAlpha = alpha;
   gWRough = mix(mix(0.05, 0.14, storm), 0.45, ice) + foam * 0.5;
   gWBump = mix(h, (det(P * 1.5).r - 0.5) * 0.01, ice);
+  float hs = seaH(P, t, storm);
+  gWdH = (1.0 - ice) * vec2(seaH(P + Px, t, storm) - hs, seaH(P + Py, t, storm) - hs);
 }
 `;
 
@@ -560,7 +591,11 @@ uniform sampler2D uClim;
 varying vec2 vRUV;     // along the river (tiles), across it (0..1)
 varying float vSteep;  // how fast its level falls: cascades and falls
 varying float vFade;
-vec3 gWater; float gAlpha; float gWRough; float gWBump;
+vec3 gWater; float gAlpha; float gWRough; float gWBump; vec2 gWdH;
+float riverH(vec2 f, float k) {
+  return (det(f * vec2(0.8, 1.0) + vec2(0.0, 0.31)).r * 0.6 + det(f * vec2(2.2, 1.8) + 0.53).b * 0.4) * k
+    + (det(f * vec2(9.0, 7.0) + 0.21).g - 0.5) * 0.006;
+}
 
 void riverMaterial() {
   vec2 P = vWPos.xz;
@@ -573,6 +608,11 @@ void riverMaterial() {
   float r1 = det(f * vec2(0.8, 1.0) + vec2(0.0, 0.31)).r;
   float r2 = det(f * vec2(2.2, 1.8) + 0.53).b;
   float h = (r1 * 0.6 + r2 * 0.4) * (0.025 + casc * 0.06);
+  // ripples sampled at the next pixels: smooth close up, not in 2x2-pixel blocks
+  vec2 fx = dFdx(f), fy = dFdy(f);
+  float k = 0.025 + casc * 0.06;
+  float h0 = riverH(f, k);
+  gWdH = vec2(riverH(f + fx, k) - h0, riverH(f + fy, k) - h0);
   vec3 c = mix(srgb(vec3(0.24, 0.45, 0.42)), srgb(vec3(0.08, 0.25, 0.31)), smoothstep(0.15, 0.85, mid));
   // white water: streaks down a cascade, all foam over a fall, a little at the banks
   // foam in streaks drawn out along the flow (a coarse sample: fine noise would only speckle)
@@ -593,6 +633,7 @@ void riverMaterial() {
   gAlpha = alpha * vFade;
   gWRough = mix(0.08, 0.45, max(foam, ice));
   gWBump = mix(h, 0.0, ice);
+  gWdH *= 1.0 - ice;
 }
 `;
 
@@ -606,9 +647,9 @@ function patchRiver(mat: THREE.MeshStandardMaterial, uniforms: Record<string, TH
       .replace('#include <common>', '#include <common>\n' + RIVER_FRAG_PARS)
       .replace('#include <map_fragment>', 'riverMaterial();\n  diffuseColor.rgb = gWater;\n  diffuseColor.a *= gAlpha;')
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = gWRough;')
-      .replace('#include <normal_fragment_maps>', 'normal = bumpNormal(normal, gWBump, faceDirection);');
+      .replace('#include <normal_fragment_maps>', 'normal = bumpNormalD(normal, gWdH, faceDirection);');
   };
-  mat.customProgramCacheKey = () => 'genesis-river-1';
+  mat.customProgramCacheKey = () => 'genesis-river-2';
 }
 
 /** The rivers' water: flowing, foaming down cascades and falls, frozen in a cold winter. */
@@ -628,9 +669,9 @@ function patchWater(mat: THREE.MeshStandardMaterial, uniforms: Record<string, TH
       .replace('#include <common>', '#include <common>\n' + WATER_FRAG_PARS)
       .replace('#include <map_fragment>', 'waterMaterial();\n  diffuseColor.rgb = gWater;\n  diffuseColor.a *= gAlpha;')
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = gWRough;')
-      .replace('#include <normal_fragment_maps>', 'normal = bumpNormal(normal, gWBump, faceDirection);');
+      .replace('#include <normal_fragment_maps>', 'normal = bumpNormalD(normal, gWdH, faceDirection);');
   };
-  mat.customProgramCacheKey = () => 'genesis-water-2';
+  mat.customProgramCacheKey = () => 'genesis-water-3';
 }
 
 /**

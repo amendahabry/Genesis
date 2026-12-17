@@ -149,7 +149,7 @@ try {
     sel = await page.evaluate(() => window.genesis.town.view.selected);
     check(sel.kind === 'lot' && sel.id === bld.id, `clicking the ${bld.type} selects it`);
   }
-  await page.click('#townview [data-tv="fit"]');
+  await page.locator('#townview [data-tv="fit"]').click(); // (retries if the view's bar is rebuilt under the click)
   await page.mouse.move(860, 500);
   await page.mouse.wheel({ deltaY: 500 }); // out, to see the fields
   await wait(200);

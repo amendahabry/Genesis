@@ -200,7 +200,8 @@ export class Flora {
     // the scanned models: ferns and branches in the woods, stones and boulders, stumps where trees were cut
     // (the fern scan's fronds lost their cut-out in conversion: woods get leafy bushes instead, see below)
     for (const [id, cap, lo, hi] of [['branches', 600, 0.8, 1.3], ['rock_a', 900, 3, 9], ['rock_b', 700, 6, 16], ['stone', 900, 2, 6], ['stump', 300, 0.5, 0.8]] as [string, number, number, number][]) {
-      const md = A.models[id]?.[0];
+      // the light level of detail: a stone or a stump in the grass is a few dozen pixels at most
+      const md = A.models[id]?.[1] ?? A.models[id]?.[0];
       if (!md) continue;
       const mesh = new THREE.InstancedMesh(md.geometry, md.material, cap);
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -266,6 +267,12 @@ export class Flora {
    * Places the ground cover around the view's centre (cx, cy) within radius R (tiles), at `detail` (0 to 1.3).
    * Rebuilt only when the view has moved a share of R or the land changed (`sig`).
    */
+  /**
+   * Whether the grass tufts are shown: only close up, where each is tall enough to read as a tuft (from higher
+   * up crossed cards read as little stars, and the ground's grass texture says grass better).
+   */
+  showGrass(on: boolean) { this.grass.visible = this.meadow.visible = on; }
+
   update(cx: number, cy: number, R: number, detail: number, sig: string) {
     const u = this.uniforms;
     (u.uFloraCentre.value as THREE.Vector3).set(cx, 0, cy);
@@ -340,8 +347,11 @@ export class Flora {
         const key = flower ? 'meadow' : 'grass';
         // normalised so the atlas's own green is kept at about the biome's brightness
         const l = Math.max(0.02, 0.2126 * tr + 0.7152 * tg + 0.0722 * tb);
-        const f = 0.45 / l;
-        if (put(mesh, n[key], x, el.at(x, z) - 0.03 * M, z, h(c * 5 + 15) * 6.28, 0.7 + 0.7 * h(c * 5 + 16), tr * f, tg * f, tb * f, h(c * 5 + 16))) n[key]++;
+        // and a third of the way to grey: the atlas's grass is already a saturated green, the biome's tint on top
+        // would make it glow against the ground it grows from
+        const f = 0.42 / l;
+        const gy = l * f * 0.33;
+        if (put(mesh, n[key], x, el.at(x, z) - 0.03 * M, z, h(c * 5 + 15) * 6.28, 0.7 + 0.7 * h(c * 5 + 16), tr * f * 0.67 + gy, tg * f * 0.67 + gy, tb * f * 0.67 + gy, h(c * 5 + 16))) n[key]++;
       }
       // bushes at the woods' edges and in hedgerows; ferns and fallen branches under the trees
       if (h(50) < (wood > 0.15 ? 0.45 : b === Biome.Grassland || b === Biome.Hills ? 0.05 : 0.02) * detail) {

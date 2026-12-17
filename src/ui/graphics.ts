@@ -50,6 +50,8 @@ export function graphicsDialog(host: GfxHost, results?: BenchResult) {
     </div>
     <div class="st-grid${gl ? '' : ' gx-off'}">
       <section><h4>Resolution</h4>
+        ${sel('resolution', 'Output resolution', [['auto', 'The window’s (with the render scale)'], [1080, '1080p native'], [1440, '1440p native'], [2160, '2160p (4K) native']], 'a fixed resolution draws exactly that many rows, whatever the window, render scale or dynamic resolution: never an upscale')}
+        <p class="small muted gx-measured">Drawn now: <b data-gx-res>…</b></p>
         <label class="st-row"><span><b>Render scale</b><em class="small muted">of the screen's resolution</em></span><input type="range" min="50" max="200" step="5" data-gx="renderScale" value="${Math.round(g.renderScale * 100)}"><output>${pct(g.renderScale)}</output></label>
         ${sel('maxDpr', 'High-DPI screens', [[1, 'Standard'], [1.5, '1.5×'], [2, 'Full (2×)']])}
         ${chk('dynamicRes', 'Dynamic resolution', 'lowers the resolution while frames are slow, raises it again when they are not')}
@@ -62,6 +64,9 @@ export function graphicsDialog(host: GfxHost, results?: BenchResult) {
         ${chk('shadows', 'Shadows')}
         ${sel('shadowSize', 'Shadow detail', [[1024, 'Low'], [2048, 'High'], [4096, 'Very high']])}
         ${chk('pbrTerrain', 'Wet, reflective ground', 'physically based light on the land; costlier')}
+        ${sel('assets', 'Textures and models', [[0, 'Procedural only (lightest)'], [512, 'Scanned, 512 px'], [1024, 'Scanned, 1024 px']], 'the scanned ground, materials and props, and the detailed early villages')}
+        ${sel('detail', 'Ground cover', [[0, 'None'], [0.35, 'Sparse'], [0.7, 'Normal'], [1, 'Dense'], [1.3, 'Very dense']], 'grass, crops, bushes and stones near the view')}
+        ${chk('softShadows', 'Soft shadows', 'wider filtering at the shadows’ edges')}
         ${sel('trees', 'Trees close up', [[0, 'None (painted canopy)'], [6000, '6,000'], [15000, '15,000'], [30000, '30,000'], [50000, '50,000'], [80000, '80,000']])}
       </section>
       <section><h4>Atmosphere</h4>
@@ -78,6 +83,17 @@ export function graphicsDialog(host: GfxHost, results?: BenchResult) {
     ${gl ? '' : '<p class="small muted">These settings are for the WebGL renderer; the Canvas renderer draws the original 2D map.</p>'}
     <p class="muted small">Kept in this browser only. Photo mode (O) has the screenshot and camera tools.</p>`, 'settings graphics');
   const set = (p: Partial<Gfx>) => host.gfx.apply(p, true);
+  // the resolution actually drawn, measured from the drawing buffer each frame (not computed from the settings)
+  const resOut = m.querySelector('[data-gx-res]') as HTMLElement | null;
+  if (resOut) {
+    const tick = () => {
+      if (!resOut.isConnected) return;
+      const st = (host.r as unknown as { stats?: { width?: number; height?: number; scale?: number } }).stats;
+      resOut.textContent = st?.width ? `${st.width} × ${st.height} px${st.scale && st.scale !== 1 ? ` (${Math.round(st.scale * 100)}% scale)` : ''}` : 'not measured (Canvas renderer)';
+      setTimeout(tick, 500);
+    };
+    tick();
+  }
   m.addEventListener('input', (e) => {
     const t = (e.target as HTMLElement).closest('[data-gx]') as HTMLInputElement | HTMLSelectElement | null;
     if (!t) return;
@@ -87,7 +103,7 @@ export function graphicsDialog(host: GfxHost, results?: BenchResult) {
     if (t instanceof HTMLInputElement && t.type === 'checkbox') {
       set({ [k]: t.checked } as Partial<Gfx>);
       if (k === 'antialias') host.rebuildRenderer();
-    } else set({ [k]: k === 'post' ? t.value : +t.value } as Partial<Gfx>);
+    } else set({ [k]: k === 'post' || t.value === 'auto' ? t.value : +t.value } as Partial<Gfx>);
     if (t.type !== 'range') graphicsDialog(host, results); // the "changed" note
   });
   m.addEventListener('click', async (e) => {

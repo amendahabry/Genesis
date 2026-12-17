@@ -990,7 +990,54 @@ The brief asks for a fundamentally better-looking GENESIS: GPU rendering, detail
   - The 25,000-person world view running now advances 2.5 days a second (3.4 before), at twice the frame rate.
 - **Tests:** `npm test` 110/110; determinism hashes unchanged; all ten browser tests passed on the first run.
 
+### Visual quality correction V1: the asset pipeline and the reference village (done)
+
+Details, measurements and what is still open: `docs/GRAPHICS.md` §13. Licences: `ASSET_LICENSES.md`.
+
+- **Asset pipeline** (`tools/assets/`).
+  - CC0 scans from Poly Haven and ambientCG, each listed with its source, author and licence.
+  - Output: terrain layers (albedo, normal and roughness), PBR building materials, a vegetation atlas, two-LOD
+    meshopt-compressed GLB props, and an HDR sky.
+  - 114 files, 24 MB in `public/assets/`, as 512 or 1024 px sets.
+- **The reference village.** Era 0 and 1 towns near the view are built in metres.
+  - Buildings: stone footings, limewashed timber frames, thatch with eaves and ridges, doors, shuttered windows lit
+    at night, chimneys, and the public buildings.
+  - Organic lanes, yards, gardens and props; a palisade with gates.
+  - A ground decal that takes rain and snow.
+- **Trees close up.** Bark limbs and leaf-cluster crowns. **Ground cover:** grass, crops matching the field strips,
+  bushes and stones.
+- **People** at true scale with a walk cycle driven by the distance each citizen moves.
+- **Terrain.** Texture arrays with distance-dependent detail, anti-tiling, triplanar rock, height-blended layers,
+  wetness with puddles on bare earth, and fresh snow.
+- **Light and weather.** Image-based light that yields to the low sun at dusk; soft shadows; ripple normals without
+  2×2-pixel blocks; soft rain streaks and round flakes; soft smoke.
+- **Image quality.** A native output resolution setting (1080/1440/2160, never an upscale), the measured internal
+  resolution in the graphics panel, and the asset, ground-cover and soft-shadow settings. The default preset now
+  follows the GPU: Medium on integrated chips, High otherwise, and any preset can still be chosen.
+- **Gallery.** `tools/slice-scenes.json`: ten cameras (overview, street, lane, sunset, night, rain, snow, forest,
+  river, fields).
+  - "Before" (commit a302a64) and "after" at native 1080p, and "after" at native 4K.
+  - Side-by-side sheets in `test-output/slice-compare/`.
+- **Cost on the Intel UHD 630, at street level.**
+  - High at native 1080p: 33 → 83–100 ms. High is a discrete-GPU preset.
+  - The integrated default (Medium with dynamic resolution): 33 ms, the old High frame rate.
+- **Open:**
+  - screen-space AO;
+  - GPU texture compression (KTX2);
+  - far trees, which are still the low-poly shapes;
+  - eras 2 and above;
+  - more natural conifer cards.
+- **Tests.**
+  - `npm test`: 110/110. The simulation, saves and determinism are untouched (renderer-only changes).
+  - All eleven browser tests pass when run with the GPU otherwise idle. Run alongside a gallery capture, the
+    slower frames made polish, guide and powers fail, and all three passed on rerun.
+  - V1's slower frames exposed a lost-click race: the inspector was rebuilt between the pointer's arrival and the
+    press. Fixed in the app (no rebuild within 1.5 s of the pointer moving over it), and the browser and town
+    tests now click through locators.
+  - The town test then failed 2 of its first 7 runs (a worked-field click, and a 30 s wait). The last 3 runs
+    passed.
+
 ## Continuation point
-Project Ultra milestones 0 to 7 are done. Remaining performance work is listed under open issues in `docs/PERFORMANCE.md`: single simulation steps of 90 to 140 ms in the largest worlds, and the GPU-bound world view at 25,000 people. GENESIS 3.0: Phases 0 to 6, Ruler Mode depth, the founding-line wording, town view depth, the first steps of each mode, Ruler Mode generals, the spymaster abroad, the director-test failure, the ruler-test spymaster and war sections, the cause of the war-time falls, the self-declared war check and surviving the end of a reign in the ruler test are done. Next, in order:
+Project Ultra milestones 0 to 7 and the visual-quality slice V1 are done. Visual quality next, after V1's pictures are reviewed (docs/GRAPHICS.md §13.8): far-tree impostors from the near trees, screen-space AO, KTX2 textures, then the village builder for eras 2 and above. Remaining performance work is listed under open issues in `docs/PERFORMANCE.md`: single simulation steps of 90 to 140 ms in the largest worlds, and the GPU-bound world view at 25,000 people. GENESIS 3.0: Phases 0 to 6, Ruler Mode depth, the founding-line wording, town view depth, the first steps of each mode, Ruler Mode generals, the spymaster abroad, the director-test failure, the ruler-test spymaster and war sections, the cause of the war-time falls, the self-declared war check and surviving the end of a reign in the ruler test are done. Next, in order:
 1. `tools/ruler-test.mjs`: split and join still miss about 1 run in 3, when no army of six takes the field (a small realm, or a war that ends first).
 2. The old continuation items: diff-based undo; the Web Worker, following the protocol above; removing the unused `chronicleDialog`.

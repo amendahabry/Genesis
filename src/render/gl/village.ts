@@ -120,6 +120,7 @@ export class Village {
   /** Bumped whenever a town is built or dropped (its smoke's emitters change). */
   version = 0;
 
+  private rs = { s: 0, L: 0 };
   constructor(private w: World, private el: Elevation, private A: AssetSet, private uniforms: Record<string, THREE.IUniform>, shadows: boolean) {
     this.shadows = shadows;
     const m = A.materials;
@@ -193,11 +194,12 @@ export class Village {
     const u = this.uniforms;
     const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, metalness: 0, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
     mat.onBeforeCompile = (sh) => {
-      Object.assign(sh.uniforms, { uTexAlb: u.uTexAlb, uTexNrr: u.uTexNrr, uWetness: u.uWetness, uSeason: u.uSeason, uMask: { value: mask } });
+      Object.assign(sh.uniforms, { uTexAlb: u.uTexAlb, uTexNrr: u.uTexNrr, uWetness: u.uWetness, uSeason: u.uSeason, uMask: { value: mask }, uSnowCover: u.uSnowCover, uClim: u.uClim, uMapSize: u.uMapSize, uWarm: u.uWarm });
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vDW;\nvarying vec2 vMaskUv;')
         .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\n  vDW = (modelMatrix * vec4(transformed, 1.0)).xyz;\n  vMaskUv = uv;');
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
 uniform highp sampler2DArray uTexAlb; uniform highp sampler2DArray uTexNrr; uniform sampler2D uMask; uniform float uWetness; uniform vec4 uSeason;
+uniform float uSnowCover; uniform sampler2D uClim; uniform vec2 uMapSize; uniform float uWarm;
 varying vec3 vDW; varying vec2 vMaskUv;
 float gDecalRough; vec3 gDecalN;`)
         .replace('#include <map_fragment>', `
@@ -216,6 +218,14 @@ float gDecalRough; vec3 gDecalN;`)
   float puddle = uWetness * smoothstep(0.66, 0.74, hD * 0.5 + texture(uTexAlb, vec3(vDW.xz * 1.3, 2.0)).g * 0.6) * aD;
   c *= 1.0 - 0.3 * uWetness;
   c = mix(c, c * 0.5, puddle);
+  // under snow: the lanes are trodden snow and slush (the earth showing through where it is most walked),
+  // the trampled grass is snow like the rest
+  float temp = texture(uClim, vDW.xz / uMapSize).g - uWarm * 0.35;
+  float snowK = clamp(uSeason.w * smoothstep(0.0, 0.15, 0.5 - temp) + uSnowCover, 0.0, 1.0);
+  vec3 sn = texture(uTexAlb, vec3(P * 0.5, 7.0)).rgb;
+  vec3 slush = mix(sn * vec3(0.78, 0.76, 0.74), c * 0.7, smoothstep(0.55, 0.95, mk.r) * 0.55);
+  c = mix(c, slush, snowK * aD / max(0.001, a));
+  c = mix(c, sn, snowK * (1.0 - aD / max(0.001, a)) * 0.9);
   diffuseColor = vec4(c, a);
   gDecalRough = mix(mix(nd.b, ns.b, aS), 0.35, uWetness * 0.6);
   gDecalRough = mix(gDecalRough, 0.04, puddle);
@@ -224,7 +234,7 @@ float gDecalRough; vec3 gDecalN;`)
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = gDecalRough;')
         .replace('#include <normal_fragment_maps>', 'normal = normalize(mat3(viewMatrix) * gDecalN);');
     };
-    mat.customProgramCacheKey = () => 'genesis-village-ground';
+    mat.customProgramCacheKey = () => 'genesis-village-ground-2';
     return mat;
   }
 
@@ -925,7 +935,8 @@ float gDecalRough; vec3 gDecalN;`)
       if (gates.some((g) => { const d = Math.abs(t - g); return Math.min(d, K - d) < gapT; })) continue;
       const [x, z] = pt(t + (hash(s.id, i + 5000) - 0.5) * 0.02);
       const y = ground(x, z);
-      if (y < 0.03) continue; // the river runs through: no stakes in the water
+      // the river runs through: no stakes in the water (nor on its bank's last metres)
+      if (y < 0.03 || this.el.riverGrid.sample(x, z, this.rs).s < 0.05) continue;
       const hh = H + (hash(s.id, i) - 0.5) * 0.6;
       const r = 0.15 + hash(s.id, i + 7000) * 0.05;
       const b = L(x, y, z);
@@ -1018,6 +1029,24 @@ float gDecalRough; vec3 gDecalN;`)
     }
     g.globalCompositeOperation = 'source-over';
     g.filter = 'none';
+    // no lane, yard or garden on the water: a lane meets the river at a ford or a bridge, not across it
+    {
+      const img = g.getImageData(0, 0, PX, PX), d = img.data, B = 4, rs = { s: 0, L: 0 };
+      const T = this.w.T;
+      for (let by = 0; by < PX; by += B) for (let bx = 0; bx < PX; bx += B) {
+        const x = x0 + (bx + B / 2) / k, z = z0 + (by + B / 2) / k;
+        const tx = Math.floor(x), tz = Math.floor(z);
+        const lake = tx >= 0 && tz >= 0 && tx < T.W && tz < T.H && T.biome[tz * T.W + tx] <= 2;
+        const s = this.el.riverGrid.sample(x, z, rs).s;
+        if (!lake && s > 0.06) continue;
+        const keep = lake ? 0 : Math.max(0, Math.min(1, (s - 0.01) / 0.05));
+        for (let yy = by; yy < by + B; yy++) for (let xx = bx; xx < bx + B; xx++) {
+          const o = (yy * PX + xx) * 4;
+          d[o] *= keep; d[o + 1] *= keep; d[o + 2] *= keep;
+        }
+      }
+      g.putImageData(img, 0, 0);
+    }
     const mask = { data: g.getImageData(0, 0, PX, PX).data, x0, z0, span, px: PX };
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.NoColorSpace;
@@ -1046,17 +1075,24 @@ float gDecalRough; vec3 gDecalN;`)
 
   // ─── props ────────────────────────────────────────────────────────────────
 
-  /** Instances every shown town's props, the nearer towns' at full detail, the farther at their lighter level. */
+  /**
+   * Instances every shown town's props, each at the detail its size on screen needs: the full scan only where a
+   * prop stands within a few metres of the camera (where its 1,000 to 2,500 triangles show), the light level
+   * (300 or so) everywhere else.
+   */
   private updateProps(camPos: THREE.Vector3) {
-    const near = new Set<number>();
-    for (const [id, t] of this.towns) if (Math.hypot(t.x - camPos.x, t.y - camPos.z) < 2.5 + camPos.y * 0.6) near.add(id);
-    const sig = [...this.towns.keys()].join(',') + '|' + [...near].join(',');
+    const pxK = (this.uniforms.uPxK?.value as number) || 1300;
+    // the camera's place, in steps of a metre or two: the props are re-sorted only as it moves that far
+    const q0 = Math.max(0.03, camPos.y * 0.08);
+    const sig = [...this.towns.keys()].join(',') + '|' + Math.round(camPos.x / q0) + ',' + Math.round(camPos.y / q0) + ',' + Math.round(camPos.z / q0);
     if (sig === this.propsSig) return;
     this.propsSig = sig;
     const lists = new Map<string, Prop[][]>();
-    for (const [id, t] of this.towns) for (const p of t.props) {
+    for (const t of this.towns.values()) for (const p of t.props) {
       let l = lists.get(p.model); if (!l) lists.set(p.model, l = [[], []]);
-      l[near.has(id) ? 0 : 1].push(p);
+      const d = Math.hypot(p.x - camPos.x, p.y - camPos.y, p.z - camPos.z);
+      // a metre-sized prop drawn more than 70 px tall gets the full scan
+      l[pxK * METRE * p.s / Math.max(1e-4, d) > 70 ? 0 : 1].push(p);
     }
     for (const ms of this.propMeshes.values()) for (const m of ms) { this.group.remove(m); m.dispose(); }
     this.propMeshes.clear();

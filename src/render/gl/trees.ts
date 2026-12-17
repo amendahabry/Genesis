@@ -105,7 +105,8 @@ vec3 treeShape(vec3 p, vec3 ip, float bare) {
   float h = clamp(p.y / 0.4, 0.0, 1.2);
   float gust = 0.6 + 0.4 * sin(uTime * 0.7 + ip.x * 0.21 + ip.z * 0.17);
   float sway = (sin(uTime * 1.9 + aSeed * 6.283) * 0.6 + sin(uTime * 3.1 + aSeed * 11.0) * 0.25) * uWind.z * gust * h * h;
-  p.xz += uWind.xy * sway * 0.06 + uWind.xy * uWind.z * h * h * 0.02;
+  // (a gentle sway: a tree's top moves a fraction of a metre in a breeze, a metre or so in a gale)
+  p.xz += uWind.xy * sway * 0.022 + uWind.xy * uWind.z * h * h * 0.006;
   return p;
 }
 `;

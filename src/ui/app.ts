@@ -100,6 +100,8 @@ export class App {
   mouse = { x: 0, y: 0, in: false };
   keys = new Set<string>();
   insHover = false;
+  /** When the pointer last moved over the inspector: it is not rebuilt under a pointer about to click. */
+  insMoved = 0;
   insPress = false;
   running = false;
   gameMode: GameMode = 'god';
@@ -667,7 +669,8 @@ export class App {
       if (prev) { this.sel = prev; this.applySelection(); }
     });
     const ins = $('#inspector');
-    ins.addEventListener('mouseenter', () => (this.insHover = true));
+    ins.addEventListener('mouseenter', () => { this.insHover = true; this.insMoved = performance.now(); });
+    ins.addEventListener('mousemove', () => { this.insMoved = performance.now(); });
     ins.addEventListener('mouseleave', () => { this.insHover = false; this.insPress = false; });
     ins.addEventListener('mousedown', () => (this.insPress = true));
     ins.addEventListener('mouseup', () => (this.insPress = false));
@@ -1200,7 +1203,10 @@ export class App {
       }
     }
     const insPeriod = this.insHover ? 1500 : 500;
-    if (this.insDirty && !this.insPress && t - this.lastIns > insPeriod && !window.getSelection()?.toString()) this.renderInspector();
+    // (and not within a second and a half of the pointer moving over it: a button rebuilt between the pointer's
+    // arrival and its press would lose the click, the more so when frames are slow)
+    const settled = !this.insHover || performance.now() - this.insMoved > 1500;
+    if (this.insDirty && !this.insPress && settled && t - this.lastIns > insPeriod && !window.getSelection()?.toString()) this.renderInspector();
     this.renderMs = this.renderMs * 0.9 + (performance.now() - r0) * 0.1;
     if (this.settings.autosaveMin && t - this.lastAuto > this.settings.autosaveMin * 60000) { this.lastAuto = t; this.autosave(true); }
     // keep a moment every decade of history

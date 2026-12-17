@@ -5,7 +5,7 @@
 // --hud keeps the interface; by default the map alone fills the window.
 // --set passes graphics settings to a renderer that has them (window.genesis.gfx), e.g. --set preset=ultra.
 import puppeteer from 'puppeteer-core';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 
 const args = process.argv.slice(2);
@@ -28,6 +28,8 @@ const { scenes } = JSON.parse(fs.readFileSync(opt('scenes', `${gdir}/scenes.json
 fs.mkdirSync(out, { recursive: true });
 
 const PORT = 4193;
+// a server already on the port (left over from an interrupted run) would serve another build: refuse
+try { await fetch(`http://localhost:${PORT}/`); console.error(`port ${PORT} is already serving: stop that server first`); process.exit(1); } catch { /* free */ }
 const server = spawn('npx', ['vite', 'preview', '--port', String(PORT), '--strictPort', '--bypass-lock'], { shell: true });
 for (let k = 0; k < 60; k++) { try { const r = await fetch(`http://localhost:${PORT}/`); if (r.ok) break; } catch { /* not up yet */ } await new Promise((r) => setTimeout(r, 250)); }
 const browser = await puppeteer.launch({ executablePath: 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', headless: 'new', args: ['--ignore-gpu-blocklist'] });
@@ -69,6 +71,8 @@ try {
         r.clampCam();
         // a renderer with a time of day shows the scene's hour (noon unless the scene says otherwise)
         r.setHour?.(sc.hour ?? 12);
+        // and its weather, if it names one (the picture's only: the world is untouched)
+        if ('weatherShown' in r) r.weatherShown = sc.weather ?? null;
       }, sc, settings);
       trace(`${sc.name}: camera set`);
       await wait(1000); // terrain repaints and overlays settle
@@ -84,11 +88,17 @@ try {
       const low1 = d[Math.min(d.length - 1, Math.floor(d.length * 0.99))];
       const file = `${out}/${sc.name}-${W}x${H}${dpr !== 1 ? `@${dpr}x` : ''}.png`;
       trace(`${sc.name}: frames timed`);
-      await page.screenshot({ path: file });
+      if (settings.resolution && settings.resolution !== 'auto') {
+        // the drawing buffer is larger than the window: take the renderer's own capture at that width, not the page
+        const url = await page.evaluate(() => { const r = window.genesis.r; const st = r.stats; return r.capture(st.width, false).toDataURL('image/png'); });
+        fs.writeFileSync(file, Buffer.from(url.split(',')[1], 'base64'));
+      } else await page.screenshot({ path: file });
       trace(`${sc.name}: screenshot taken`);
-      const row = { scene: sc.name, res: `${W}x${H}`, dpr, engine: await page.evaluate(() => window.genesis.r.engine), settleMs: settle, avgFps: +(1000 / avg).toFixed(1), low1Fps: +(1000 / low1).toFixed(1), medianMs: +d[Math.floor(d.length / 2)].toFixed(1), p99Ms: +low1.toFixed(1), file };
+      // the picture actually drawn (the drawing buffer, measured), and the screenshot taken from it at that size
+      const drawn = await page.evaluate(() => { const st = window.genesis.r.stats; return st?.width ? `${st.width}x${st.height}` : ''; });
+      const row = { scene: sc.name, res: `${W}x${H}`, drawn, dpr, engine: await page.evaluate(() => window.genesis.r.engine), settleMs: settle, avgFps: +(1000 / avg).toFixed(1), low1Fps: +(1000 / low1).toFixed(1), medianMs: +d[Math.floor(d.length / 2)].toFixed(1), p99Ms: +low1.toFixed(1), file };
       report.push(row);
-      console.log(`${sc.name.padEnd(20)} ${row.res}${dpr !== 1 ? `@${dpr}x` : ''} ${row.engine}  detail built in ${settle} ms; avg ${row.avgFps} fps, 1% low ${row.low1Fps} fps (median ${row.medianMs} ms, p99 ${row.p99Ms} ms)`);
+      console.log(`${sc.name.padEnd(20)} drawn ${drawn || '?'} ${row.res}${dpr !== 1 ? `@${dpr}x` : ''} ${row.engine}  detail built in ${settle} ms; avg ${row.avgFps} fps, 1% low ${row.low1Fps} fps (median ${row.medianMs} ms, p99 ${row.p99Ms} ms)`);
     }
   }
   fs.writeFileSync(`${out}/report.json`, JSON.stringify({ when: new Date().toISOString(), ...gpu, dpr, hud, settings, report }, null, 1));
@@ -97,7 +107,8 @@ try {
   errors.push(`exception: ${e.stack ?? e}`);
 } finally {
   await browser.close();
+  // the server's whole tree first (on Windows killing the shell alone leaves vite running, holding the port)
+  if (process.platform === 'win32' && server.pid) spawnSync('taskkill', ['/pid', String(server.pid), '/T', '/F']);
   server.kill();
-  if (process.platform === 'win32' && server.pid) spawn('taskkill', ['/pid', String(server.pid), '/T', '/F']);
 }
 console.log(errors.length ? `errors:\n${errors.join('\n')}` : 'errors: none');

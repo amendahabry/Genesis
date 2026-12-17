@@ -131,6 +131,7 @@ void main() {
     // rain and snow: streaks or flakes in a box around the camera, sized in screen pixels
     const cap = 8000;
     const drop = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0);
+    drop.translate(0, -0.5, 0); // centred: a flake turns about its middle (a streak is drawn about its middle too)
     const seed = new Float32Array(cap * 4);
     for (let k = 0; k < cap; k++) { // a fixed scatter (golden-ratio sequences: no visible pattern, no randomness)
       seed[k * 4] = (k * 0.6180339887) % 1; seed[k * 4 + 1] = (k * 0.7548776662) % 1;
@@ -139,11 +140,11 @@ void main() {
     drop.setAttribute('aSeed', new THREE.InstancedBufferAttribute(seed, 4));
     this.precipMat = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, side: THREE.DoubleSide,
-      uniforms: { uSkyTime: time, uCenter: { value: new THREE.Vector3() }, uBox: { value: 20 }, uPx: { value: 0.05 }, uSnow: { value: 0 }, uWind: { value: new THREE.Vector2(0.8, 0.6) }, uCamPos: { value: new THREE.Vector3() }, uBright: { value: 1 } },
+      uniforms: { uSkyTime: time, uCenter: { value: new THREE.Vector3() }, uBox: { value: 20 }, uPx: { value: 0.05 }, uSnow: { value: 0 }, uWind: { value: new THREE.Vector2(0.8, 0.6) }, uCamPos: { value: new THREE.Vector3() }, uBright: { value: 1 }, uMetre: { value: 1 / 36 } },
       vertexShader: `
 attribute vec4 aSeed;
-uniform float uSkyTime; uniform vec3 uCenter; uniform float uBox; uniform float uPx; uniform float uSnow; uniform vec2 uWind; uniform vec3 uCamPos;
-varying float vA;
+uniform float uSkyTime; uniform vec3 uCenter; uniform float uBox; uniform float uPx; uniform float uSnow; uniform vec2 uWind; uniform vec3 uCamPos; uniform float uMetre;
+varying float vA; varying vec2 vUv;
 void main() {
   // each drop's place, fixed on the map and repeating every box width, so drops stay put as the camera moves
   vec2 base = aSeed.xy * uBox;
@@ -153,18 +154,33 @@ void main() {
   float fallTime = mix(0.7, 5.0, uSnow) * (0.8 + 0.4 * aSeed.z);
   float t = fract(uSkyTime / fallTime + aSeed.w);
   float y = uCenter.y + fallH * (1.0 - t);
-  vec2 drift = uWind * (mix(0.35, 0.8, uSnow) * fallH * (1.0 - t)) + uSnow * vec2(sin(uSkyTime * 1.3 + aSeed.z * 30.0), cos(uSkyTime * 1.1 + aSeed.w * 30.0)) * uPx * 6.0;
+  vec2 drift = uWind * (mix(0.35, 0.8, uSnow) * fallH * (1.0 - t)) + uSnow * vec2(sin(uSkyTime * 1.3 + aSeed.z * 30.0), cos(uSkyTime * 1.1 + aSeed.w * 30.0)) * max(uPx * 6.0, 0.4 * uMetre);
   vec3 wp = vec3(p.x + drift.x, y, p.y + drift.y);
-  // a streak (rain) or a flake (snow), a few pixels across, turned to face the camera
+  // its size where it is: a pixel at its distance (so it never thins to nothing) or its true size, if larger
+  float pxHere = uPx * distance(uCamPos, wp) / max(1e-4, distance(uCamPos, uCenter));
+  // a streak (rain: a drop blurred along its fall, about 0.7 m) or a soft flake (snow, about 1.5 cm, blurred)
   vec3 toCam = normalize(uCamPos - wp);
   vec3 side = normalize(cross(vec3(0.0, 1.0, 0.0), toCam));
-  float len = mix(16.0, 3.6, uSnow) * uPx, wid = mix(1.0, 3.6, uSnow) * uPx;
-  vec3 pos = wp + side * (position.x * wid) + vec3(0.0, position.y * len, 0.0) - vec3(uWind.x, 0.0, uWind.y) * position.y * len * (1.0 - uSnow) * 0.4;
-  vA = smoothstep(0.0, 0.1, t) * smoothstep(1.0, 0.85, t);
+  float r = 0.7 + 0.6 * aSeed.z;
+  float len = mix(max(10.0 * pxHere, 0.7 * uMetre * r), max(2.2 * pxHere, 0.022 * uMetre * r), uSnow);
+  float wid = mix(max(1.3 * pxHere, 0.004 * uMetre), max(2.2 * pxHere, 0.022 * uMetre * r), uSnow);
+  vec3 up = mix(vec3(0.0, 1.0, 0.0), normalize(cross(toCam, side)), uSnow);
+  vec3 pos = wp + side * (position.x * wid) + up * (position.y * len) - vec3(uWind.x, 0.0, uWind.y) * position.y * len * (1.0 - uSnow) * 0.4;
+  vUv = uv;
+  // a streak thinner than a pixel is drawn a pixel wide and fainter, so the rain's weight stays true
+  vA = smoothstep(0.0, 0.1, t) * smoothstep(1.0, 0.85, t) * mix(min(1.0, 0.004 * uMetre / (1.3 * pxHere)) * 0.7 + 0.3, 1.0, uSnow);
   gl_Position = projectionMatrix * viewMatrix * vec4(pos, 1.0);
 }`,
-      fragmentShader: `uniform float uSnow; uniform float uBright; varying float vA;
-void main() { gl_FragColor = vec4(vec3(mix(0.78, 0.97, uSnow)) * uBright, vA * mix(0.38, 0.85, uSnow)); }`,
+      fragmentShader: `uniform float uSnow; uniform float uBright; varying float vA; varying vec2 vUv;
+void main() {
+  // rain: a soft, thin streak, faint at its ends; snow: a round flake with a soft edge
+  vec2 q = vUv * 2.0 - 1.0;
+  float rain = exp(-q.x * q.x * 3.0) * smoothstep(1.0, 0.3, abs(q.y));
+  float flake = smoothstep(1.0, 0.25, length(q));
+  float a = mix(rain * 0.45, flake * 0.9, uSnow) * vA;
+  if (a < 0.004) discard;
+  gl_FragColor = vec4(vec3(mix(0.74, 0.97, uSnow)) * uBright, a);
+}`,
     });
     this.precip = new THREE.InstancedMesh(drop, this.precipMat, cap);
     this.precip.count = 0;
@@ -203,7 +219,8 @@ void main() { gl_FragColor = vec4(vec3(mix(0.78, 0.97, uSnow)) * uBright, vA * m
     hz.lerp(new THREE.Color().setRGB(0.7, 0.72, 0.74), mist * 0.5);
     fog.color.copy(hz);
     bg.setRGB(mixN(0.008, 0.012, day), mixN(0.014, 0.05, day), mixN(0.03, 0.11, day));
-    scene.environmentIntensity = mixN(0.12, 1, day);
+    // the sky's light (a midday sky's picture) gives way to the low sun's at the golden hour, so its warmth shows
+    scene.environmentIntensity = mixN(0.12, 1, day) * (1 - 0.65 * dusk);
     this.uniforms.uSkyShadow.value = 0.4 * day;
     this.uniforms.uSpecMax.value = mixN(0.25, 1.2, day) + 60 * smoothstep(0.35, 0.6, Math.sin(el));
     // the clouds' shadows fall along the sunlight

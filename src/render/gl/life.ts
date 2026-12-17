@@ -214,14 +214,14 @@ export class Life {
     this.boats = make(boatGeometry(), 1500, 'boat');
     this.boats.castShadow = false;
     // smoke: puffs rising from each chimney, each puff on its own cycle
-    // twenty faces: a puff is a few pixels across even in the street view
-    const puff = new THREE.IcosahedronGeometry(0.018, 0);
-    const cap = 4000;
+    // a soft round sprite turned to face the camera, billowing as it rises and fades (eight puffs a chimney)
+    const puff = new THREE.PlaneGeometry(1, 1);
+    const cap = 6400;
     this.phase = new THREE.InstancedBufferAttribute(new Float32Array(cap), 1);
     this.strength = new THREE.InstancedBufferAttribute(new Float32Array(cap), 1);
     puff.setAttribute('aPhase', this.phase);
     puff.setAttribute('aStr', this.strength);
-    const sm = new THREE.MeshLambertMaterial({ color: 0xd8d6d2, transparent: true, depthWrite: false });
+    const sm = new THREE.MeshLambertMaterial({ color: 0xcfcdca, transparent: true, depthWrite: false });
     const smokeU = { uTime: shared.uTime, uSeason: shared.uSeason, uCamPos: shared.uCamPos, uPxK: shared.uPxK, uWindDir: { value: new THREE.Vector2(0.8, 0.6) } };
     sm.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, smokeU);
@@ -234,7 +234,10 @@ uniform vec4 uSeason;
 uniform vec3 uCamPos;
 uniform float uPxK;
 uniform vec2 uWindDir;
-varying float vAlpha;`)
+varying float vAlpha;
+varying vec2 vPuff;
+varying float vSeed;`)
+        .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = normalize(vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]) + vec3(0.0, 0.6, 0.0));')
         .replace('#include <begin_vertex>', `
   vec3 ip = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
   float t = fract(uTime * 0.09 + aPhase);
@@ -242,14 +245,34 @@ varying float vAlpha;`)
   float big = clamp(22.0 / ppt, 1.0, 1.7);
   // a hearth smokes more in the cold months; a forge (strength over 1) the same all year
   float season = aStr > 1.0 ? 1.0 : 0.55 + 0.45 * uSeason.w + 0.2 * uSeason.z;
-  vAlpha = (1.0 - t) * smoothstep(0.0, 0.12, t) * 0.5 * min(aStr, 1.2) * season;
-  vec3 transformed = position * (0.6 + t * 2.2) * big;
-  transformed += vec3(uWindDir.x * t * 0.12, t * 0.28, uWindDir.y * t * 0.12) * big;`);
+  vAlpha = (1.0 - t) * smoothstep(0.0, 0.1, t) * 0.42 * min(aStr, 1.2) * season;
+  vPuff = uv; vSeed = aPhase * 17.0;
+  // a puff leaves the chimney about 0.6 m across and spreads to 3 m as it rises some 9 m and drifts downwind
+  float M = 1.0 / 36.0;
+  vec3 right = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
+  vec3 upv = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
+  float size = (0.6 + t * 2.6) * M * big * 1.6;
+  float spin = aPhase * 6.28 + t * 1.2;
+  vec2 c = mat2(cos(spin), -sin(spin), sin(spin), cos(spin)) * position.xy;
+  vec3 transformed = (right * c.x + upv * c.y) * size;
+  transformed += vec3(uWindDir.x * t * 6.0 * M + sin(aPhase * 40.0) * 0.6 * M * t, t * 9.0 * M, uWindDir.y * t * 6.0 * M) * big;`);
       sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying float vAlpha;')
-        .replace('#include <color_fragment>', '#include <color_fragment>\n  diffuseColor.a *= vAlpha;');
+        .replace('#include <common>', '#include <common>\nvarying float vAlpha;\nvarying vec2 vPuff;\nvarying float vSeed;')
+        .replace('#include <color_fragment>', `#include <color_fragment>
+  // a soft, lumpy disc: three overlapping blobs, so no two puffs have the same outline
+  vec2 q = vPuff * 2.0 - 1.0;
+  float d = length(q);
+  float lump = 0.0;
+  for (int i = 0; i < 3; i++) {
+    float a = vSeed + float(i) * 2.1;
+    lump = max(lump, 1.0 - length(q - 0.32 * vec2(cos(a), sin(a))) / 0.68);
+  }
+  float m = smoothstep(0.0, 0.55, lump) * smoothstep(1.0, 0.6, d);
+  diffuseColor.rgb *= 0.85 + 0.15 * (1.0 - d);
+  diffuseColor.a *= vAlpha * m;
+  if (diffuseColor.a < 0.003) discard;`);
     };
-    sm.customProgramCacheKey = () => 'genesis-smoke-1';
+    sm.customProgramCacheKey = () => 'genesis-smoke-2';
     this.smoke = new THREE.InstancedMesh(puff, sm, cap);
     this.smoke.count = 0;
     this.smoke.frustumCulled = false;
@@ -363,7 +386,7 @@ varying float vAlpha;`)
       this.smokeVersion = smokeVersion;
       this.smokeBox = { x0: view.x0 - vw / 2 - 1, y0: view.y0 - vh / 2 - 1, x1: view.x1 + vw / 2 + 1, y1: view.y1 + vh / 2 + 1 };
       const sb = this.smokeBox;
-      const per = 5;
+      const per = 8;
       let k = 0;
       for (const e of smoke) {
         if (e.x < sb.x0 || e.x > sb.x1 || e.z < sb.y0 || e.z > sb.y1) continue;

@@ -141,6 +141,11 @@ export class GlRenderer extends Renderer {
   stats = { gpuMs: 0, calls: 0, triangles: 0, scale: 1, width: 0, height: 0 };
   /** The detailed villages (the first eras up close), once the asset library has loaded. */
   village: Village | null = null;
+  /**
+   * A weather to show in place of the simulation's where the camera is (for photographs: the gallery's rain and
+   * snow scenes), or null. It changes only the picture: the world's weather, crops and people are untouched.
+   */
+  weatherShown: { rain: number; cold?: boolean } | null = null;
   /** The ground cover near the view (grass, crops, bushes, stones), once the asset library has loaded. */
   flora: Flora | null = null;
   /** The asset library in use (null until loaded, or when the preset uses none). */
@@ -417,8 +422,11 @@ export class GlRenderer extends Renderer {
   }
 
   private applyScale() {
-    const dpr = this.dprOverride ?? Math.min(window.devicePixelRatio || 1, this.gfx.maxDpr) * this.gfx.renderScale * this.dyn.k;
-    this.stats.scale = this.dprOverride ? 1 : this.gfx.renderScale * this.dyn.k;
+    // a fixed resolution (1080, 1440 or 2160 rows) is drawn at exactly that many rows, whatever the window's size,
+    // its pixel ratio, the render scale or dynamic resolution: a true native picture, not an upscale
+    const fixed = this.gfx.resolution !== 'auto' ? this.gfx.resolution / Math.max(1, this.viewH) : 0;
+    const dpr = this.dprOverride ?? (fixed || Math.min(window.devicePixelRatio || 1, this.gfx.maxDpr) * this.gfx.renderScale * this.dyn.k);
+    this.stats.scale = this.dprOverride || fixed ? 1 : this.gfx.renderScale * this.dyn.k;
     this.gl.setPixelRatio(dpr);
     this.sizePost();
     this.gl.setSize(this.viewW, this.viewH, false);
@@ -633,11 +641,12 @@ export class GlRenderer extends Renderer {
     this.sun.castShadow = g.shadows && light.day > 0.05;
     this.sun.visible = light.day > 0.01;
     u.uNight.value = light.night;
-    for (const [m, base] of this.envMats) m.envMapIntensity = base * (0.1 + 0.9 * light.day);
-    const rainHere = this.rainAt(this.cam.x, this.cam.y);
+    for (const [m, base] of this.envMats) m.envMapIntensity = base * (0.1 + 0.9 * light.day) * (1 - 0.5 * light.dusk);
+    const ov = this.weatherShown;
+    const rainHere = ov ? ov.rain : this.rainAt(this.cam.x, this.cam.y);
     const ti = Math.max(0, Math.min(w.T.N - 1, Math.floor(this.cam.y) * w.T.W + Math.floor(this.cam.x)));
     const tHere = w.T.temp[ti] - w.climate.temp * 0.35, winter = (u.uSeason.value as THREE.Vector4).w;
-    const cold = tHere < 0.25 || (winter > 0.4 && tHere < 0.45);
+    const cold = ov?.cold ?? (tHere < 0.25 || (winter > 0.4 && tHere < 0.45));
     const windV = this.forest.uniforms.uWind.value as THREE.Vector3;
     const wx = new THREE.Vector2(windV.x || 0.8, windV.y || 0.6).normalize().multiplyScalar(0.6 + smoothstep(1.2, 1.55, rainHere));
     // the information maps (realms, faiths, moods…) stay clear of clouds and rain
@@ -680,7 +689,9 @@ export class GlRenderer extends Renderer {
       if (this.village.version !== this.villageVersion) { this.villageVersion = this.village.version; this.towns.refreshEmitters(); }
       // the ground cover: from where a house is a few dozen pixels, around the view's centre
       if (this.flora) {
-        const R = this.cam.zoom < 110 ? 0 : Math.min(5, this.camDist * 1.5 + 0.4);
+        // (out to where a tuft is still a few pixels tall; beyond, the ground's texture carries the grass)
+        const R = this.cam.zoom < 110 ? 0 : Math.min(3, this.camDist * 1.0 + 0.25);
+        this.flora.showGrass(this.cam.zoom >= 750);
         this.flora.update(this.cam.x, this.cam.y, R, g.detail, `${w.terrainVersion}|${this.village.version}|${Math.floor(w.tick / 30)}`);
       }
       const rings = this.village.rings(this.cam.x, this.cam.y, 8);

@@ -124,18 +124,18 @@ export function nearConifer(seed: number) {
   const H = 0.37;
   bark.push(tag(limb(new THREE.Vector3(0, -0.01, 0), new THREE.Vector3(0, H, 0), 0.0085, 0.0012, 7), 0));
   const crown = new THREE.Vector3(0, H * 0.45, 0);
-  const whorls = 13;
+  const whorls = 17;
   for (let k = 0; k < whorls; k++) {
     const t = k / (whorls - 1);
     const y = 0.06 + t * (H - 0.07);
     const L = 0.115 * (1 - t) ** 0.9 + 0.022;
-    const per = 6 + Math.floor((1 - t) * 3);
+    const per = 7 + Math.floor((1 - t) * 4);
     for (let j = 0; j < per; j++) {
       const a = (j / per) * Math.PI * 2 + k * 0.7 + r() * 0.4;
-      const droop = -0.25 - r() * 0.2 - (1 - t) * 0.15;
+      const droop = -0.1 - r() * 0.14 - (1 - t) * 0.12;
       const dir = new THREE.Vector3(Math.cos(a), droop, Math.sin(a)).normalize();
       // the card lies along its branch (its left edge at the trunk), turned to face mostly up and out
-      const g = new THREE.PlaneGeometry(L, L * 0.55);
+      const g = new THREE.PlaneGeometry(L, L * 0.75);
       g.translate(L / 2, 0, 0);
       g.rotateX(-Math.PI / 2 + 0.35 + (r() - 0.5) * 0.3); // nearly flat, tipped up a little
       g.rotateZ(Math.atan2(dir.y, Math.hypot(dir.x, dir.z)));

@@ -66,10 +66,28 @@ export const PRESETS: Record<Preset, Omit<Gfx, 'engine' | 'preset'>> = {
 
 const KEY = 'genesis.gfx.v1';
 
-export function loadGfx(): Gfx {
-  const base: Gfx = { engine: 'auto', preset: 'high', ...PRESETS.high };
+/**
+ * The preset a first start uses, from the graphics chip the browser reports: Medium on integrated and mobile chips
+ * (Intel UHD and Iris, Mali, Adreno, software renderers), High otherwise. Only the starting point: every preset,
+ * Cinematic included, can be chosen on any chip.
+ */
+export function defaultPreset(): Preset {
   try {
-    const r = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Gfx>;
+    const gl = document.createElement('canvas').getContext('webgl2');
+    if (!gl) return 'medium';
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    const name = String(ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER));
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    return /intel|uhd|iris|hd graphics|mali|adreno|powervr|swiftshader|llvmpipe|microsoft basic/i.test(name) ? 'medium' : 'high';
+  } catch { return 'high'; }
+}
+
+export function loadGfx(): Gfx {
+  const stored = (() => { try { return localStorage.getItem(KEY); } catch { return null; } })();
+  const first = stored ? 'high' : defaultPreset();
+  const base: Gfx = { engine: 'auto', preset: first, ...PRESETS[first] };
+  try {
+    const r = JSON.parse(stored ?? '{}') as Partial<Gfx>;
     const p = r.preset && r.preset in PRESETS ? r.preset : base.preset;
     const out: Gfx = { ...base, preset: p, ...PRESETS[p] };
     if (r.engine === 'auto' || r.engine === 'webgl' || r.engine === 'classic') out.engine = r.engine;
