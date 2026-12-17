@@ -129,15 +129,19 @@ export function nearConifer(seed: number) {
     const t = k / (whorls - 1);
     const y = 0.06 + t * (H - 0.07);
     const L = 0.115 * (1 - t) ** 0.9 + 0.022;
-    const per = 7 + Math.floor((1 - t) * 4);
+    const per = 9 + Math.floor((1 - t) * 4);
     for (let j = 0; j < per; j++) {
       const a = (j / per) * Math.PI * 2 + k * 0.7 + r() * 0.4;
       const droop = -0.1 - r() * 0.14 - (1 - t) * 0.12;
       const dir = new THREE.Vector3(Math.cos(a), droop, Math.sin(a)).normalize();
       // the card lies along its branch (its left edge at the trunk), turned to face mostly up and out
-      const g = new THREE.PlaneGeometry(L, L * 0.75);
+      // the spray fills the middle band of its atlas cell (v 0.22 to 0.78), sprig tips one way: the card is cut to
+      // that band, and every other card is mirrored, so the tips do not all swirl the same way round the trunk
+      const g = new THREE.PlaneGeometry(L, L * 0.5);
+      const guv = g.attributes.uv as THREE.BufferAttribute;
+      for (let i = 0; i < guv.count; i++) { const v = guv.getY(i); guv.setY(i, 0.22 + 0.56 * ((j + k) % 2 ? 1 - v : v)); }
       g.translate(L / 2, 0, 0);
-      g.rotateX(-Math.PI / 2 + 0.35 + (r() - 0.5) * 0.3); // nearly flat, tipped up a little
+      g.rotateX(-Math.PI / 2 + ((j + k) % 2 ? -0.35 : 0.35) + (r() - 0.5) * 0.3); // nearly flat, tipped a little (alternately, with the mirrored cards: no twist)
       g.rotateZ(Math.atan2(dir.y, Math.hypot(dir.x, dir.z)));
       g.rotateY(-a);
       g.translate(0, y, 0);
@@ -157,8 +161,7 @@ export function nearConifer(seed: number) {
       leaves.push(tg);
     }
   }
-  // the leader at the top
-  leaves.push(tag(new THREE.PlaneGeometry(0.03, 0.05).translate(0.015, H - 0.01, 0).rotateY(0.3), 1, 0.5));
+  // (no separate leader card: drawn flat it read as a little flag on every top; the last whorls make the tip)
   return group(bark, leaves);
 }
 

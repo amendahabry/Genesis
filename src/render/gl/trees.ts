@@ -10,7 +10,10 @@
 //   stand bare in a cold winter; conifers carry snow.
 // Trees keep off fields, roads, rivers and towns' cleared ground.
 // Near the camera, once the asset library has loaded, broadleaves and conifers are drawn in detail instead
-// (treesNear.ts: bark, limbs and crowns of scanned leaf clusters), a few shapes of each.
+// (treesNear.ts: bark, limbs and crowns of scanned leaf clusters), a few shapes of each. Farther off, those same
+// shapes are drawn as impostors (treeImpostors.ts: a camera-facing picture of the detailed tree from the
+// direction it is seen), so broadleaves and conifers keep their shape and colour from the street to the horizon.
+// Palms and acacias, and every tree when the asset library is off, keep the simple far shapes.
 
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -20,6 +23,7 @@ import type { Elevation } from './elevation';
 import { CANOPY } from './textures';
 import type { AssetSet } from './assets';
 import { nearBroadleaf, nearConifer, LEAF_CELLS } from './treesNear';
+import { bakeImpostors, impostorMaterial, impostorDepth, type ImpostorAtlas } from './treeImpostors';
 
 const CHUNK = 16;
 
@@ -140,6 +144,12 @@ export class Forest {
   nearPx = 0;
   /** The most detailed trees drawn. */
   nearBudget = 1500;
+  /** The far broadleaves and conifers as impostors: one instanced quad mesh per detailed shape (parallel to `near`). */
+  private imp: { mesh: THREE.InstancedMesh; seed: THREE.InstancedBufferAttribute; tint: THREE.InstancedBufferAttribute; scale: THREE.InstancedBufferAttribute }[] = [];
+  private atlas: ImpostorAtlas | null = null;
+  /** How many trees are drawn as impostors now, and the atlas's size in bytes (for the stats). */
+  impCount = 0;
+  get impBytes() { return this.atlas?.bytes ?? 0; }
   private shadows: boolean;
 
   constructor(private w: World, private el: Elevation, shared: Record<string, THREE.IUniform>, shadows: boolean) {
@@ -170,15 +180,19 @@ export class Forest {
     }
   }
 
-  setShadows(on: boolean) { this.shadows = on; for (const m of this.meshes) m.castShadow = on; for (const n of this.near) n.mesh.castShadow = on; }
+  setShadows(on: boolean) { this.shadows = on; for (const m of this.meshes) m.castShadow = on; for (const n of this.near) n.mesh.castShadow = on; for (const n of this.imp) n.mesh.castShadow = on; }
 
   /**
    * Gives the forest the asset library (bark and the leaf atlas), or takes it away: the detailed near trees are
    * built from it. `nearPx` is from how many pixels per tile a tree is drawn in detail.
    */
-  setDetail(A: AssetSet | null, nearPx: number) {
+  setDetail(A: AssetSet | null, nearPx: number, gl?: THREE.WebGLRenderer, frame = 96) {
     for (const n of this.near) { this.group.remove(n.mesh); n.mesh.geometry.dispose(); n.mesh.dispose(); }
     this.near = [];
+    for (const n of this.imp) { this.group.remove(n.mesh); n.mesh.geometry.dispose(); (n.mesh.material as THREE.Material).dispose(); n.mesh.customDepthMaterial?.dispose(); n.mesh.dispose(); }
+    this.imp = [];
+    this.atlas?.target.dispose();
+    this.atlas = null;
     this.nearPx = A ? nearPx : 0;
     this.shown = '';
     if (!A) return;
@@ -186,7 +200,7 @@ export class Forest {
     const bark = this.nearMaterial(A, false, Kind.Broadleaf), leaves = [this.nearMaterial(A, true, Kind.Broadleaf), this.nearMaterial(A, true, Kind.Conifer)];
     const pine = this.nearMaterial(A, false, Kind.Conifer);
     const depth = [this.nearDepth(A, Kind.Broadleaf), this.nearDepth(A, Kind.Conifer)];
-    for (const [kind, shapes] of [[Kind.Broadleaf, [11, 23, 37]], [Kind.Conifer, [5, 17]]] as [Kind, number[]][]) {
+    for (const [kind, shapes] of [[Kind.Broadleaf, NEAR_SEEDS.slice(0, 3)], [Kind.Conifer, NEAR_SEEDS.slice(3)]] as [Kind, number[]][]) {
       for (const sd of shapes) {
         const g = kind === Kind.Broadleaf ? nearBroadleaf(sd) : nearConifer(sd);
         const seed = new THREE.InstancedBufferAttribute(new Float32Array(cap), 1);
@@ -204,6 +218,36 @@ export class Forest {
         this.near.push({ kind, mesh, seed, tint });
       }
     }
+    if (gl && frame > 0) this.buildImpostors(A, gl, frame);
+  }
+
+  /** Photographs the detailed shapes (and the broadleaves bare) and makes one impostor mesh per shape. */
+  private buildImpostors(A: AssetSet, gl: THREE.WebGLRenderer, frame: number) {
+    const cells = [LEAF_CELLS.broad, LEAF_CELLS.broad2, LEAF_CELLS.beech, LEAF_CELLS.autumn, LEAF_CELLS.conifer].map((c) => new THREE.Vector4(c.u0, c.v0, c.u1, c.v1));
+    const list = this.near.map((n, i) => ({ geometry: n.mesh.geometry, kind: n.kind === Kind.Conifer ? 1 : 0, seed: NEAR_SEEDS[i] / 100, bare: false, bark: (n.kind === Kind.Conifer ? A.maps.pinebark : A.maps.bark).map }));
+    const bareOf: number[] = [];
+    this.near.forEach((n, i) => { if (n.kind === Kind.Broadleaf) { bareOf[i] = list.length; list.push({ ...list[i], bare: true }); } else bareOf[i] = i; });
+    const atlas = bakeImpostors(gl, list, A.veg, cells, frame);
+    this.atlas = atlas;
+    const cap = 40000;
+    this.near.forEach((n, i) => {
+      const g = new THREE.PlaneGeometry(2, 2);
+      const seed = new THREE.InstancedBufferAttribute(new Float32Array(cap), 1);
+      const tint = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3);
+      const scale = new THREE.InstancedBufferAttribute(new Float32Array(cap), 1);
+      for (const a of [seed, tint, scale]) a.setUsage(THREE.DynamicDrawUsage);
+      g.setAttribute('aSeed', seed); g.setAttribute('aTint', tint); g.setAttribute('aScale', scale);
+      const kind = n.kind === Kind.Conifer ? 1 : 0;
+      const mesh = new THREE.InstancedMesh(g, impostorMaterial(atlas, this.uniforms, kind, atlas.shapes[i], atlas.shapes[bareOf[i]]), cap);
+      mesh.customDepthMaterial = impostorDepth(atlas, this.uniforms, kind, atlas.shapes[i], atlas.shapes[bareOf[i]]);
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      mesh.count = 0;
+      mesh.frustumCulled = false;
+      mesh.castShadow = this.shadows;
+      mesh.receiveShadow = true;
+      this.group.add(mesh);
+      this.imp.push({ mesh, seed, tint, scale });
+    });
   }
 
   /** The detailed trees' materials: bark (textured), or leaves (cards from the atlas), with the far trees' sway and seasons. */
@@ -407,6 +451,7 @@ export class Forest {
     this.lastBuild = time;
     const counts = new Array(KINDS).fill(0);
     const nearCounts = this.near.map(() => 0);
+    const impCounts = this.imp.map(() => 0);
     const nearOf = (kind: Kind, sd: number) => { const opts = this.near.map((n, i) => [n, i] as const).filter(([n]) => n.kind === kind); return opts.length ? opts[Math.floor(fract(sd * 17.3) * opts.length)][1] : -1; };
     let nearTotal = 0;
     let total = 0;
@@ -442,6 +487,20 @@ export class Forest {
               continue;
             }
           }
+          // farther: the same shape as an impostor (a picture of it), when there are impostors
+          if (this.imp.length) {
+            const ni = nearOf(k as Kind, a[o + 4]);
+            if (ni >= 0 && impCounts[ni] < this.imp[ni].mesh.instanceMatrix.count) {
+              const I = this.imp[ni], j = impCounts[ni]++;
+              total++;
+              this.m4.makeTranslation(a[o], a[o + 1], a[o + 2]);
+              I.mesh.setMatrixAt(j, this.m4);
+              I.seed.array[j] = a[o + 4];
+              I.scale.array[j] = s;
+              I.tint.array[j * 3] = a[o + 5]; I.tint.array[j * 3 + 1] = a[o + 6]; I.tint.array[j * 3 + 2] = a[o + 7];
+              continue;
+            }
+          }
           const n = counts[k]++;
           total++;
           this.m4.compose(this.v.set(a[o], a[o + 1], a[o + 2]), this.q, this.sc);
@@ -463,6 +522,12 @@ export class Forest {
       N.mesh.instanceMatrix.needsUpdate = true;
       N.seed.needsUpdate = true; N.tint.needsUpdate = true;
     });
+    this.imp.forEach((I, i) => {
+      I.mesh.count = impCounts[i];
+      I.mesh.instanceMatrix.needsUpdate = true;
+      I.seed.needsUpdate = true; I.tint.needsUpdate = true; I.scale.needsUpdate = true;
+    });
+    this.impCount = impCounts.reduce((x, y) => x + y, 0);
     this.nearCount = nearTotal;
     this.count = total;
     this.shown = complete ? want : '';
@@ -488,6 +553,8 @@ export class Forest {
 
 function fract(x: number) { return x - Math.floor(x); }
 const UP = new THREE.Vector3(0, 1, 0);
+/** The detailed shapes' seeds: three broadleaves, then two conifers (their order is the near and impostor meshes'). */
+const NEAR_SEEDS = [11, 23, 37, 5, 17];
 
 /** GLSL for the detailed trees: which atlas cell a card shows, and the leaves' colour. */
 const NEAR_VERT = /* glsl */`

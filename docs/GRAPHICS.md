@@ -451,7 +451,8 @@ before-and-after pictures. This section covers that slice. Later eras still use 
     and its 300-triangle version everywhere else.
   - Ground cover is instanced, within a radius that follows the camera.
   - Near trees are instanced from five generated shapes.
-  - Far trees keep the milestone 2 impostors.
+  - Far broadleaves and conifers are impostors of the near shapes (§13.9). Palms, acacias, and all trees with the
+    asset library off, keep the milestone 2 shapes.
   - Villages are built for era ≤ 1 towns near the view, nearest first, a few per frame, and dropped as the view
     leaves.
 
@@ -569,11 +570,53 @@ The rain and snow scenes name their weather (`weatherShown`, which affects the p
   AO (the `ao` setting in the Ultra and Cinematic presets) is not implemented yet, and the setting does nothing.
 - **GPU texture compression.** WebP compresses the download only, so textures sit uncompressed in GPU memory (about
   100 MB at 1024 px). KTX2/Basis would cut that by about 4×.
-- **Far trees** are still the low-poly cones and spheres. They are visible beyond the village in the overview and
-  sunset shots, and they are the largest remaining gap in the wide shots.
-- **Conifers close up** are recognisable but stylised: their branch cards are too regular.
+- ~~Far trees~~: done in §13.9. Palms and acacias still use the simple shapes; they have no detailed shape yet.
+- **Conifers close up** are recognisable but stylised. Since §13.9 they stand straight (no more twist), but their
+  whorls are still regular.
 - **Later eras** (2 and above) still use the milestone 3 buildings. The village builder covers eras 0 and 1 only, as
   the brief's first step asked.
 - **People** have the right scale and gait, but they are simple figures without faces or cloth.
 - **Rain** at overview height is subtle: correct in scale, but easy to miss.
 - **Trade-route dashes** from the map's 2D layer still appear in photographs.
+
+### 13.9 Distant trees: impostors of the near trees (`treeImpostors.ts`)
+
+Before, every tree beyond the few hundred detailed ones was a low-poly cone or pair of spheres in one flat colour.
+In wide shots that was most of the picture. Now far broadleaves and conifers are impostors: one camera-facing quad
+per tree, showing a picture of the same detailed tree, taken from the direction it is seen from.
+
+- **The pictures.**
+  - When the asset library loads, each of the five detailed shapes is rendered from 64 directions over the upper
+    hemisphere (a hemi-octahedral 8×8 grid), at 96 px a view (64 px with 512 px assets).
+  - The three broadleaves are rendered a second time without leaves, for winter.
+  - Each view keeps colour, with the crowns' baked shade, and a normal with a leaf-or-bark mark. All of them go into
+    one atlas with two attachments and mipmaps: 3072×1536, about 50 MB at 96 px.
+  - The bake runs once per detail change. The overview's first build grew from 7.9 to 8.7 s in the gallery (not
+    timed on its own).
+- **At run time.**
+  - The view direction is turned into the tree's own frame (each tree has its own yaw) and picks the cell.
+  - The quad is laid out the way that cell's camera was.
+  - It is lit through the stored normals with the near leaves' physically based material, so near and far trees
+    match.
+  - Grow-in, the biome's canopy tint, per-tree autumn colour, bare broadleaves in a cold winter, and snow on faces
+    turned upward all work as on the near trees.
+  - In the shadow pass the quad faces the sun.
+- **Alpha.** A plain alpha test, not alpha to coverage. To stop far crowns thinning as the mipmaps blur their edges,
+  alpha is raised with the mip level.
+- **Measured on the UHD 630 at 1080p** (GPU time from timer queries; `tools/gfx-parts.mjs`, which now enables them):
+
+  | Camera | High (old shapes → impostors) | Medium |
+  |---|---|---|
+  | Overview (zoom 140) | 81.6 → 89.5 ms | 63.7 → 64.2 ms |
+  | Wide (zoom 60) | 87.7 → 92.5 ms | 78.9 → 80.4 ms |
+  | Forest (zoom 400) | no change | |
+
+  - With alpha to coverage, the impostors cost a further frame interval at High, so it is off.
+  - A Lambert material instead of the physically based one saved nothing: the cost is fill, not lighting.
+  - Shadows from the impostors cost under 1 ms.
+- **Conifers.** Their branch cards drew the atlas's one-sided spray with every tip pointing the same way round the
+  trunk, so each conifer twisted to one side. The far pictures made that obvious. Every other card is now mirrored
+  and tilted the other way, and cut to the spray's band (more cards per whorl make up the width). The flag-like
+  leader card is gone.
+- **Gallery:** `test-output/slice-imp/` (the ten slice cameras), and sheets against V2 in `test-output/imp-compare/`.
+

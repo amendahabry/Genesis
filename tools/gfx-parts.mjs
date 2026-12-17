@@ -10,7 +10,7 @@ const root = process.argv[2];
 const PORT = 4194;
 const server = spawn('npx', ['vite', 'preview', '--port', String(PORT), '--strictPort'], { shell: true, cwd: root });
 for (let k = 0; k < 60; k++) { try { const r = await fetch(`http://localhost:${PORT}/`); if (r.ok) break; } catch {} await new Promise((r) => setTimeout(r, 250)); }
-const browser = await puppeteer.launch({ executablePath: 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', headless: 'new', args: ['--ignore-gpu-blocklist'] });
+const browser = await puppeteer.launch({ executablePath: 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', headless: 'new', args: ['--ignore-gpu-blocklist', '--enable-privileged-webgl-extensions'] }); // (privileged: GPU timer queries, for a case's own timing code)
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 try {
   const page = await browser.newPage();

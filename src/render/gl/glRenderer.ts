@@ -311,7 +311,8 @@ export class GlRenderer extends Renderer {
         this.setEnvironment(this.libEnv);
       }
       this.setTerrainFlags({ texLayers: true });
-      this.forest.setDetail(A, 150 / Math.max(0.35, this.gfx.detail));
+      // the far broadleaves and conifers: pictures of the near shapes, 96 px a view with 1024 px assets, 64 with 512
+      this.forest.setDetail(A, 150 / Math.max(0.35, this.gfx.detail), this.gl, this.gfx.assets >= 1024 ? 96 : 64);
       this.village = new Village(this.w, this.el, A, this.uniforms, this.gfx.shadows);
       this.towns.detailed = this.village;
       this.scene.add(this.village.group);
