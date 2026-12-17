@@ -9,7 +9,7 @@ import type { World } from '../sim/world';
 import type { Citizen } from '../sim/types';
 import { TECHS } from '../sim/tech';
 import { AMBITION_TEXT, temperament, type AmbitionKind } from '../sim/persona';
-import { FEELING, answer, loreOf, mindOf, moodOf, nameOf, recall, social, standsOut } from '../sim/mind/mind';
+import { FEELING, answer, loreOf, mindOf, moodOf, nameOf, recall, standsOut, trustOf } from '../sim/mind/mind';
 import { menu, planText } from '../sim/mind/intent';
 import { HYP, TOPIC } from '../sim/mind/topics';
 import { SAY_ACTS, type Say, type SayAct } from '../sim/mind/player';
@@ -41,7 +41,7 @@ function portrait(w: World, M: MindState, c: Citizen, m: Mind | undefined, topic
   if (!m) return out[0];
   const s = standsOut(c, m);
   out.push(`Feels ${FEELING[s.x > 0.12 ? s.e : moodOf(m)]}.`);
-  if (other !== undefined) { const r = c.rel.get(other) ?? 0, t = social(w, m, other).trust; out.push(`Towards ${nameOf(w, other)}: ${r > 50 ? 'close' : r > 15 ? 'friendly' : r < -30 ? 'bitter' : r < -8 ? 'cool' : 'neutral'}, ${t > 0.6 ? 'trusting' : t < 0.3 ? 'wary' : 'neither trusting nor wary'}.`); }
+  if (other !== undefined) { const r = c.rel.get(other) ?? 0, t = trustOf(w, m, other); out.push(`Towards ${nameOf(w, other)}: ${r > 50 ? 'close' : r > 15 ? 'friendly' : r < -30 ? 'bitter' : r < -8 ? 'cool' : 'neutral'}, ${t > 0.6 ? 'trusting' : t < 0.3 ? 'wary' : 'neither trusting nor wary'}.`); }
   const a = answer(M, m, topic, 0.45);
   if (a) out.push(`Believes that ${a.l.txt}.`);
   const seen = new Set<number>();

@@ -12,7 +12,8 @@ if (!exe || !model || !existsSync(exe) || !existsSync(model) || !/^\d+$/.test(po
   console.error('Usage: node tools/mind-server.mjs <llama-server> <model.gguf> [port] [-- extra options]');
   process.exit(1);
 }
-// one request at a time is all the game sends; 4096 tokens hold its longest prompt and answer
-const child = spawn(exe, ['-m', model, '--host', '127.0.0.1', '--port', port, '-c', '4096', '-np', '1', '-ngl', '99', '--jinja', ...extra], { stdio: 'inherit' });
+// One request at a time: on a small card two at once were slower in all (docs/LIVING_MIND.md). 4096 tokens hold
+// the longest prompt and answer. The last two options let it keep its reading of the fixed part of each prompt.
+const child = spawn(exe, ['-m', model, '--host', '127.0.0.1', '--port', port, '-c', '4096', '-np', '1', '-ngl', '99', '--jinja', '--cache-ram', '2048', '-cms', '0', ...extra], { stdio: 'inherit' });
 child.on('exit', (code) => process.exit(code ?? 0));
 for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => child.kill());

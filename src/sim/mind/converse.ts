@@ -357,6 +357,8 @@ export function talkDay(w: World, M: MindState) {
   const here: Side[] = [];
   for (const m of M.minds) { if (!m.awake) continue; const c = w.cById.get(m.id); if (c && able(w, c) && !w._hush?.has(c.id)) here.push({ c, m }); }
   const busy = new Set<number>();
+  // those taken up in a talk of their own
+  if (M.life) for (let i = M.convs.length - 1; i >= 0 && w.tick - M.convs[i].t < 40; i--) { const v = M.convs[i]; if (v.live) for (const id of [v.a, v.b, v.c]) if (id !== undefined) busy.add(id); }
   for (const a of here) {
     if (busy.has(a.c.id)) continue;
     const errand = a.m.plans.some((p) => (p.st === 'doing' || p.st === 'waiting') && p.who !== undefined && (p.k === 'seek' || p.k === 'report' || p.k === 'mend' || p.k === 'petition'));

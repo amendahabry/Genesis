@@ -704,6 +704,6 @@ export function createWorld(settings: WorldSettings): World {
   }
   w.log('discovery', 5, `The world of ${settings.name} awakens. ${placed.length} peoples take their first steps.`);
   recordStats(w);
-  if (settings.minds) awakenWorld(w, settings.minds);
+  if (settings.minds) { const M = awakenWorld(w, settings.minds); if (M && settings.lives) M.life = true; }
   return w;
 }

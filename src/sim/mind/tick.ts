@@ -9,6 +9,8 @@ import { live, sense, surroundings, witness } from './perceive';
 import { isPlayer, keepOff, pursue } from './intent';
 import { talkDay } from './converse';
 import { culture, letters, reflect } from './culture';
+import { liveDay } from './life';
+import { tidy } from './own';
 import type { MindState } from './types';
 
 const DEAD_KEPT = 24;
@@ -42,7 +44,9 @@ export function mindTick(w: World) {
     if (!isPlayer(w, c)) { keepOff(w, m, c); pursue(w, M, m, c); }
     reflect(w, M, m, c);
     letters(w, M, m, c);
+    if (M.life) liveDay(w, M, m, c);
   }
+  if (M.life) tidy(w, M);
   talkDay(w, M);
   if (w.tick % 10 === 0) culture(w, M);
   if (w.tick % 15 === 0) { fill(w, M); bury(w, M); }

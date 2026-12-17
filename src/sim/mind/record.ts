@@ -9,6 +9,7 @@ import type { World } from '../world';
 import { CAP, mindOf, think, wonder } from './mind';
 import { adopt, isPlayer, menu } from './intent';
 import { playerSay } from './player';
+import { applyOwn } from './own';
 import { TOPICS, VALUES, type Conversation, type MindRecord } from './types';
 
 const clean = (s: unknown, max: number): string | undefined => {
@@ -19,7 +20,8 @@ const clean = (s: unknown, max: number): string | undefined => {
 
 type Undated<T> = T extends unknown ? Omit<T, 't'> : never;
 export type Incoming = Undated<MindRecord>;
-export interface Applied { ok: boolean; why?: string; conv?: Conversation }
+/** `barred`: the words stood, but what they meant to do could not be done. `made`: views and questions that were new. */
+export interface Applied { ok: boolean; why?: string; conv?: Conversation; barred?: string; made?: number[] }
 
 /** Check and apply one thing from outside, today. Nothing changes if it is refused. */
 export function submit(w: World, r: Incoming): Applied {
@@ -75,6 +77,7 @@ function apply(w: World, r: MindRecord): Applied {
       const v = playerSay(w, r.say);
       return typeof v === 'string' ? { ok: false, why: v } : { ok: true, conv: v };
     }
+    default: return applyOwn(w, r);
   }
 }
 

@@ -8,7 +8,7 @@ import type { World } from '../sim/world';
 import { DAYS_PER_YEAR, type Citizen, type Settlement } from '../sim/types';
 import { ELDERS, EMOTIONS, TOPICS, TRAVELLER, VALUES, VOICE, type Belief, type Conversation, type Emotion, type How, type IntentKind, type Intention, type Lore, type Mind, type MindState, type Thought, type Topic, type ValueKey } from '../sim/mind/types';
 import { HYP, TOPIC } from '../sim/mind/topics';
-import { FEELING, baseline, loreOf, mindOf, moodOf, nameOf, social, standsOut } from '../sim/mind/mind';
+import { FEELING, baseline, loreOf, mindOf, moodOf, nameOf, standsOut, trustOf } from '../sim/mind/mind';
 import { holders, lineage } from '../sim/mind/culture';
 import { capital, plain } from '../sim/mind/words';
 import { parseSay, speakerFor, unreachable, type Say, type SayAct } from '../sim/mind/player';
@@ -22,7 +22,7 @@ const EMO_LABEL: Record<Emotion, string> = { joy: 'Joy', sorrow: 'Sorrow', fear:
 const VAL_LABEL: Record<ValueKey, string> = { family: 'Family', freedom: 'Freedom', order: 'Order', faith: 'Faith', knowledge: 'Knowledge', wealth: 'Wealth', honour: 'Honour', fairness: 'Fairness' };
 const KIND: Record<Conversation['kind'], [string, string]> = {
   question: ['❓', 'A question'], news: ['📣', 'News'], gossip: ['🤫', 'Gossip'], idea: ['💡', 'An idea'], dispute: ['⚡', 'A disagreement'], teaching: ['🛠️', 'A lesson'], worry: ['🌧️', 'A worry shared'],
-  dream: ['🌠', 'A hope shared'], deal: ['🤝', 'Something asked'], report: ['🔎', 'What they found'], mending: ['🕊️', 'Making peace'], tale: ['🔥', 'An old story'], smalltalk: ['💬', 'Passing the time'], player: ['🗣️', 'Talk with you'],
+  dream: ['🌠', 'A hope shared'], deal: ['🤝', 'Something asked'], report: ['🔎', 'What they found'], mending: ['🕊️', 'Making peace'], tale: ['🔥', 'An old story'], smalltalk: ['💬', 'Passing the time'], player: ['🗣️', 'Talk with you'], own: ['🌱', 'A talk of their own'],
 };
 const THOUGHT: Record<Thought['k'], string> = { thought: '💭', question: '❓', reflection: '🌙', intent: '🎯', result: '🔎', idea: '💡' };
 
@@ -215,7 +215,7 @@ export function talkDialog(h: TalkHost, id: number) {
     </div>`}
     <p class="muted small">They answer from what they know and believe, and may refuse, doubt or mishear you. They will remember what you said.</p>`, 'talkbox keep player');
   const log = m.querySelector('#tk-log') as HTMLElement;
-  const trust = () => { const t = social(w, mindOf(w, id)!, from).trust; (m.querySelector('#tk-trust') as HTMLElement).textContent = t > 0.65 ? 'They trust you.' : t > 0.42 ? 'They are open to you.' : t > 0.22 ? 'They are wary of you.' : 'They do not trust you.'; };
+  const trust = () => { const t = trustOf(w, mindOf(w, id)!, from); (m.querySelector('#tk-trust') as HTMLElement).textContent = t > 0.65 ? 'They trust you.' : t > 0.42 ? 'They are open to you.' : t > 0.22 ? 'They are wary of you.' : 'They do not trust you.'; };
   trust();
   let waiting = false;
   const put = (s: Say) => {

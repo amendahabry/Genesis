@@ -121,16 +121,50 @@ export interface Mind {
   soc: Record<string, Social>;
   refl: Reflection[];
   love: Partial<Record<Topic, number>>; // interest per topic
-  now: { t: number; txt: string; by: 'rules' | 'model' };
+  now: { t: number; txt: string; by: 'rules' | 'model'; basis?: Basis[] };
   sense: Senses;
   memT: number; // the citizen's own memories up to this tick have been taken in
   spoke: number; // last conversation
   mused: number; // last reflection
+  // independent minds (absent in worlds without daily lives)
+  life?: Life; views?: Stand[]; asks?: number[]; trials?: Trial[];
+  trace?: [lore: number, t: number, c: number][]; // how far each common belief was held, whenever it moved
 }
 
-export const CONV_KINDS = ['question', 'news', 'gossip', 'idea', 'dispute', 'teaching', 'worry', 'dream', 'deal', 'report', 'mending', 'tale', 'smalltalk', 'player'] as const;
+// ─── independent minds: what people think up for themselves ─────────────────
+/** What a thought rests on: something in this very mind, or something in front of it that day, as it read then. */
+export interface Basis { ref: string; txt: string }
+/**
+ * A view or a question of someone's own, in words that are in no catalogue. It is opinion, never fact:
+ * nothing in the world reads it as true. `pass` is whom it was told to.
+ */
+export interface Own { id: number; k: 'view' | 'ask'; by: number; t: number; txt: string; subj: string; topic: Topic; basis: Basis[]; conv?: number; pass: Passing[]; ans?: number; st?: 'open' | 'settled' }
+/** How far one person holds an Own view, and every turn it has taken in them. */
+export interface Stand { i: number; c: number; t: number; how: How; from?: number; log: { t: number; c: number; why: string; conv?: number }[] }
+
+export const ACTIVITIES = ['family', 'visit', 'practice', 'wander', 'pray', 'rest', 'reflect', 'work'] as const;
+export type Activity = (typeof ACTIVITIES)[number];
+/** What a person can gauge for themselves, day by day, without knowing anything hidden. */
+export const GAUGES = ['land', 'price', 'stores', 'sick', 'belly', 'body', 'spirits', 'skill', 'warmth'] as const;
+export type Gauge = (typeof GAUGES)[number];
+export interface Trial {
+  id: number; own: number; t: number; days: number; did: Activity | 'watch' | 'fallow'; who?: number; gauge: Gauge; expect: 'more' | 'less' | 'same';
+  st: 'doing' | 'done' | 'dropped'; why: string; conv?: number; tile?: number;
+  obs: number[]; // what was gauged, a day at a time
+  town: number[]; // the same for the neighbours, where that means anything: to tell a change of one's own from everyone's
+  got?: 'more' | 'less' | 'same'; out?: string; end?: number;
+}
+export interface Slot { h: number; k: 'wake' | 'eat' | 'sleep' | Activity; who?: number; txt: string }
+export interface Life {
+  hab: Record<Activity, number>; // what this person gives their free hours to
+  to?: number; toUntil?: number; // someone they have resolved to see often
+  day: { t: number; slots: Slot[] };
+  turns: { t: number; k: Activity; more: boolean; why: string; conv?: number; who?: number }[]; // how their days have changed, and why
+}
+
+export const CONV_KINDS = ['question', 'news', 'gossip', 'idea', 'dispute', 'teaching', 'worry', 'dream', 'deal', 'report', 'mending', 'tale', 'smalltalk', 'player', 'own'] as const;
 export type ConvKind = (typeof CONV_KINDS)[number];
-export interface Line { who: number; act: string; txt: string }
+export interface Line { who: number; act: string; txt: string; basis?: Basis[]; h?: number }
 export interface Outcome { who: number; k: 'belief' | 'rel' | 'feeling' | 'intent' | 'question' | 'skill' | 'news' | 'trade'; txt: string; ref?: number }
 export interface Conversation {
   id: number; t: number; set: number; a: number; b: number; kind: ConvKind; topic: Topic;
@@ -139,9 +173,11 @@ export interface Conversation {
   sig: number; // 0..1 how much it mattered: decides which talks are worth a language model's time
   by: 'rules' | 'model';
   x: number; y: number;
+  // independent conversations: held a turn at a time
+  subj?: string; live?: boolean; last?: number; c?: number; basis?: Basis[]; fin?: string; after?: number[];
 }
 
-export interface Thought { id: number; t: number; who: number; k: 'thought' | 'question' | 'reflection' | 'intent' | 'result' | 'idea'; topic?: Topic; txt: string; by: 'rules' | 'model' }
+export interface Thought { id: number; t: number; who: number; k: 'thought' | 'question' | 'reflection' | 'intent' | 'result' | 'idea'; topic?: Topic; txt: string; by: 'rules' | 'model'; basis?: Basis[] }
 
 export interface Doc { id: number; by: number; nm: string; t: number; set: number; k: 'journal' | 'treatise'; title: string; txt: string; lore: number[]; read: number[]; voice: 'rules' | 'model' }
 
@@ -154,7 +190,8 @@ export type MindRecord =
   | { t: number; k: 'words'; conv: number; lines: string[] }
   | { t: number; k: 'reflect'; who: number; thought: string; value?: ValueKey; plan?: string; wonder?: Topic }
   | { t: number; k: 'doc'; doc: number; txt: string }
-  | { t: number; k: 'say'; say: import('./player').Say };
+  | { t: number; k: 'say'; say: import('./player').Say }
+  | ({ t: number } & import('./own').OwnRecord);
 
 /** Ids for whoever speaks to citizens from outside a living body. */
 export const VOICE = -1, TRAVELLER = -2;
@@ -179,6 +216,8 @@ export interface MindState {
   used: Record<string, number>; // phrasing rotation, so people do not repeat themselves
   proven: string[]; // "faction:topic.hypothesis" insights already credited to research
   split: string[]; // quarrels of belief already recorded
+  own?: Own[]; // views and questions people have thought up, with how they spread
+  life?: boolean; // daily lives and independent minds are on
   n: { convs: number; changed: number; learned: number; asked: number; plans: number; kept: number; trials: number; insights: number };
   _by?: Map<number, Mind>;
   _lore?: Map<number, Lore>;
@@ -187,5 +226,5 @@ export interface MindState {
 declare module '../types' {
   interface WorldEvent { mind?: boolean } // recorded by the minds themselves, so not witnessed a second time
   interface WorldExt { mind?: MindState }
-  interface WorldSettings { minds?: number } // wake this many minds in the first settlement (absent: none)
+  interface WorldSettings { lives?: boolean; minds?: number } // wake this many minds in the first settlement (absent: none)
 }

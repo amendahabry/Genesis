@@ -6,7 +6,7 @@
 import type { ChatRequest, Provider } from './provider';
 
 /** Lower numbers go first. */
-export const PRIORITY = { player: 0, followed: 1, talk: 2, reflect: 3, writing: 4 } as const;
+export const PRIORITY = { player: 0, followed: 1, talk: 2, after: 2.5, muse: 3, reflect: 3, writing: 4 } as const;
 
 export interface Job<T> {
   kind: keyof typeof PRIORITY;
@@ -19,6 +19,8 @@ export interface Job<T> {
   lapse?: (why: string) => void;
   /** Lapses if it has not begun within this many ms. */
   patience?: number;
+  /** Asked anew every time, even in the same words: a thought is not looked up. */
+  fresh?: boolean;
 }
 export interface Budget {
   perMinute: number; // requests begun in any minute (the player's own are always let through)
@@ -94,11 +96,12 @@ export class MindService {
   }
 
   private async run(x: Waiting) {
-    const req = x.job.build();
+    let req: ChatRequest | undefined;
+    try { req = x.job.build(); } catch (e) { this.s.failed++; this.s.lastError = e instanceof Error ? e.message : String(e); x.job.lapse?.('the prompt could not be made'); return; }
     if (!req) { this.drop(x, 'no longer needed'); return; }
     if (req.system.length + req.user.length > this.budget.context) { this.drop(x, 'the prompt is too long'); return; }
     const key = `${req.system}\u0001${req.user}`;
-    if (this.cache.has(key)) { this.s.cached++; x.job.done(this.cache.get(key)); return; }
+    if (!x.job.fresh && this.cache.has(key)) { this.s.cached++; x.job.done(this.cache.get(key)); return; }
     const t0 = this.now();
     this.begun.push(t0);
     const ac = (this.abort = new AbortController());
@@ -122,7 +125,7 @@ export class MindService {
     const v = this.read(x.job, text);
     if ('no' in v) { this.s.refused++; this.s.lastRefusal = v.no; x.job.lapse?.(v.no); return; }
     this.s.ok++;
-    this.cache.set(key, v.ok);
+    if (!x.job.fresh) this.cache.set(key, v.ok);
     if (this.cache.size > 200) this.cache.delete(this.cache.keys().next().value!);
     x.job.done(v.ok);
   }

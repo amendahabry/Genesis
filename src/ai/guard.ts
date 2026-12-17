@@ -8,7 +8,7 @@
 const MODERN = /\b(atoms?|atomic|electric\w*|electron\w*|machines?|engines?|computers?|germs?|bacteri\w*|virus\w*|microb\w*|cells?|evolution\w*|gravity|oxygen|nitrogen|nutrients?|molecul\w*|chemical\w*|hydrogen|photosynthes\w*|planets?|galax\w*|universe|percent\w*|okay|ok|minutes?|seconds|technolog\w*|scien(ce|tific|tists?)|econom(y|ic|ics|ies)|data|statistic\w*|systems?|infect\w*|contagio\w*|quarantine|immun\w*|vaccin\w*|democra\w*|capitalis\w*|communis\w*|socialis\w*|psycholog\w*|subconscious|stress(ed)?|trauma\w*|process(ing)? (this|that|it)|phones?|photos?|robots?|guns?|rifles?|trains?|cars?|planes?|plastic|factor(y|ies)|police|hospital\w*|america\w*|europe\w*|chin(a|ese)|egypt\w*|rom(e|an|ans)|gree(ce|k|ks)|christ\w*|jesus|allah|buddh\w*|bible|quran|zeus)\b/i;
 /** Words that need a discovery first. */
 const NEEDS: [RegExp, string][] = [
-  [/\b(books?|writ(e|es|ing|ten|er)|wrote|letters?|scrolls?|ink|read(ing|er)?)\b/i, 'writing'], [/\b(bronze)\b/i, 'bronze'], [/\b(iron|steel)\b/i, 'iron'], [/\b(wheels?|carts?|wagons?)\b/i, 'wheel'],
+  [/\b(books?|papers?|writ(e|es|ing|ten|er)|wrote|letters?|scrolls?|ink|read(ing|er)?)\b/i, 'writing'], [/\b(bronze)\b/i, 'bronze'], [/\b(iron|steel)\b/i, 'iron'], [/\b(wheels?|carts?|wagons?)\b/i, 'wheel'],
   [/\b(sail(s|ing|ors?)?|ships?)\b/i, 'sailing'], [/\b(physicians?|doctors?|medicines?)\b/i, 'medicine'], [/\b(printed|printing|press(es)?)\b/i, 'printing'], [/\b(gunpowder|cannons?|muskets?)\b/i, 'gunpowder'], [/\b(telescopes?|astronom\w*)\b/i, 'astronomy'], [/\b(aqueducts?|sewers?)\b/i, 'engineering'],
 ];
 const OUTSIDE = /\b(a\.?i\.?|language model|assistant|simulat\w*|npcs?|players?|the game|prompts?|json|schema|characters?|role-?play\w*|roleplay)\b/i;
@@ -23,6 +23,16 @@ export interface Bounds { techs: readonly string[]; knownTechs: readonly string[
 
 const wordsOf = (s: string): string[] => s.match(/[\p{L}’'-]+/gu) ?? [];
 const COMMON = new Set(['I', 'God', 'Gods', 'The', 'Good', 'Spring', 'Summer', 'Autumn', 'Winter']);
+
+/** Why these words could not be anyone's here, whatever they say: for thoughts with no original to compare them to. */
+export function unfit(s: string, b: Bounds): string | undefined {
+  if (/[<>{}\[\]|*_#`\\]|https?:/.test(s)) return 'it held markup';
+  if (/[^\p{Script=Latin}\p{M}\p{N}\p{P}\p{Zs}]/u.test(s)) return 'it held strange letters';
+  const m = MODERN.exec(s); if (m) return `no one here knows the word “${m[0]}”`;
+  const o = OUTSIDE.exec(s); if (o) return `it spoke from outside the world (“${o[0]}”)`;
+  for (const [re, tech] of NEEDS) { const x = re.exec(s); if (x && b.knownTechs.includes(tech) && !b.techs.includes(tech)) return `“${x[0]}” is not known to them yet`; }
+  return undefined;
+}
 
 /** Why a piece of wording may not stand, or undefined if it may. `was` is what it rewords. */
 export function objection(txt: string, was: string, act: string, b: Bounds): string | undefined {

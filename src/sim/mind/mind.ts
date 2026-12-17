@@ -283,16 +283,22 @@ export function rotate(M: MindState, key: string, n: number): number { const i =
 export function phrase(M: MindState, key: string, list: string[]): string { return list[rotate(M, key, list.length)]; }
 
 // ─── others ──────────────────────────────────────────────────────────────────
+/** How far someone would be trusted on first meeting. */
+function firstTrust(w: World, m: Mind, id: number): number {
+  const c = w.cById.get(m.id), t = c?.traits;
+  // a bodiless voice or a passing traveller is trusted as far as temper allows
+  if (id === VOICE) return 0.12 + (t?.pie ?? 0.5) * 0.5 + (c?.faith ?? 0) * 0.15;
+  if (id === TRAVELLER) return 0.16 + (t?.cur ?? 0.5) * 0.35 + (t?.kind ?? 0.5) * 0.1;
+  const kin = !!c && (c.spouse === id || c.parents.includes(id) || c.children.includes(id));
+  return clamp((kin ? 0.68 : 0.4) + (c?.rel.get(id) ?? 0) / 400 + ((t?.kind ?? 0.5) - 0.5) * 0.1, 0.05, 0.95);
+}
+/** Trust as it stands, changing nothing: anything that only looks (a prompt, a panel) must use this. */
+export const trustOf = (w: World, m: Mind, id: number): number => m.soc[String(id)]?.trust ?? firstTrust(w, m, id);
 export function social(w: World, m: Mind, id: number): Social {
   const k = String(id);
   let s = m.soc[k];
   if (!s) {
-    const c = w.cById.get(m.id);
-    const kin = !!c && (c.spouse === id || c.parents.includes(id) || c.children.includes(id));
-    // a bodiless voice or a passing traveller is trusted as far as temper allows
-    const t = c?.traits;
-    const base = id === VOICE ? 0.12 + (t?.pie ?? 0.5) * 0.5 + (c?.faith ?? 0) * 0.15 : id === TRAVELLER ? 0.16 + (t?.cur ?? 0.5) * 0.35 + (t?.kind ?? 0.5) * 0.1 : undefined;
-    s = m.soc[k] = { trust: base ?? clamp((kin ? 0.68 : 0.4) + (c?.rel.get(id) ?? 0) / 400 + ((c?.traits.kind ?? 0.5) - 0.5) * 0.1, 0.05, 0.95), n: 0, last: -1, said: [] };
+    s = m.soc[k] = { trust: firstTrust(w, m, id), n: 0, last: -1, said: [] };
     const ids = Object.keys(m.soc);
     if (ids.length > 60) { let o = ids[0]; for (const i of ids) if (i !== k && m.soc[i].last < m.soc[o].last) o = i; if (o !== k) delete m.soc[o]; }
   }
