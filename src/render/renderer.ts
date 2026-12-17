@@ -62,7 +62,7 @@ export class Renderer {
   constructor(canvas: HTMLCanvasElement, public w: World) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d')!;
-    this.terrain = new TerrainPainter(w);
+    this.terrain = new TerrainPainter(w, this.terrainPx());
     this.overlay = document.createElement('canvas');
     this.overlay.width = w.T.W * S;
     this.overlay.height = w.T.H * S;
@@ -70,6 +70,9 @@ export class Renderer {
     this.cam = { x: w.T.W / 2, y: w.T.H / 2, zoom: 6 };
     this.atmo = new Atmosphere(w);
   }
+
+  /** Pixels per tile of the painted land (the WebGL renderer needs it only for the minimap). */
+  protected terrainPx() { return S; }
 
   /** Whether the picture is still being refined; the Canvas renderer never is. */
   busy() { return false; }
@@ -158,6 +161,7 @@ export class Renderer {
 
   // ─── overlays ─────────────────────────────────────────────────────────────
   /** Repaints the map-mode overlay when it changed; true when it did. */
+  private overlayImg: ImageData | null = null;
   protected refreshOverlay(force = false): boolean {
     const w = this.w;
     const key = `${this.mode}|${w.territoryVersion}|${this.selectedFaction}`;
@@ -168,9 +172,10 @@ export class Renderer {
     this.lastOverlay = now;
     const T = w.T;
     const ctx = this.octx;
-    ctx.clearRect(0, 0, this.overlay.width, this.overlay.height);
-    const img = ctx.createImageData(T.W * S, T.H * S);
+    // one image kept and cleared (it is large: a big world's is tens of megabytes)
+    const img = this.overlayImg ??= ctx.createImageData(T.W * S, T.H * S);
     const d = img.data;
+    d.fill(0);
     const W = T.W * S;
     const fill = (i: number, r: number, g: number, b: number, a: number) => {
       const tx = i % T.W, ty = (i / T.W) | 0;
@@ -360,6 +365,40 @@ export class Renderer {
     }
   }
 
+  /**
+   * Strokes a line through `pts` (screen pixels), only where it crosses the view and a small margin. A dashed
+   * line costs every one of its dashes to draw, on screen or not: a trade route seen from the street can run
+   * thousands of pixels off screen. The dashes keep their places as the view moves (`offset` moves them on).
+   */
+  protected strokeClipped(pts: { x: number; y: number }[], dash: number[], offset = 0) {
+    const ctx = this.ctx, m = 24, x0 = -m, y0 = -m, x1 = this.viewW + m, y1 = this.viewH + m;
+    let along = 0, open = false, drew = false;
+    for (let i = 0; i + 1 < pts.length; i++) {
+      const a = pts[i], b = pts[i + 1], dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy);
+      // Liang–Barsky: the part of the segment inside the rectangle, as t0..t1
+      let t0 = 0, t1 = 1, inside = Number.isFinite(len);
+      for (const [p, q] of [[-dx, a.x - x0], [dx, x1 - a.x], [-dy, a.y - y0], [dy, y1 - a.y]]) {
+        if (!inside) break;
+        if (p === 0) { if (q < 0) inside = false; continue; }
+        const r = q / p;
+        if (p < 0) { if (r > t1) inside = false; else if (r > t0) t0 = r; } else { if (r < t0) inside = false; else if (r < t1) t1 = r; }
+      }
+      if (inside) {
+        if (!open || t0 > 0) {
+          if (open) ctx.stroke();
+          if (!drew) { ctx.setLineDash(dash); drew = true; }
+          ctx.lineDashOffset = offset + along + t0 * len;
+          ctx.beginPath(); ctx.moveTo(a.x + dx * t0, a.y + dy * t0); open = true;
+        }
+        ctx.lineTo(a.x + dx * t1, a.y + dy * t1);
+        if (t1 < 1) { ctx.stroke(); open = false; }
+      } else if (open) { ctx.stroke(); open = false; }
+      along += Number.isFinite(len) ? len : 0;
+    }
+    if (open) ctx.stroke();
+    if (drew) { ctx.setLineDash([]); ctx.lineDashOffset = 0; }
+  }
+
   private drawRoutes(inView: (x: number, y: number, m?: number) => boolean) {
     const ctx = this.ctx, w = this.w;
     const strong = this.mode === 'trade';
@@ -375,16 +414,14 @@ export class Renderer {
         const width = clamp(Math.log10(v) - 0.8, 0.6, 4) * (strong ? 1.6 : 0.8);
         ctx.strokeStyle = strong ? `rgba(255,205,110,${clamp(0.25 + Math.log10(v) * 0.15, 0.3, 0.95)})` : 'rgba(255,215,140,0.35)';
         ctx.lineWidth = width;
-        ctx.setLineDash(strong ? [] : [4, 5]);
-        ctx.beginPath();
-        // slight arc so parallel routes are visible
+        // slight arc so parallel routes are visible (as a polyline, so only what is on screen is drawn)
         const mx = (a.x + b.x) / 2 + (b.y - a.y) * 0.08, my = (a.y + b.y) / 2 - (b.x - a.x) * 0.08;
-        ctx.moveTo(a.x, a.y);
-        ctx.quadraticCurveTo(mx, my, b.x, b.y);
-        ctx.stroke();
+        const n = Math.max(2, Math.min(48, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 30)));
+        const pts: { x: number; y: number }[] = [];
+        for (let i = 0; i <= n; i++) { const t = i / n, u = 1 - t; pts.push({ x: u * u * a.x + 2 * u * t * mx + t * t * b.x, y: u * u * a.y + 2 * u * t * my + t * t * b.y }); }
+        this.strokeClipped(pts, strong ? [] : [4, 5]);
       }
     }
-    ctx.setLineDash([]);
   }
 
   private drawMigrations() {
@@ -393,10 +430,8 @@ export class Renderer {
       const a = this.toScreen(m.x, m.y), b = this.toScreen(m.tx, m.ty);
       const f = w.fById.get(m.faction);
       ctx.strokeStyle = 'rgba(255,255,255,0.55)';
-      ctx.setLineDash([2, 4]);
       ctx.lineWidth = 1.2;
-      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
-      ctx.setLineDash([]);
+      this.strokeClipped([a, b], [2, 4]);
       ctx.fillStyle = f ? factionColor(f.hue, 60) : '#ccc';
       ctx.beginPath(); ctx.arc(b.x, b.y, 3, 0, Math.PI * 2); ctx.fill();
       ctx.font = '14px system-ui, sans-serif';
@@ -530,10 +565,7 @@ export class Renderer {
         const t = this.toScreen(tgt.x, tgt.y);
         ctx.strokeStyle = 'rgba(229,72,77,0.7)';
         ctx.lineWidth = 1.5;
-        ctx.setLineDash([6, 4]);
-        ctx.lineDashOffset = -time / 60;
-        ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(t.x, t.y); ctx.stroke();
-        ctx.setLineDash([]); ctx.lineDashOffset = 0;
+        this.strokeClipped([p, t], [6, 4], -time / 60);
       }
       // the soldiers themselves, in ranks behind the banner
       if (z >= 5 && !this.objects3d) {
@@ -830,8 +862,8 @@ export class Renderer {
         ctx.beginPath(); ctx.arc(p.x, p.y, 7 + pulse * 2, 0, Math.PI * 2); ctx.stroke();
         if (Math.hypot(c.tx - c.x, c.ty - c.y) > 0.5) {
           const t = this.toScreen(c.tx, c.ty);
-          ctx.setLineDash([3, 3]); ctx.strokeStyle = 'rgba(255,255,255,0.5)';
-          ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(t.x, t.y); ctx.stroke(); ctx.setLineDash([]);
+          ctx.strokeStyle = 'rgba(255,255,255,0.5)';
+          this.strokeClipped([p, t], [3, 3]);
         }
         // relationships: friends (blue), rivals (red)
         for (const [k, v] of c.rel) {

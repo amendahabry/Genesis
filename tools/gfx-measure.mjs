@@ -1,6 +1,7 @@
 // Project Ultra milestone 7: measures the real app in Edge (the built dist; run `npm run build` first).
 //   node tools/gfx-measure.mjs [--worlds 500,2500,10000,25000] [--res 1920x1080,2560x1440,3840x2160]
 //                              [--matrix-world 2500] [--out test-output/measure/results.json] [--only matrix,pop,load]
+//                              [--no-gpu-hook] [--trace]
 // Worlds come from tools/make-load-world.ts (test-output/load-<n>.json).
 //
 // Three parts:
@@ -14,6 +15,10 @@
 //   the time until the landscape's background work is done), then memory: the JavaScript heap, and the GPU
 //   buffers and textures the scene holds (an estimate from their sizes).
 // Frame rate = 1000 / mean frame time; "1% low" = 1000 / mean of the slowest 1% of frames (at least one frame).
+// Where each frame goes: gpuMs is the GPU time of the renderer's draw (timer queries, where the browser offers
+// them); drawCpuMs the draw's own JavaScript; mainMs all the page's work per frame (scripts, style, layout, paint:
+// the browser's own counters). A frame far longer than all three waits on something else (the browser's GPU
+// process: --trace records the street views for chrome://tracing). --no-gpu-hook leaves out the memory counting.
 // Autosave is off while measuring (a periodic save would land in some views and not others); event pop-ups stay on.
 // Each view: settle, wait for background work, 30 frames discarded, then up to 300 frames or 8 seconds.
 // Nothing here can exceed the display's refresh (60 Hz in headless Edge).
@@ -46,6 +51,15 @@ const save = () => fs.writeFileSync(OUT, JSON.stringify(results, null, 1));
 
 try {
   const page = await browser.newPage();
+  // the main thread's whole work per frame (scripts, style, layout, paint), from the browser's own counters
+  const cdp = await page.createCDPSession(); await cdp.send('Performance.enable');
+  const metrics = async () => Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map((x) => [x.name, x.value]));
+  const measured = async (speed) => {
+    const a = await metrics();
+    const m = await page.evaluate((s) => window.__m.measure(s), speed);
+    const b = await metrics(), n = m.frames + 30;
+    return { ...m, mainMs: +((b.TaskDuration - a.TaskDuration) * 1000 / n).toFixed(1), layoutMs: +(((b.LayoutDuration - a.LayoutDuration) + (b.RecalcStyleDuration - a.RecalcStyleDuration)) * 1000 / n).toFixed(1) };
+  };
   await page.evaluateOnNewDocument(() => localStorage.setItem('genesis.settings.v1', JSON.stringify({ askMode: false, toured: true, autosaveMin: 0 })));
   // GPU memory: every buffer, texture and renderbuffer the page allocates through WebGL, by its size (and freed on delete)
   if (!args.includes('--no-gpu-hook')) await page.evaluateOnNewDocument(() => {
@@ -140,7 +154,18 @@ try {
         await window.__m.frames(30, 4000);
         const t0 = g.w.tick, s0 = performance.now(), scales = [], sims = [];
         const iv = setInterval(() => { scales.push(g.r.stats?.scale ?? 1); sims.push(g.simMs); }, 100);
+        // GPU time of the renderer's draw, by timer queries where the browser offers them; CPU time of the draw call
+        const r = g.r, gl = r.gl?.getContext?.(), ext = gl?.getExtension('EXT_disjoint_timer_query_webgl2');
+        let gpuNs = 0, gpuN = 0, cpuMs = 0, cpuN = 0; const pend = []; const od = r.draw;
+        r.draw = function (...a) {
+          let q = null; if (ext && pend.length < 4) { q = gl.createQuery(); gl.beginQuery(ext.TIME_ELAPSED_EXT, q); }
+          const c0 = performance.now(); const res = od.apply(this, a); cpuMs += performance.now() - c0; cpuN++;
+          if (q) { gl.endQuery(ext.TIME_ELAPSED_EXT); pend.push(q); }
+          while (pend.length && gl.getQueryParameter(pend[0], gl.QUERY_RESULT_AVAILABLE)) { const p = pend.shift(); if (!gl.getParameter(ext.GPU_DISJOINT_EXT)) { gpuNs += gl.getQueryParameter(p, gl.QUERY_RESULT); gpuN++; } gl.deleteQuery(p); }
+          return res;
+        };
         const d = await window.__m.frames(300, 8000);
+        r.draw = od; for (const p of pend) gl.deleteQuery(p);
         clearInterval(iv);
         const secs = (performance.now() - s0) / 1000, days = g.w.tick - t0;
         g.setSpeed(0);
@@ -151,6 +176,7 @@ try {
         return {
           frames: d.length, fps: +(1000 / mean).toFixed(1), low1: +(1000 / avg(worst)).toFixed(1), msMean: +mean.toFixed(1),
           msP50: +sorted[sorted.length >> 1].toFixed(1), msP99: +sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.99))].toFixed(1),
+          gpuMs: gpuN ? +(gpuNs / gpuN / 1e6).toFixed(1) : null, drawCpuMs: cpuN ? +(cpuMs / cpuN).toFixed(1) : null,
           scale: +avg(scales).toFixed(2), daysPerSec: +(days / secs).toFixed(1), simMs: +avg(sims).toFixed(1),
         };
       },
@@ -188,10 +214,13 @@ try {
       for (const [view, z] of VIEWS) {
         await page.evaluate((z) => window.__m.view(z, 1), z);
         for (const speed of [0, 3]) {
-          const m = await page.evaluate((s) => window.__m.measure(s), speed);
+          const trace = args.includes('--trace') && view === 'street';
+          if (trace) await page.tracing.start({ path: `test-output/measure/trace-${n}-${speed}.json`, categories: ['devtools.timeline', 'disabled-by-default-devtools.timeline', 'gpu', 'viz', 'cc', 'toplevel', 'v8', 'blink', 'disabled-by-default-v8.gc'] });
+          const m = await measured(speed);
+          if (trace) await page.tracing.stop();
           const row = { world: n, view, speed, map: ms, ...m };
           results.pop.push(row); save();
-          console.log(`pop ${String(n).padStart(5)} ${view.padEnd(7)} ${speed ? 'running' : 'paused '}: ${m.fps} fps (1% low ${m.low1}), p50 ${m.msP50} ms p99 ${m.msP99} ms, ${m.daysPerSec} days/s, sim ${m.simMs} ms/frame, scale ${m.scale}`);
+          console.log(`pop ${String(n).padStart(5)} ${view.padEnd(7)} ${speed ? 'running' : 'paused '}: ${m.fps} fps (1% low ${m.low1}), p50 ${m.msP50} ms p99 ${m.msP99} ms, ${m.daysPerSec} days/s, sim ${m.simMs} ms/frame, scale ${m.scale}, gpu ${m.gpuMs} ms, draw cpu ${m.drawCpuMs} ms, main thread ${m.mainMs} ms (style+layout ${m.layoutMs})`);
         }
       }
     }
@@ -208,7 +237,7 @@ try {
         const ms = await mapSize();
         for (const [view, z] of VIEWS) {
           await page.evaluate((z, k) => window.__m.view(z, k), z, k);
-          const m = await page.evaluate(() => window.__m.measure(0));
+          const m = await measured(0);
           const row = { res: `${W}×${H}`, preset: label, view, map: ms, ...m };
           results.matrix.push(row); save();
           console.log(`${W}×${H} ${label.padEnd(16)} ${view.padEnd(7)}: ${m.fps} fps (1% low ${m.low1}), p50 ${m.msP50} ms, p99 ${m.msP99} ms, scale ${m.scale} [${m.frames} frames]`);

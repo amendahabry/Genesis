@@ -123,6 +123,7 @@ export class GlRenderer extends Renderer {
   private rainTex: THREE.DataTexture;
   private rainBytes: Uint8Array;
   private overlayTex: THREE.CanvasTexture;
+  private overlayAt = -Infinity;
   private groundY = 0;
   private dataAt = 0;
   private elevVersion = -1;
@@ -313,6 +314,9 @@ export class GlRenderer extends Renderer {
     return Math.max(0, (a * (1 - tx) + b * tx) * (1 - ty) + (c * (1 - tx) + d * tx) * ty);
   }
 
+  /** The land is drawn in 3D: the painted image only feeds the minimap, a pixel or two per tile. */
+  protected override terrainPx() { return 2; }
+
   override resize() {
     super.resize();
     this.applyScale();
@@ -469,7 +473,7 @@ export class GlRenderer extends Renderer {
   protected override drawGround(time: number) {
     const w = this.w;
     this.adaptScale(time);
-    this.terrain.update(); // the Canvas terrain still draws the minimap
+    this.terrain.update(2500, 160); // the Canvas terrain still draws the minimap
     if (w.terrainVersion !== this.elevVersion) {
       this.elevVersion = w.terrainVersion;
       this.el.refresh();
@@ -479,7 +483,11 @@ export class GlRenderer extends Renderer {
       this.towns.rebuild();
       this.terrainMesh.rebuild();
     }
-    if (this.refreshOverlay()) this.overlayTex.needsUpdate = true;
+    // the map mode's colours: in the terrain, political and trade modes the shader draws the realms itself and the
+    // overlay only feeds the minimap, so it is repainted at most every 2 s and not sent to the GPU
+    const ownMode = this.mode === 'terrain' || this.mode === 'political' || this.mode === 'trade';
+    if (!ownMode) { if (this.refreshOverlay()) this.overlayTex.needsUpdate = true; }
+    else if (time - this.overlayAt > 2000) { this.overlayAt = time; this.refreshOverlay(); }
     if (time - this.dataAt > 400) {
       this.dataAt = time;
       this.data.refresh();
@@ -529,7 +537,9 @@ export class GlRenderer extends Renderer {
     if (this.sun.castShadow) this.placeSun(vb);
     const frustum = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse));
     const halfH = Math.tan((FOV * Math.PI) / 360);
-    this.terrainMesh.update((p) => this.viewH / (2 * Math.max(0.01, p.distanceTo(this.camera.position)) * halfH), frustum);
+    // in the pixels actually drawn: at a lowered resolution the land needs fewer vertices for the same look
+    const drawn = this.gl.getPixelRatio();
+    this.terrainMesh.update((p) => this.viewH * drawn / (2 * Math.max(0.01, p.distanceTo(this.camera.position)) * halfH), frustum);
     // trees: near enough to show, and swaying in the wind of the weather where the view is
     (u.uCamPos.value as THREE.Vector3).copy(this.camera.position);
     u.uPxK.value = this.viewH / (2 * halfH);
@@ -541,8 +551,13 @@ export class GlRenderer extends Renderer {
       wind.z = 0.3 + 1.1 * smoothstep(0.9, 1.6, rain); // a breeze, a gale in a storm
       this.forest.update(time, this.camera.position, frustum, u.uPxK.value, (u.uGrow.value as THREE.Vector2).x, w.terrainVersion);
     }
-    // towns whose people changed are redrawn only near the view (the view's half-diagonal, in tiles, and a margin)
-    this.towns.update(time, this.cam, Math.hypot(this.viewW, this.viewH) / (2 * this.cam.zoom) + 12);
+    // from afar (a house a pixel or two) towns cast no shadow and chimneys no smoke: neither could be seen
+    const far = this.cam.zoom < 6;
+    this.towns.setFar(far);
+    this.life.smoke.visible = !far;
+    // towns whose people changed are redrawn only near the view (the view's half-diagonal, in tiles, and a margin),
+    // and only when close enough to see it: from afar lit windows and scaffolding are a pixel or two
+    this.towns.update(time, this.cam, this.cam.zoom < 10 ? 0 : Math.hypot(this.viewW, this.viewH) / (2 * this.cam.zoom) + 12);
     // everyone where the simulation puts them (positions smoothed once a frame, shared with the 2D layer)
     {
       const m = 2, vb2 = vb;

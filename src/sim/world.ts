@@ -501,15 +501,34 @@ export class World {
   advance(maxTicks: number, budgetMs: number, batch = 512): number {
     const t0 = performance.now();
     let done = 0;
+    // a day's first and last steps (indexes and territory; towns, society, politics) are its costliest: when one would
+    // overrun the frame's budget by half again, it waits for the next frame, where it comes first. The same steps run in the same
+    // order either way; only the frame they land in changes.
+    // (the first step of a call always runs, so every call makes progress)
+    let worked = false;
+    const room = (expect: number) => { const spent = performance.now() - t0; return !worked || spent < budgetMs * 0.25 || spent + expect <= budgetMs * 1.5; };
     while (performance.now() - t0 < budgetMs) {
       if (!this._cursor) {
-        if (done >= maxTicks) break;
-        this.beginTick();
+        if (done >= maxTicks || !room(this.beginMs)) break;
+        const b0 = performance.now();
+        this.beginTick(); worked = true;
+        this.beginMs = this.beginMs * 0.8 + (performance.now() - b0) * 0.2;
       }
-      if (this.citizenBatch(batch)) { this.endTick(); done++; }
+      const dayDone = this.citizenBatch(batch);
+      if (dayDone) {
+        if (!room(this.endMs)) break;
+        const e0 = performance.now();
+        this.endTick();
+        this.endMs = this.endMs * 0.8 + (performance.now() - e0) * 0.2;
+        done++;
+      }
+      worked = true;
     }
     return done;
   }
+  /** How long a day's first and last steps have been taking, smoothed (for `advance`; not part of the world). */
+  private beginMs = 0;
+  private endMs = 0;
 
   /** Complete a day that advance() left half-done (before saving, for instance). */
   finishTick() {

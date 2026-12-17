@@ -154,7 +154,7 @@ export class TerrainMesh {
       sphere.center.copy(c.center); sphere.center.y = 2; sphere.radius = c.radius;
       if (!frustum.intersectsSphere(sphere)) continue;
       const px = pxPerTile(c.center);
-      // about 8 to 12 screen pixels between vertices
+      // at least 7 drawn pixels between vertices
       let want: number = LODS[0];
       for (const r of LODS) if (r <= this.maxLod && px / r >= 7) want = r;
       if (c.meshes.has(want)) this.show(c, want);

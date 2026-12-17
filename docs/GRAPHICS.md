@@ -358,3 +358,27 @@ The full method, the tables and the conclusions are in `docs/PERFORMANCE.md`. In
 
 Two defects found by measuring were fixed: towns rebuilt for every change of population, and the simulation starved behind slow drawing.
 One remains open: the street view slows after the world has run, by a cause not found.
+
+## 12. After milestone 7: the open performance issues
+
+Details, figures and method in `docs/PERFORMANCE.md` ("Fixed after milestone 7").
+- **The street view slowed after the world had run.** A browser trace found the cause: trade routes, migration and
+  march lines were drawn whole, dashes and all, thousands of pixels off screen. They are now cut to the screen
+  first. 10,000 people, street view: 11 → 60 fps paused, 5 → 34 fps running.
+- **Less sent to the GPU.**
+  - The land's detail follows the resolution actually drawn.
+  - Smoke only near the view.
+  - Only the instance slots in use are uploaded.
+  - From afar, towns cast no shadows and use a far version without sub-pixel parts.
+- **Less CPU per frame.**
+  - The 2D land picture, kept only for the minimap, is painted at 2 pixels a tile.
+  - Map-mode colours are not re-uploaded in the modes whose shader draws the realms.
+  - Distant towns don't rebuild for invisible details.
+- **The simulation** (results unchanged, determinism hashes identical):
+  - one pass for the yearly culture sums;
+  - a day's costliest steps wait for a fresh frame rather than overrun one by half again.
+- **Still open:**
+  - single simulation steps of 90 to 140 ms in the largest worlds;
+  - the GPU-bound world view at 25,000 people (27 fps);
+  - dynamic resolution's floor;
+  - Cinematic on integrated graphics.

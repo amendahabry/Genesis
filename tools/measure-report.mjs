@@ -1,10 +1,13 @@
 // Turns the measurements into Markdown tables (for docs/PERFORMANCE.md):
-//   node tools/measure-report.mjs test-output/measure/results.json [test-output/measure/bench.json]
-// results.json comes from tools/gfx-measure.mjs; bench.json from `npm run bench -- --json …` (headless simulation).
+//   node tools/measure-report.mjs test-output/measure/results.json [test-output/measure/bench.json] [--before old.json]
+// results.json comes from tools/gfx-measure.mjs; bench.json from `npm run bench -- --json …` (headless simulation);
+// --before compares the population runs with an earlier results.json.
 import fs from 'node:fs';
 
 const R = JSON.parse(fs.readFileSync(process.argv[2] ?? 'test-output/measure/results.json', 'utf8'));
-const B = process.argv[3] && fs.existsSync(process.argv[3]) ? JSON.parse(fs.readFileSync(process.argv[3], 'utf8')) : null;
+const B = process.argv[3] && !process.argv[3].startsWith('--') && fs.existsSync(process.argv[3]) ? JSON.parse(fs.readFileSync(process.argv[3], 'utf8')) : null;
+const bi = process.argv.indexOf('--before');
+const OLD = bi > 0 ? JSON.parse(fs.readFileSync(process.argv[bi + 1], 'utf8')) : null;
 const out = [];
 const P = (s) => out.push(s);
 const n = (x) => x.toLocaleString('en-US');
@@ -35,6 +38,37 @@ if (R.pop.length) {
     P(`| ${n(w)} | ${views.map((v) => { const a = rs.find((r) => r.view === v && !r.speed), b = rs.find((r) => r.view === v && r.speed); return `${a ? cell(a) : ''} | ${b ? cell(b) : ''}`; }).join(' | ')} | ${Math.min(...dps)}–${Math.max(...dps)} | ${Math.min(...sim)}–${Math.max(...sim)} ms |`);
   }
   P('');
+  if (R.pop.some((r) => r.mainMs !== undefined)) {
+    P('#### Where a frame goes (same runs)');
+    P('');
+    P('GPU time of the 3D drawing (timer queries) / the page\'s whole main-thread work per frame (scripts, style, layout, paint), in ms. A frame lasts at least the longer of the two; the two mostly take turns rather than overlap.');
+    P('');
+    P(`| People | ${views.map((v) => `${v} paused | ${v} running`).join(' | ')} |`);
+    P(`|---|${views.map(() => '---|---').join('|')}|`);
+    for (const w of [...new Set(R.pop.map((r) => r.world))]) {
+      const rs = R.pop.filter((r) => r.world === w);
+      const c = (m) => (m ? `${m.gpuMs ?? '–'} / ${m.mainMs ?? '–'}` : '');
+      P(`| ${n(w)} | ${views.map((v) => `${c(rs.find((r) => r.view === v && !r.speed))} | ${c(rs.find((r) => r.view === v && r.speed))}`).join(' | ')} |`);
+    }
+    P('');
+  }
+  if (OLD?.pop?.length) {
+    P('#### Before and after (milestone 7 build → this build)');
+    P('');
+    P('Average fps, 1% low, and (running) days per second.');
+    P('');
+    P('| People | View | Paused: fps | Paused: 1% low | Running: fps | Running: 1% low | Running: days/s |');
+    P('|---|---|---|---|---|---|---|');
+    const ar = (a, b) => `${Math.round(a)} → **${Math.round(b)}**`;
+    for (const r of R.pop.filter((r) => !r.speed)) {
+      const o0 = OLD.pop.find((o) => o.world === r.world && o.view === r.view && !o.speed);
+      const r3 = R.pop.find((o) => o.world === r.world && o.view === r.view && o.speed);
+      const o3 = OLD.pop.find((o) => o.world === r.world && o.view === r.view && o.speed);
+      if (!o0 || !r3 || !o3) continue;
+      P(`| ${n(r.world)} | ${r.view} | ${ar(o0.fps, r.fps)} | ${ar(o0.low1, r.low1)} | ${ar(o3.fps, r3.fps)} | ${ar(o3.low1, r3.low1)} | ${o3.daysPerSec} → **${r3.daysPerSec}** |`);
+    }
+    P('');
+  }
 }
 if (R.matrix.length) {
   for (const res of [...new Set(R.matrix.map((r) => r.res))]) {

@@ -969,7 +969,28 @@ The brief asks for a fundamentally better-looking GENESIS: GPU rendering, detail
   - The ruler test is already known to miss about one run in three.
   - The powers test then passed seven more runs. The failing check of its one failure was not captured.
 
+### After milestone 7: the open performance issues (done)
+- **Street-view slowdown:** caused by dashed lines drawn far off screen. They are now clipped to the screen.
+- **GPU work:**
+  - terrain detail follows the drawn resolution;
+  - smoke is culled to the view;
+  - instance uploads are limited to the slots in use;
+  - towns have a far version and cast no shadows from afar.
+- **CPU work:**
+  - the minimap's land picture is painted at 2 px a tile;
+  - the overlay is not re-uploaded in the terrain, political and trade modes;
+  - distant towns skip detail rebuilds.
+- **Simulation, with identical results:**
+  - one pass for the yearly culture sums;
+  - a day's costliest steps are held for the next frame when they would overrun.
+- `tools/gfx-measure.mjs` now also records GPU time (timer queries), main-thread time per frame, and an optional `--trace`. `tools/measure-report.mjs` can show where each frame goes and a before/after comparison (`--before`).
+- **Results:** see `docs/PERFORMANCE.md`.
+  - 10,000 people, street view: 11 → 60 fps paused, 5 → 34 fps running.
+  - 25,000 people, town view running: 13 → 34 fps and 1.2 → 5 days a second.
+  - The 25,000-person world view running now advances 2.5 days a second (3.4 before), at twice the frame rate.
+- **Tests:** `npm test` 110/110; determinism hashes unchanged; all ten browser tests passed on the first run.
+
 ## Continuation point
-Project Ultra milestones 0 to 7 are done. Remaining performance work is listed under open issues in `docs/PERFORMANCE.md`: the street view after the world has run, the CPU cost of drawing large worlds, and the 1% lows while running. GENESIS 3.0: Phases 0 to 6, Ruler Mode depth, the founding-line wording, town view depth, the first steps of each mode, Ruler Mode generals, the spymaster abroad, the director-test failure, the ruler-test spymaster and war sections, the cause of the war-time falls, the self-declared war check and surviving the end of a reign in the ruler test are done. Next, in order:
+Project Ultra milestones 0 to 7 are done. Remaining performance work is listed under open issues in `docs/PERFORMANCE.md`: single simulation steps of 90 to 140 ms in the largest worlds, and the GPU-bound world view at 25,000 people. GENESIS 3.0: Phases 0 to 6, Ruler Mode depth, the founding-line wording, town view depth, the first steps of each mode, Ruler Mode generals, the spymaster abroad, the director-test failure, the ruler-test spymaster and war sections, the cause of the war-time falls, the self-declared war check and surviving the end of a reign in the ruler test are done. Next, in order:
 1. `tools/ruler-test.mjs`: split and join still miss about 1 run in 3, when no army of six takes the field (a small realm, or a war that ends first).
 2. The old continuation items: diff-based undo; the Web Worker, following the protocol above; removing the unused `chronicleDialog`.

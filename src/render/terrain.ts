@@ -1,12 +1,14 @@
 import type { World } from '../sim/world';
 import { Biome, isWater } from '../sim/types';
 
-// Paints the world into an offscreen canvas at S pixels per tile. Every tile is
+// Paints the world into an offscreen canvas at S pixels per tile (8 for the Canvas renderer's map; the WebGL
+// renderer draws its own land and keeps this only for the minimap, at 2). Every tile is
 // painted deterministically (hash-based detail) so incremental repaints never
 // flicker. Dynamic features (forest density, fields, roads, ruins) are part of
 // a per-tile signature; tiles whose signature changes get repainted.
 
 export const S = 8;
+const TILE_PX = S;
 
 type RGB = [number, number, number];
 const hex = (h: string): RGB => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
@@ -35,13 +37,13 @@ export class TerrainPainter {
   scan = 0;
   coastDist: Float32Array = new Float32Array(0);
   distVersion = -1;
-  constructor(public w: World) {
+  constructor(public w: World, readonly S = TILE_PX) {
     const T = w.T;
     this.canvas = document.createElement('canvas');
-    this.canvas.width = T.W * S;
-    this.canvas.height = T.H * S;
+    this.canvas.width = T.W * this.S;
+    this.canvas.height = T.H * this.S;
     this.ctx = this.canvas.getContext('2d')!;
-    this.img = this.ctx.createImageData(T.W * S, T.H * S);
+    this.img = this.ctx.createImageData(T.W * this.S, T.H * this.S);
     this.sig = new Int32Array(T.N).fill(-1);
     this.paintAll();
   }
@@ -73,6 +75,7 @@ export class TerrainPainter {
   }
 
   private distAt(px: number, py: number): number {
+    const S = this.S;
     const T = this.w.T;
     const fx = px / S - 0.5, fy = py / S - 0.5;
     const x0 = Math.max(0, Math.min(T.W - 1, Math.floor(fx))), y0 = Math.max(0, Math.min(T.H - 1, Math.floor(fy)));
@@ -98,6 +101,7 @@ export class TerrainPainter {
 
   /** The terrain image best suited to drawing at `pxPerTile` screen pixels per tile. */
   canvasFor(pxPerTile: number, now = performance.now()): HTMLCanvasElement {
+    const S = this.S;
     const div = pxPerTile >= S * 0.7 ? 1 : pxPerTile >= S * 0.35 ? 2 : 4;
     if (div === 1) return this.canvas;
     let L = this.levels.find((l) => l.div === div);
@@ -121,6 +125,7 @@ export class TerrainPainter {
   private pending = new Set<number>();
 
   update(budget = 2500, maxPaint = 320) {
+    const S = this.S;
     const T = this.w.T;
     for (const i of this.w.dirtyTiles) this.pending.add(i);
     this.w.dirtyTiles.clear();
@@ -156,6 +161,7 @@ export class TerrainPainter {
 
   /** Bilinear height at pixel resolution for smooth relief shading. */
   private hInterp(px: number, py: number): number {
+    const S = this.S;
     const fx = px / S - 0.5, fy = py / S - 0.5;
     const x0 = Math.floor(fx), y0 = Math.floor(fy);
     const tx = fx - x0, ty = fy - y0;
@@ -164,6 +170,7 @@ export class TerrainPainter {
   }
 
   paintTile(i: number) {
+    const S = this.S;
     const w = this.w, T = w.T;
     if (this.distVersion !== w.terrainVersion) this.computeCoastDist();
     this.sig[i] = this.signature(i);

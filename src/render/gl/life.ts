@@ -122,6 +122,8 @@ export class Life {
   private phase: THREE.InstancedBufferAttribute;
   private strength: THREE.InstancedBufferAttribute;
   private smokeVersion = -1;
+  /** The ground the smoke was last filled for: puffs are placed only near the view. */
+  private smokeBox = { x0: 0, y0: 0, x1: -1, y1: -1 };
   private heading = new Map<number, number>();
   private m4 = new THREE.Matrix4();
   private q = new THREE.Quaternion();
@@ -154,7 +156,8 @@ export class Life {
     this.boats = make(boatGeometry(), 1500, 'boat');
     this.boats.castShadow = false;
     // smoke: puffs rising from each chimney, each puff on its own cycle
-    const puff = new THREE.IcosahedronGeometry(0.018, 1);
+    // twenty faces: a puff is a few pixels across even in the street view
+    const puff = new THREE.IcosahedronGeometry(0.018, 0);
     const cap = 4000;
     this.phase = new THREE.InstancedBufferAttribute(new Float32Array(cap), 1);
     this.strength = new THREE.InstancedBufferAttribute(new Float32Array(cap), 1);
@@ -270,17 +273,27 @@ varying float vAlpha;`)
         this.put(this.soldiers, ns++, x, st.y, z, a, 1.3, col);
       }
     }
+    // only the slots in use go to the GPU (the buffers are sized for the busiest view)
     for (const [m, n] of [[this.people, np], [this.boats, nb], [this.carts, nc], [this.soldiers, ns]] as const) {
+      if (n === 0 && m.count === 0) continue;
       m.count = n;
+      m.instanceMatrix.clearUpdateRanges(); m.instanceMatrix.addUpdateRange(0, n * 16);
       m.instanceMatrix.needsUpdate = true;
-      if (m.instanceColor) m.instanceColor.needsUpdate = true;
+      if (m.instanceColor) { m.instanceColor.clearUpdateRanges(); m.instanceColor.addUpdateRange(0, n * 3); m.instanceColor.needsUpdate = true; }
     }
-    // smoke: refilled when the towns' chimneys change
-    if (smokeVersion !== this.smokeVersion) {
+    // smoke: refilled when the towns' chimneys change, or when the view leaves the ground it was filled for
+    // (the view and a margin of half its size; again when zoomed far in, so a full buffer is not kept for a corner)
+    const b = this.smokeBox, vw = view.x1 - view.x0, vh = view.y1 - view.y0;
+    const outside = view.x0 < b.x0 || view.y0 < b.y0 || view.x1 > b.x1 || view.y1 > b.y1;
+    const tooBig = (b.x1 - b.x0) * (b.y1 - b.y0) > 16 * Math.max(1, vw * vh);
+    if (smokeVersion !== this.smokeVersion || outside || tooBig) {
       this.smokeVersion = smokeVersion;
+      this.smokeBox = { x0: view.x0 - vw / 2 - 1, y0: view.y0 - vh / 2 - 1, x1: view.x1 + vw / 2 + 1, y1: view.y1 + vh / 2 + 1 };
+      const sb = this.smokeBox;
       const per = 5;
       let k = 0;
       for (const e of smoke) {
+        if (e.x < sb.x0 || e.x > sb.x1 || e.z < sb.y0 || e.z > sb.y1) continue;
         for (let p = 0; p < per && k < this.smoke.instanceMatrix.count; p++, k++) {
           this.m4.makeTranslation(e.x, e.y, e.z);
           this.smoke.setMatrixAt(k, this.m4);
@@ -289,9 +302,9 @@ varying float vAlpha;`)
         }
       }
       this.smoke.count = k;
-      this.smoke.instanceMatrix.needsUpdate = true;
-      this.phase.needsUpdate = true;
-      this.strength.needsUpdate = true;
+      for (const [a, size] of [[this.smoke.instanceMatrix, 16], [this.phase, 1], [this.strength, 1]] as const) {
+        a.clearUpdateRanges(); a.addUpdateRange(0, Math.max(1, k) * size); a.needsUpdate = true;
+      }
     }
     this.counts = { people: np, soldiers: ns, carts: nc, boats: nb, smoke: this.smoke.count };
     // forget the headings of those no longer about (bounded memory)

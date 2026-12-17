@@ -894,16 +894,23 @@ export function politicsTick(w: World) {
 function yearly(w: World) {
   updateTitles(w);
   if (w.tick % (DAYS_PER_YEAR * 10) === 0) snapshotCulture(w);
+  // every realm's people in one pass (the same sums, added in the same order, as one pass per realm; nothing below
+  // changes anyone's realm, work, traits or faith)
+  type Sums = { n: number; agg: number; pie: number; cur: number; kind: number; rel: Map<number, number> };
+  const sums = new Map<number, Sums>();
+  for (const c of w.citizens) {
+    if (c.prof === 'child') continue;
+    let a = sums.get(c.faction);
+    if (!a) sums.set(c.faction, a = { n: 0, agg: 0, pie: 0, cur: 0, kind: 0, rel: new Map() });
+    a.n++; a.agg += c.traits.agg; a.pie += c.traits.pie * (0.5 + c.faith); a.cur += c.traits.cur; a.kind += c.traits.kind;
+    if (c.religion >= 0) a.rel.set(c.religion, (a.rel.get(c.religion) ?? 0) + 1);
+  }
   for (const f of w.factions) {
     if (!alive(f)) continue;
     // culture drifts toward the character of its people
-    let n = 0, agg = 0, pie = 0, cur = 0, kind = 0;
-    const relCount = new Map<number, number>();
-    for (const c of w.citizens) {
-      if (c.faction !== f.id || c.prof === 'child') continue;
-      n++; agg += c.traits.agg; pie += c.traits.pie * (0.5 + c.faith); cur += c.traits.cur; kind += c.traits.kind;
-      if (c.religion >= 0) relCount.set(c.religion, (relCount.get(c.religion) ?? 0) + 1);
-    }
+    const a = sums.get(f.id);
+    const n = a?.n ?? 0, agg = a?.agg ?? 0, pie = a?.pie ?? 0, cur = a?.cur ?? 0, kind = a?.kind ?? 0;
+    const relCount = a?.rel ?? new Map<number, number>();
     if (n) {
       const k = 0.04;
       f.culture.militarism = clamp(f.culture.militarism + ((agg / n) * 1.2 - 0.1 - f.culture.militarism) * k + (Object.values(f.relations).some((r) => r.state === 'war') ? 0.01 : -0.003), 0, 1);

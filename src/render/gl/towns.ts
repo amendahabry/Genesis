@@ -48,6 +48,8 @@ type V3 = [number, number, number];
 /** Collects flat-shaded triangles with colours, the anchor each building scales about, and a roof flag (for snow). */
 class Geo {
   pos: number[] = []; nor: number[] = []; col: number[] = []; anc: number[] = []; roof: number[] = []; litA: number[] = [];
+  /** Each triangle's polygon's size (its longest side across, in tiles): the far version leaves out the small ones. */
+  size: number[] = [];
   anchor: V3 = [0, 0, 0];
   /** Whether the walls now drawn have lit windows at night (someone sleeps there). */
   lit = 0;
@@ -59,6 +61,9 @@ class Geo {
     const L = Math.hypot(nx, ny, nz) || 1;
     nx /= L; ny /= L; nz /= L;
     if (nx * out[0] + ny * out[1] + nz * out[2] < 0) { p = p.slice().reverse(); nx = -nx; ny = -ny; nz = -nz; }
+    let size = 0;
+    for (const q of p) for (const r of p) size = Math.max(size, Math.abs(q[0] - r[0]), Math.abs(q[1] - r[1]), Math.abs(q[2] - r[2]));
+    for (let k = 1; k + 1 < p.length; k++) this.size.push(size);
     for (let k = 1; k + 1 < p.length; k++) for (const q of [p[0], p[k], p[k + 1]]) {
       this.pos.push(q[0], q[1], q[2]); this.nor.push(nx, ny, nz); this.col.push(c[0], c[1], c[2]);
       this.anc.push(this.anchor[0], this.anchor[1], this.anchor[2]); this.roof.push(roof); this.litA.push(this.lit);
@@ -137,14 +142,21 @@ class Geo {
   drape(x0: number, z0: number, x1: number, z1: number, h: (x: number, z: number) => number, lift: number, c: RGB) {
     this.poly([[x0, h(x0, z0) + lift, z0], [x1, h(x1, z0) + lift, z0], [x1, h(x1, z1) + lift, z1], [x0, h(x0, z1) + lift, z1]], [0, 1, 0], c);
   }
-  geometry() {
+  /** The geometry; with `minSize`, only the polygons at least that large (the town seen from afar). */
+  geometry(minSize = 0) {
     const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
-    g.setAttribute('normal', new THREE.Float32BufferAttribute(this.nor, 3));
-    g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3));
-    g.setAttribute('aAnchor', new THREE.Float32BufferAttribute(this.anc, 3));
-    g.setAttribute('aRoof', new THREE.Float32BufferAttribute(this.roof, 1));
-    g.setAttribute('aLit', new THREE.Float32BufferAttribute(this.litA, 1));
+    const keep = (a: number[], n: number) => {
+      if (!minSize) return a;
+      const out: number[] = [];
+      for (let t = 0; t < this.size.length; t++) if (this.size[t] >= minSize) for (let k = t * 3 * n; k < (t + 1) * 3 * n; k++) out.push(a[k]);
+      return out;
+    };
+    g.setAttribute('position', new THREE.Float32BufferAttribute(keep(this.pos, 3), 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(keep(this.nor, 3), 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(keep(this.col, 3), 3));
+    g.setAttribute('aAnchor', new THREE.Float32BufferAttribute(keep(this.anc, 3), 3));
+    g.setAttribute('aRoof', new THREE.Float32BufferAttribute(keep(this.roof, 1), 1));
+    g.setAttribute('aLit', new THREE.Float32BufferAttribute(keep(this.litA, 1), 1));
     g.computeBoundingSphere();
     return g;
   }
@@ -199,7 +211,10 @@ function styleOf(w: World, s: Settlement): Style {
 /** A building's chimney, workshop forge or hearth: smoke rises where people live and work. */
 export interface Emitter { x: number; y: number; z: number; strength: number }
 
-interface TownMesh { mesh: THREE.Mesh; sig: string; works: string; life: string; stage: number; built: number; cells: number[]; emitters: Emitter[]; x: number; y: number }
+/** Below this size (in tiles: a tenth, under a pixel from afar) a polygon is left out of the far version of a town. */
+const FAR_MIN = 0.1;
+
+interface TownMesh { mesh: THREE.Mesh; farMesh: THREE.Mesh; sig: string; works: string; life: string; stage: number; built: number; cells: number[]; emitters: Emitter[]; x: number; y: number }
 
 /** How often a town is rebuilt when only its people changed (who is home: lit windows, hearth smoke), in ms. */
 const LIFE_EVERY = 15000;
@@ -290,8 +305,25 @@ vec3 townShape(vec3 p) {
 
   setShadows(on: boolean) {
     this.shadows = on;
+    this.applyShadows();
+  }
+
+  /** Whether houses are big enough on screen for their shadows to show (see `setFar`). */
+  private far = false;
+  private applyShadows() {
+    const on = this.shadows && !this.far;
     for (const t of this.towns.values()) t.mesh.castShadow = on;
     if (this.ruinsMesh) this.ruinsMesh.castShadow = on;
+  }
+
+  private showFar() { for (const t of this.towns.values()) { t.mesh.visible = !this.far; t.farMesh.visible = this.far; } }
+
+  /** From afar a house is a pixel or two: its shadow cannot be seen, and drawing it costs as much as the town. */
+  setFar(far: boolean) {
+    if (far === this.far) return;
+    this.far = far;
+    this.applyShadows();
+    this.showFar();
   }
 
   /** Who the town belongs to and how it is built (era, realm, capital, land): when this changes, it is rebuilt as soon as the frame budget allows. */
@@ -354,8 +386,8 @@ vec3 townShape(vec3 p) {
   rebuild() { this.lastScan = -1e9; for (const t of this.towns.values()) t.sig = ''; this.ruinsSig = ''; }
 
   private remove(id: number, t: TownMesh) {
-    this.group.remove(t.mesh);
-    t.mesh.geometry.dispose();
+    this.group.remove(t.mesh, t.farMesh);
+    t.mesh.geometry.dispose(); t.farMesh.geometry.dispose();
     for (const k of t.cells) this.built[k] = 0;
     this.towns.delete(id);
     this.refreshEmitters();
@@ -372,7 +404,7 @@ vec3 townShape(vec3 p) {
   private build(s: Settlement) {
     const w = this.w, T = w.T;
     const old = this.towns.get(s.id);
-    if (old) { this.group.remove(old.mesh); old.mesh.geometry.dispose(); for (const k of old.cells) this.built[k] = 0; }
+    if (old) { this.group.remove(old.mesh, old.farMesh); old.mesh.geometry.dispose(); old.farMesh.geometry.dispose(); for (const k of old.cells) this.built[k] = 0; }
     const plan = townPlan(w, s);
     const st = styleOf(w, s);
     const g = new Geo();
@@ -423,11 +455,16 @@ vec3 townShape(vec3 p) {
     if (countB(s, 'walls') > 0) this.walls(g, plan, st, s, countB(s, 'walls'));
     const mesh = new THREE.Mesh(g.geometry(), this.material);
     mesh.customDepthMaterial = this.depth;
-    mesh.castShadow = this.shadows;
+    mesh.castShadow = this.shadows && !this.far;
     mesh.receiveShadow = true;
     mesh.matrixAutoUpdate = false;
-    this.group.add(mesh);
-    this.towns.set(s.id, { mesh, sig: this.sig(s), works: this.works(s), life: this.life(s), stage: this.stage(s), built: performance.now(), cells, emitters, x: s.x, y: s.y });
+    mesh.visible = !this.far;
+    // the same town from afar: its walls and roofs, without what is under a pixel (windows, chimneys, fences, props)
+    const farMesh = new THREE.Mesh(g.geometry(FAR_MIN), this.material);
+    farMesh.castShadow = false; farMesh.receiveShadow = true; farMesh.matrixAutoUpdate = false;
+    farMesh.visible = this.far;
+    this.group.add(mesh, farMesh);
+    this.towns.set(s.id, { mesh, farMesh, sig: this.sig(s), works: this.works(s), life: this.life(s), stage: this.stage(s), built: performance.now(), cells, emitters, x: s.x, y: s.y });
     this.refreshEmitters();
     this.onChange?.(cx - plan.R - 1, cy - plan.R - 1, cx + plan.R + 2, cy + plan.R + 2);
   }
@@ -833,7 +870,7 @@ vec3 townShape(vec3 p) {
     }
     const mesh = new THREE.Mesh(g.geometry(), this.material);
     mesh.customDepthMaterial = this.depth;
-    mesh.castShadow = this.shadows; mesh.receiveShadow = true; mesh.matrixAutoUpdate = false;
+    mesh.castShadow = this.shadows && !this.far; mesh.receiveShadow = true; mesh.matrixAutoUpdate = false;
     this.ruinsMesh = mesh;
     this.group.add(mesh);
   }
@@ -846,10 +883,10 @@ vec3 townShape(vec3 p) {
   }
 
   /** How many triangles the towns hold (for the stats). */
-  get triangles() { let n = 0; for (const t of this.towns.values()) n += t.mesh.geometry.attributes.position.count / 3; return n; }
+  get triangles() { let n = 0; for (const t of this.towns.values()) n += (this.far ? t.farMesh : t.mesh).geometry.attributes.position.count / 3; return n; }
 
   dispose() {
-    for (const t of this.towns.values()) t.mesh.geometry.dispose();
+    for (const t of this.towns.values()) { t.mesh.geometry.dispose(); t.farMesh.geometry.dispose(); }
     this.ruinsMesh?.geometry.dispose();
     this.material.dispose();
     this.depth.dispose();
