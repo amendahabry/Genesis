@@ -741,3 +741,48 @@ body.hud-min #tools, body.hud-min #inspector, body.hud-min #feed { display: none
 .bubble.other { background: rgba(214,226,240,.96); }
 .bubble.other::after { border-top-color: rgba(214,226,240,.96); }
 body.photo-mode #speech, body.title-open #speech, body.town-open #speech, body.gm-director #speech { display: none; }
+
+/* ── independent minds ── */
+#sp-live[hidden] { display: none; }
+#feedfilters input[type=search] { flex: 1 1 100%; background: var(--panel-2); color: var(--text); border: 1px solid var(--line); border-radius: 20px; padding: 3px 11px; font: inherit; font-size: 12px; }
+#feedfilters input[type=search]:focus { outline: none; border-color: var(--gold); }
+#feedlist li.live-row { display: block; padding: 0; border: 0; background: none; cursor: default; }
+.live-talk { display: block; width: 100%; text-align: left; margin: 0 0 6px; padding: 8px 11px; border-radius: 10px; border: 1px solid rgba(226,180,90,.35); background: rgba(226,180,90,.07); color: var(--text-2); font: inherit; }
+.live-talk:hover { border-color: var(--gold); }
+.live-talk b { color: var(--text); }
+.live-talk i { display: block; margin-top: 3px; color: #e6dfcc; }
+.live-talk .dot { display: inline-block; width: 7px; height: 7px; margin-right: 7px; border-radius: 50%; background: var(--gold); animation: live-dot 1.6s ease-in-out infinite; }
+@keyframes live-dot { 50% { opacity: .25; } }
+.reduce-motion .live-talk .dot { animation: none; }
+.ff { display: block; color: var(--muted); }
+.from { margin: -4px 0 8px; }
+.from summary { cursor: pointer; }
+.now-does { margin: 0 0 8px; color: #f3eddd; }
+.daybar { position: relative; height: 14px; margin: 4px 0 8px; border-radius: 4px; background: var(--panel-3); overflow: hidden; }
+.daybar i { position: absolute; top: 0; bottom: 0; border-right: 1px solid var(--panel-2); background: #49546e; }
+.daybar .dk-work { background: #8f7238; }
+.daybar .dk-eat, .daybar .dk-wake { background: #6d7890; }
+.daybar .dk-family { background: #a0606a; }
+.daybar .dk-visit { background: #4f8a7c; }
+.daybar .dk-practice { background: #b08d45; }
+.daybar .dk-wander { background: #5d8a4f; }
+.daybar .dk-pray { background: #7a67a8; }
+.daybar .dk-reflect { background: #4f74a8; }
+.daybar u { position: absolute; top: 0; bottom: 0; width: 2px; background: #fff; }
+.daylist { list-style: none; margin: 0 0 6px; padding: 0; font-size: 12px; columns: 2; column-gap: 14px; }
+.daylist li { padding: 2px 0; break-inside: avoid; color: var(--text-2); }
+.daylist li.on { color: var(--gold-2); }
+.spark { display: block; width: 120px; height: 22px; margin: 3px 0; }
+.spark line { stroke: var(--line-2); stroke-dasharray: 2 3; }
+.spark path { fill: none; stroke: var(--gold); stroke-width: 1.5; }
+.tl.c { align-self: center; }
+.tl.c p { border-radius: 12px; background: rgba(79,138,124,.16); border-color: rgba(79,138,124,.45); }
+.stance { margin-left: 4px; color: var(--text-2); }
+.stance.st-disagree, .stance.st-doubt { color: #d9b3a8; }
+.stance.st-agree { color: #b9d8c6; }
+.waiting, .fin { align-self: center; margin: 4px 0; }
+.digest { margin: 0 0 10px; }
+.dg { display: block; margin: 5px 0; padding: 8px 11px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); color: var(--text-2); cursor: pointer; }
+.dg:hover { border-color: var(--line-2); }
+.dg b, .dg i, .dg span { display: block; }
+.dg i { margin: 3px 0; color: #e6dfcc; }

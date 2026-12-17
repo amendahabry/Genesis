@@ -213,6 +213,7 @@ export function enact(w: World, M: MindState, P: Body, a: Act, why: string, own:
   const x = { did: a.did, gauge: a.gauge, who, days: Math.round(Number(a.days)) };
   const bad = barTrial(w, m, c, x);
   if (bad) return bad;
+  if (m.trials?.some((t) => t.own === own && (t.st === 'doing' || w.tick - t.t < 40))) return 'they are already finding that out, or have lately';
   const t: Trial = { id: M.next++, own, t: w.tick, ...x, expect: a.expect, st: 'doing', why, conv, obs: [], town: [], tile: a.did === 'fallow' || a.gauge === 'land' ? c.workTile : undefined };
   (m.trials ??= []).push(t);
   if (m.trials.length > 12) m.trials.shift();

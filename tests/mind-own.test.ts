@@ -9,8 +9,11 @@ import { gauge, sway } from '../src/sim/mind/life';
 import { HYP, TOPIC } from '../src/sim/mind/topics';
 import { MindService } from '../src/ai/service';
 import type { ChatReply, ChatRequest, Provider } from '../src/ai/provider';
-import { Cognition, LIVE_BUDGET, afterTask, turnTask, type Note } from '../src/ai/cognition';
+import { Cognition, LIVE_BUDGET, afterTask, turnTask, type Note, str } from '../src/ai/cognition';
 import type { Mind } from '../src/sim/mind/types';
+import { decodeWorldCode, encodeWorldCode } from '../src/sim/worldcode';
+import { digest, hourOf, worth } from '../src/ui/lives';
+import { defaults, sanitize } from '../src/ui/settings';
 import { run, stateHash } from './helpers';
 
 const town = (over = {}): World => createWorld({ name: 'Own', seed: 42, width: 120, height: 80, tribes: 5, seaLevel: 0, disasterRate: 0.6, plagueRate: 1, fertility: 1.25, startPop: 1.6, aggression: 0.5, minds: 16, lives: true, ...over });
@@ -120,7 +123,9 @@ test('a trial of their own is run by the world, judged fairly, and moves the vie
     const bad = submit(w, { k: 'muse', who: c.id, thought: 'I could try it.', refs: [ep(m)], act: { k: 'trial', did: 'wander', gauge: 'spirits', expect: 'more', days: 12 } });
     assert.ok(bad.ok); assert.match(bad.barred!, /no idea of their own/);
     const r = submit(w, { k: 'muse', who: c.id, thought: 'I could find out whether walking lifts me.', refs: [ep(m)], view: { txt: `A walk at dusk lifts whoever takes it, and ${c.name} most of all.`, subj: 'walking at dusk' }, act: { k: 'trial', did: 'wander', gauge: 'spirits', expect: 'more', days: 12 } });
-    assert.equal(r.barred, undefined); assert.equal(gauge(w, c, 'spirits', {}), c.happy);
+    assert.equal(r.barred, undefined);
+    assert.match(submit(w, { k: 'try', who: c.id, own: r.made![0], act: { k: 'trial', did: 'watch', gauge: 'price', expect: 'more', days: 12 } }).why!, /already finding that out/);
+    assert.equal(gauge(w, c, 'spirits', {}), c.happy);
   }
   assert.match(submit(w, { k: 'muse', who: here(w)[0].id, thought: 'And for years on end.', refs: ['n:season'], act: { k: 'trial', did: 'pray', gauge: 'body', expect: 'more', days: 900 } }).barred!, /5 to 40/);
   run(w, 1);
@@ -180,4 +185,43 @@ test('an answer that comes too late is not used, and a silent model ends the tal
   run(w, 4); cog.update(); cog.close();
   assert.equal(u.live, false); assert.ok(M.n.convs > 0);
   run(w, 30);
+});
+
+test('the hours of a lived day, its digest, and a world code that says people live by the day', () => {
+  let prev = -1;
+  for (let x = 0; x < 0.9; x += 0.05) { const h = hourOf(x); assert.ok(h > prev && h >= 5 && h <= 22.5); prev = h; }
+  assert.ok(hourOf(1) > 4.9 && hourOf(1) < 5.1);
+  assert.equal(sanitize({ liveDay: 7, speak: 'yes' }).liveDay, defaults().liveDay); assert.equal(sanitize({ liveDay: 240 }).liveDay, 240);
+  const w = run(town(), 60), [a, b] = here(w);
+  assert.equal(decodeWorldCode(encodeWorldCode(w.settings))!.lives, true);
+  assert.equal(decodeWorldCode(encodeWorldCode({ ...w.settings, lives: undefined }))!.lives, undefined);
+  const v = submit(w, { k: 'open', a: a.id, b: b.id, why: 'The smoke went straight up.', subj: 'the smoke', refs: ['n:season'] }).conv!;
+  submit(w, { k: 'turn', conv: v.id, who: a.id, txt: 'Did you see the smoke?', refs: [] });
+  submit(w, { k: 'turn', conv: v.id, who: b.id, txt: 'It means nothing.', refs: [], stance: 'disagree', end: true });
+  const D = digest(w);
+  assert.ok(D[0].t === w.tick && D[0].best.includes(v)); assert.ok(worth(v) > 0.5);
+  for (const d of D) for (const x of d.best) assert.notEqual(x.kind, 'smalltalk');
+});
+
+test('someone goes to see how things are, and gives what they can spare; nothing appears from nowhere', () => {
+  const w = run(town(), 60), M = w.ext.mind!, [a, b] = here(w), c = w.cById.get(a.id)!, o = w.cById.get(b.id)!, s = w.sById.get(c.home)!;
+  const act = (x: object) => submit(w, { k: 'muse', who: a.id, thought: 'I ought to do something about it.', refs: ['n:season'], act: x as never });
+  s.stock.food = 0;
+  assert.equal(act({ k: 'look', at: 'stores' }).barred, undefined);
+  assert.match(a.ep[a.ep.length - 1].txt, /all but empty/);
+  assert.match(act({ k: 'look', at: 'stores' }).barred!, /only lately/);
+  assert.match(act({ k: 'look', at: 'the moon' }).barred!, /not something/);
+  c.food = 20; const all = c.food + o.food, r = o.rel.get(c.id) ?? 0;
+  assert.equal(act({ k: 'give', what: 'food', who: o.id }).barred, undefined);
+  assert.equal(c.food + o.food, all); assert.ok(c.food < 20 && (o.rel.get(c.id) ?? 0) > r);
+  c.food = 2; assert.match(act({ k: 'give', what: 'food', who: o.id }).barred!, /no food to spare/);
+  assert.match(act({ k: 'give', what: 'food', who: 999999 }).barred!, /no one of that name/);
+  assert.ok(M.log.length >= 6);
+});
+
+test('words that ran into their length limit end at a whole sentence or a whole word', () => {
+  const one = 'The stores are full of grain and yet the huts stand empty all along the road to the river.';
+  assert.equal(str(`${one} I worry because the gods are a`), one);
+  assert.equal(str(`${'the grain and '.repeat(9)}the ri`), `${'the grain and '.repeat(9)}the…`);
+  assert.equal(str(' A short  one '), 'A short one');
 });

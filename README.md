@@ -2,7 +2,7 @@
 
 An autonomous civilization simulator that runs entirely in the browser. A world is generated procedurally, then left to its people: they farm, trade, marry, quarrel, pray, migrate, found towns and empires, wage war and invent things. Nobody tells them to. You watch, inspect anything, and nudge the world with natural or divine powers.
 
-No servers or AI services are needed. The simulation is local, deterministic, seeded TypeScript. One town in a world can be given minds ([The Living Mind](docs/LIVING_MIND.md)); a language model can be connected to improve its wording, and is off by default.
+No servers or AI services are needed. The simulation is local, deterministic, seeded TypeScript. One town in a world can be given minds ([The Living Mind](docs/LIVING_MIND.md)); a language model on your own computer can be connected, to improve their wording or, in an Independent Minds world, to let them think, ask and talk for themselves. It is off by default.
 
 ## Run
 

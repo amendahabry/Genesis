@@ -23,6 +23,8 @@ export class TownOverlay {
   /** The view's hours run on their own: a day of the town takes this many seconds to watch. */
   static DAY_SECONDS = 48;
   hoursHeld = false;
+  /** At the live pace the hours are the world's own, not the picture's. */
+  lived: number | undefined;
   private lastTime = -1;
   private lastClock = '';
 
@@ -114,7 +116,8 @@ export class TownOverlay {
       this.renderInfo();
     }
     this.view.marked = new Set(marked);
-    if (!this.hoursHeld && this.lastTime >= 0) this.view.hour = (this.view.hour + (Math.min(250, time - this.lastTime) / 1000) * (24 / TownOverlay.DAY_SECONDS)) % 24;
+    if (this.lived !== undefined && !this.hoursHeld) this.view.hour = this.lived;
+    else if (!this.hoursHeld && this.lastTime >= 0) this.view.hour = (this.view.hour + (Math.min(250, time - this.lastTime) / 1000) * (24 / TownOverlay.DAY_SECONDS)) % 24;
     this.lastTime = time;
     this.renderClock();
     this.view.draw(this.plan!, time);

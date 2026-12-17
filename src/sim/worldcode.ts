@@ -51,6 +51,7 @@ export interface Preset { id: string; name: string; icon: string; desc: string; 
 export const PRESETS: Preset[] = [
   { id: 'classic', name: 'Classic', icon: '✦', desc: 'Balanced lands, seven peoples, ordinary fortune.', s: { tribes: 7, seaLevel: 0, fertility: 1, disasterRate: 1, plagueRate: 1, aggression: 1, climate: 0, startEra: 0, startPop: 1 } },
   { id: 'mind', name: 'The Living Mind', icon: '💭', desc: 'One town whose people wonder, talk, remember and change each other’s minds. Gentle lands, so you can listen.', s: { tribes: 5, fertility: 1.25, disasterRate: 0.5, aggression: 0.5, startPop: 1.6, minds: 24 } },
+  { id: 'lives', name: 'Independent Minds', icon: '🌱', desc: 'A small town lived day by day. With a local language model, its people ask questions no one wrote for them, argue, and act on what they come to think.', s: { tribes: 5, fertility: 1.25, disasterRate: 0.5, aggression: 0.5, startPop: 1.6, minds: 16, lives: true } },
   { id: 'garden', name: 'Peaceful Garden', icon: '🕊️', desc: 'Rich soil, gentle skies, rulers slow to anger.', s: { tribes: 6, fertility: 1.25, disasterRate: 0.5, plagueRate: 0.5, aggression: 0.25, climate: 0.15 } },
   { id: 'strife', name: 'Age of Strife', icon: '⚔️', desc: 'Many crowded peoples, thin soil, warlike rulers.', s: { tribes: 12, fertility: 0.9, aggression: 1.8, startPop: 1.2 } },
   { id: 'archipelago', name: 'Archipelago', icon: '🏝️', desc: 'Scattered islands; seafaring and isolation.', s: { tribes: 8, seaLevel: 0.12 } },

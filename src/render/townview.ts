@@ -52,6 +52,8 @@ export class TownView {
   selected: TownHit = { kind: 'none' };
   marked = new Set<number>(); // citizens to point out (the player, the selected person)
   hour = 8; // the view's own clock: 0–24
+  /** People who have gone to someone (a visit, a talk): they stand where that person is. */
+  beside = new Map<number, number>();
   private zFix: number | null = null; // a lot stands level at one height
   private h0 = 0; // ground height at the square
   private glows: { x: number; y: number }[] = [];
@@ -135,6 +137,12 @@ export class TownView {
     if (h < back) return { ...day, out: true, walking: false };
     if (h < back + dur) return { ...along(len - (h - back) * WALK_SPEED), out: true, walking: true };
     return { ...home, out: h < Math.max(inAt, back + dur + 0.2), walking: false };
+  }
+  /** Where they are now, counting those who have gone to see someone. */
+  placeNow(plan: TownPlan, p: Figure, lotById: Map<string, Lot>): Placed | undefined {
+    const o = this.beside.get(p.id), host = o === undefined ? undefined : plan.people.find((x) => x.id === o);
+    const at = host && p.doing !== 'in the stocks' ? this.placeAt(plan, host, this.hour, lotById) : undefined;
+    return at && host ? { ...at, gx: at.gx + 0.45, gy: at.gy - 0.3 } : this.placeAt(plan, p, this.hour, lotById);
   }
   /** Frame the built-up town (lots), leaving the fields around it in view. */
   fit(plan: TownPlan) {
@@ -246,7 +254,7 @@ export class TownView {
     for (const l of plan.lots) items.push({ d: l.gx + l.gy + l.size * 2 - 0.5, draw: () => { this.zFix = this.ground(l.gx + l.size / 2, l.gy + l.size / 2); this.drawLot(l, era, f?.hue ?? 0, time); this.zFix = null; } });
     this.litLots.clear();
     for (const p of plan.people) {
-      const at = this.placeAt(plan, p, this.hour, lotById);
+      const at = this.placeNow(plan, p, lotById);
       if (at && !at.out && p.home && (p.doing === 'sick at home' || !p.walk || Math.hypot(at.gx - this.spotAt(lotById.get(p.home)!, p.id).gx, at.gy - this.spotAt(lotById.get(p.home)!, p.id).gy) < 0.01)) this.litLots.add(p.home);
       if (!at || !at.out) continue; // indoors
       const wob = at.walking ? 0 : Math.sin(time / 900 + p.id) * 0.12;

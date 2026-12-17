@@ -28,6 +28,8 @@ All numbers below were measured on this machine (Windows 11, Node via `tsx`, Edg
 | `node tools/guide-test.mjs <outdir>` | The first steps of Mortal, Ruler and Director in the real app: the card appears and points at the right button, each step ticks only once the world shows the result and quotes it (a refused action ticks nothing; the season's report is checked against the capital and the ordered town), kept as done across a reload, hidden for good, brought back from Settings |
 | `node tools/polish-test.mjs <outdir>` | A first-time player in the real app: title screen and settings, sound on the first click, welcome screen and tour, music following the world, event sounds, frame rate with sound, every setting taking effect and surviving a reload, the menu, title screen and back |
 | `node tools/mind-test.mjs <outdir>` | The Living Mind in the real app: a world with minds, the feed and its filters, the Mind page, conversations, talking with someone who then remembers it, the record of ideas, speech on the map, settings, save/reload, waking a town by hand, and a stand-in language model that answers nonsense and is refused |
+| `node tools/lives-test.mjs <outdir> [model url]` | Independent Minds in the real app, with a stand-in model or a real one: live pace, a talk line by line, a person's day, asking them anything, the fallback, search, digest, and a press on the life card surviving a redraw |
+| `npx tsx tools/mind-live.ts <out.json> --minutes N` then `npx tsx tools/mind-live-report.ts <out.json> <report.md>` | A town left alone with a local model, and what happened in it |
 | `npx tsx tools/mind-demo.ts [seed]` | Finds one spontaneous conversation that changed what someone did, and replays the day without it |
 | `npx tsx tools/mind-report.ts [seed] [years] [minds]` | What a thinking town did on its own |
 | `npx tsx --expose-gc tools/mind-bench.ts [seed] [years]` | What minds cost: speed, longest day, memory, save size |
@@ -1041,7 +1043,7 @@ Details, measurements and what is still open: `docs/GRAPHICS.md` §13. Licences:
   - The town test then failed 2 of its first 7 runs (a worked-field click, and a 30 s wait). The last 3 runs
     passed.
 
-## The Living Mind (done, except for a trial with a real language model)
+## The Living Mind (done)
 
 Design, use, costs and limits: `docs/LIVING_MIND.md`. A recorded run: `docs/LIVING_MIND_RUN.md`.
 
@@ -1052,15 +1054,29 @@ Design, use, costs and limits: `docs/LIVING_MIND.md`. A recorded run: `docs/LIVI
   writing, so in long runs new writings found no readers.
 - **M5**: reference run, benchmarks, documentation.
 - `tools/polish-test.mjs` waits for the welcome dialog instead of 0.9 s; it failed the same way before this work. `tools/guide-test.mjs`
-  fails now and then with "Node is detached" (a click racing a redraw), also before this work; not fixed.
+  failed now and then with "Node is detached" (a click racing a redraw), also before this work. Cause and fix: next section.
+
+## Independent Minds (done; open points below)
+
+Design, model choice, use and limits: `docs/LIVING_MIND.md`. The recorded hour: `docs/INDEPENDENT_MINDS_RUN.md`.
+
+- **I1** (541743a): thoughts, questions, talks, trials and actions of their own from a local model, checked and carried out by the
+  engine; days lived by the hour; recording and replay; model benchmarks.
+- **I2**: the live pace, a person's day, what brought a thought on, belief histories, live talks, search, free conversation, the
+  town's digest, reading aloud; the hour left alone, and what it led to changing in the prompts.
+- **Lost clicks** (its own commit): the life and realm card was rebuilt whenever its numbers changed, so a redraw between press
+  and release lost the click, for players as well as for `guide-test`. It now waits for the release.
+  `guide-test` also met worlds (3 of 40 tried) where the town had nothing to trade or the chosen person already had
+  a throne; it now avoids both and prints its seed, which it also takes as an argument. 11 runs of 11 passed, three of them on such worlds.
 
 Open:
-1. No real language model has been run with it. `tools/mind-server.mjs` and `tools/mind-llm-bench.ts` are ready; latency, the
-   share of answers accepted and the quality of the wording are unknown.
-2. One thinking community per world. Widening it should wait until that one has been judged by eye.
+1. The model states invented facts in talk, and the word-level checks miss many (counted in the run document). A second, cheap check of each line
+   against what the speaker knows is the next thing to try.
+2. Trials often do not test the idea they came from.
+3. One thinking community per world.
 
 ## Continuation point
-The Living Mind: try it with a local model first (above).
+Independent Minds: unfounded statements in talk first (above).
 Project Ultra milestones 0 to 7 and the visual-quality slice V1 are done. Visual quality next, after V1's pictures are reviewed (docs/GRAPHICS.md §13.8): far-tree impostors are done (§13.9); next screen-space AO, KTX2 textures, then the village builder for eras 2 and above. Remaining performance work is listed under open issues in `docs/PERFORMANCE.md`: single simulation steps of 90 to 140 ms in the largest worlds, and the GPU-bound world view at 25,000 people. GENESIS 3.0: Phases 0 to 6, Ruler Mode depth, the founding-line wording, town view depth, the first steps of each mode, Ruler Mode generals, the spymaster abroad, the director-test failure, the ruler-test spymaster and war sections, the cause of the war-time falls, the self-declared war check and surviving the end of a reign in the ruler test are done. Next, in order:
 1. `tools/ruler-test.mjs`: split and join still miss about 1 run in 3, when no army of six takes the field (a small realm, or a war that ends first).
 2. The old continuation items: diff-based undo; the Web Worker, following the protocol above; removing the unused `chronicleDialog`.

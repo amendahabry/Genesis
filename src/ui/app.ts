@@ -43,13 +43,18 @@ import { fmt } from '../core/util';
 import { Speech, convDialog, mindFeed, mindFilters, mindPanel, mindTabs, mindTown, noFilter, refreshTurn, talkDialog, thoughtLine, type MindFilter } from './mind';
 import { awakenWorld } from '../sim/mind/tick';
 import { mindOf } from '../sim/mind/mind';
-import { submit } from '../sim/mind/record';
+import { submit, type Applied } from '../sim/mind/record';
 import { Muse } from '../ai/muse';
-import { MindService } from '../ai/service';
-import { OpenAICompatible, cleanUrl } from '../ai/provider';
+import { BUDGET, MindService } from '../ai/service';
+import { Cognition, LIVE_BUDGET } from '../ai/cognition';
+import { Aloud, hourOf } from './lives';
+import { slotAt } from '../sim/mind/life';
+import { speakerFor } from '../sim/mind/player';
+import { OpenAICompatible, cleanUrl, isLocal } from '../ai/provider';
 import { PROF_LABEL } from '../sim/world';
 
 const SPEEDS = [0, 4, 12, 30, 80, 400]; // ticks (days) per second
+const LIVE = 6; // a day played through by the hour: its length is a setting
 const SEASON_ICO = ['🌱', '☀️', '🍂', '❄️'];
 type Sel = { kind: 'world' } | { kind: 'settlement'; id: number } | { kind: 'citizen'; id: number } | { kind: 'faction'; id: number };
 
@@ -134,6 +139,12 @@ export class App {
   /** The language model at work, when one is switched on and this world has minds. */
   muse?: Muse;
   private museKey = '';
+  /** People thinking for themselves through the model, in worlds lived day by day. */
+  cog?: Cognition;
+  aloud = new Aloud();
+  private liveDirty = 0;
+  /** The talk the player is holding in their own words. */
+  private free?: { id: number; from: number; to: number };
 
   async boot() {
     this.buildStatic();
@@ -227,6 +238,8 @@ export class App {
     document.body.classList.toggle('reduce-motion', s.reduceMotion);
     if (this.r) this.r.instant = s.reduceMotion;
     if (this.speech) { this.speech.enabled = s.minds; }
+    this.aloud.enabled = s.speak;
+    if (!s.speak) this.aloud.stop();
     this.wakeMuse();
     const lp = document.getElementById('ly-pause') as HTMLInputElement | null;
     if (lp) lp.checked = s.pauseOnWar;
@@ -241,10 +254,25 @@ export class App {
     const s = this.settings, key = s.llm && this.w?.ext.mind ? `${s.llmUrl} ${s.llmModel}` : '';
     if (key === this.museKey && !anew) return;
     this.museKey = key;
-    this.muse?.close();
-    this.muse = undefined;
+    this.muse?.close(); this.cog?.close();
+    this.muse = this.cog = this.free = undefined;
+    this.aloud.enabled = s.speak;
     if (!key) return;
-    this.muse = new Muse(this.w, new MindService(new OpenAICompatible(s.llmUrl, s.llmModel)), (r, a) => {
+    // a model on this computer may be kept busy; anyone else's is asked sparingly
+    const lives = !!this.w.ext.mind?.life, service = new MindService(new OpenAICompatible(s.llmUrl, s.llmModel), lives && isLocal(s.llmUrl) ? LIVE_BUDGET : BUDGET);
+    if (lives) {
+      this.cog = new Cognition(this.w, service, (n) => {
+        this.feedDirty = this.insDirty = true;
+        const v = n.conv === undefined ? undefined : this.w.ext.mind?.convs.find((x) => x.id === n.conv);
+        if (!v) return;
+        refreshTurn(this.w, v);
+        const watched = !!document.querySelector(`[data-turn="${v.id}"]`) || [v.a, v.b, v.c].some((x) => x !== undefined && this.cog?.watch.has(x));
+        if (n.what === 'turn' && n.ok && watched) this.aloud.follow(this.w, v);
+        if (this.free?.id === v.id && ((n.what === 'turn' && n.ok) || n.what === 'close')) document.dispatchEvent(new CustomEvent('mind-turn', { detail: { conv: v, failed: n.what === 'close' } }));
+      });
+      this.cog.hour = () => this.hour ?? 12;
+    }
+    this.muse = new Muse(this.w, service, (r, a) => {
       if (!a.ok) return;
       if (a.conv) refreshTurn(this.w, a.conv);
       this.feedDirty = this.insDirty = true;
@@ -274,7 +302,22 @@ export class App {
       },
       understand: this.muse ? (from, to, txt) => this.muse!.understand(from, to, txt) : undefined,
       after: (v) => this.muse?.reword(v, 'player'),
+      free: this.cog ? (txt) => this.sayFreely(id, txt) : undefined,
     }, id);
+  }
+  /** The hour of the day being played through, at the live pace (and while it is paused). */
+  get hour(): number | undefined { return this.w?.ext.mind?.life && (this.speed === LIVE || (this.speed === 0 && this.prevSpeed === LIVE)) ? hourOf(this.acc) : undefined; }
+  /** The player says whatever they like; the one spoken to answers out of their own mind. */
+  private sayFreely(to: number, txt: string): Applied {
+    if (this.hold) return { ok: false, why: 'A moment is being kept… try again in an instant.' };
+    const from = speakerFor(this.w, this.gameMode), M = this.w.ext.mind!;
+    let v = M.convs.find((x) => x.id === this.free?.id && x.live && x.a === from && x.b === to);
+    if (!v) {
+      const o = submit(this.w, { k: 'open', a: from, b: to, why: 'They came to speak with me', subj: 'what brought them', refs: [] });
+      if (!o.conv) return o;
+      v = o.conv; this.free = { id: v.id, from, to };
+    }
+    return submit(this.w, { k: 'turn', conv: v.id, who: from, txt, refs: [], h: this.hour });
   }
   awaken(set: number) {
     if (this.hold || this.w.ext.mind) return;
@@ -414,6 +457,8 @@ export class App {
     this.mindFilter = noFilter();
     this.setFeedTab(w.ext.mind ? 'minds' : 'history');
     this.wakeMuse(true);
+    this.aloud.stop();
+    ($('#sp-live') as HTMLElement).hidden = !w.ext.mind?.life;
     this.mindSeen = -1;
     w.onEvent = (e) => this.onEvent(e);
     this.sel = { kind: 'world' };
@@ -635,7 +680,8 @@ export class App {
     $('#ly-pause').addEventListener('change', (e) => this.applySettings({ ...this.settings, pauseOnWar: (e.target as HTMLInputElement).checked }));
     this.renderFeedFilters();
     document.querySelector('.feedhead h4')!.addEventListener('click', (e) => { const b = (e.target as HTMLElement).closest('[data-feed]') as HTMLElement | null; if (b) this.setFeedTab(b.dataset.feed as 'history' | 'minds'); });
-    $('#feedfilters').addEventListener('change', (e) => { const s = (e.target as HTMLElement).closest('[data-mf]') as HTMLSelectElement | null; if (s) { this.mindFilter = { ...this.mindFilter, [s.dataset.mf!]: s.value }; $('#feedlist').scrollTop = 0; this.feedDirty = true; } });
+    $('#feedfilters').addEventListener('change', (e) => { const s = (e.target as HTMLElement).closest('select[data-mf]') as HTMLSelectElement | null; if (s) { this.mindFilter = { ...this.mindFilter, [s.dataset.mf!]: s.value }; $('#feedlist').scrollTop = 0; this.feedDirty = true; } });
+    $('#feedfilters').addEventListener('input', (e) => { const s = (e.target as HTMLElement).closest('input[data-mf]') as HTMLInputElement | null; if (s) { this.mindFilter = { ...this.mindFilter, q: s.value }; $('#feedlist').scrollTop = 0; this.feedDirty = true; } });
     $('#feedfilters').addEventListener('click', (e) => {
       const k = (e.target as HTMLElement).closest('[data-mk]') as HTMLElement | null;
       if (k) { this.mindFilter.kind = k.dataset.mk as MindFilter['kind']; this.renderFeedFilters(); $('#feedlist').scrollTop = 0; this.feedDirty = true; return; }
@@ -708,7 +754,19 @@ export class App {
     if (this.r) this.r.brush = null;
   }
 
+  /** In the town: whoever has gone to someone, to visit or to talk, stands with them. */
+  private livedTown(hour: number | undefined) {
+    const V = this.town!, M = this.w.ext.mind;
+    V.lived = hour;
+    V.view.beside.clear();
+    if (hour === undefined || !V.isOpen || !M) return;
+    for (const m of M.minds) { const s = m.awake && m.life?.day.slots.length ? slotAt(m.life.day.slots, hour) : undefined; if (s?.k === 'visit' && s.who !== undefined) V.view.beside.set(m.id, s.who); }
+    for (const v of M.convs.slice(-20)) if (v.live) { V.view.beside.delete(v.b); if (v.a > 0) V.view.beside.set(v.a, v.b); }
+  }
+
   setSpeed(s: number) {
+    if (s === LIVE && !this.w?.ext.mind?.life) s = 1;
+    if (s !== this.speed && s !== 0 && (s === LIVE) !== (this.speed === LIVE) && !(this.speed === 0 && this.prevSpeed === s)) this.acc = 0; // days begin at dawn
     if (s > 0) this.prevSpeed = s;
     this.speed = s;
     document.querySelectorAll('[data-speed]').forEach((b) => b.classList.toggle('on', +(b as HTMLElement).dataset.speed! === s));
@@ -926,7 +984,7 @@ export class App {
       const k = e.key.toLowerCase();
       this.keys.add(k);
       if (k === ' ') { e.preventDefault(); this.setSpeed(this.speed ? 0 : this.prevSpeed); }
-      else if (k >= '1' && k <= '5') this.setSpeed(+k);
+      else if (k >= '1' && k <= '6') this.setSpeed(+k);
       else if (k === '0') this.setSpeed(0);
       else if (k === 'escape' && this.photo?.open) this.photo.close();
       else if (k === 'o' && !this.town?.isOpen && this.gameMode !== 'ruler') this.photo?.toggle();
@@ -1051,7 +1109,7 @@ export class App {
     } else if (s.kind === 'citizen') {
       const c = w.cById.get(s.id);
       const tabs = mindTabs(w, s.id, this.citTab);
-      if (tabs && this.citTab === 'mind') { html = tabs + mindPanel(w, s.id); crumb = 'Mind'; }
+      if (tabs && this.citTab === 'mind') { html = tabs + mindPanel(w, s.id, this.hour); crumb = 'Mind'; }
       else if (c) { html = tabs + thoughtLine(w, c) + citizenPanel(w, c); crumb = 'Citizen'; }
       else {
         const a = w.archive.get(s.id);
@@ -1240,15 +1298,17 @@ export class App {
     this.last = t;
     // simulation with a per-frame time budget
     if (this.speed > 0 && !modalOpenBlocking() && !this.hold) {
-      this.acc += dt * SPEEDS[this.speed];
+      // while the player is talking with someone in their own words, the days wait for them
+      const live = this.speed === LIVE || !!this.free;
+      this.acc += dt * (live ? 1 / this.settings.liveDay : SPEEDS[this.speed]);
       // Days may be split across frames (World.advance). The simulation gets what is
       // left of a frame target after rendering and UI (measured, smoothed), so the
       // picture stays fluid under load; faster speeds accept a lower frame rate.
-      const target = this.speed >= 5 ? 40 : this.speed >= 4 ? 30 : 22;
+      const sp = live ? 1 : this.speed, target = sp >= 5 ? 40 : sp >= 4 ? 30 : 22;
       // When drawing alone fills the frame (a slow GPU, a large world), the faster speeds still keep a share of each
       // frame for the simulation, in proportion to the drawing, so the world keeps moving at a lower frame rate.
-      const share = this.renderMs * (this.speed >= 5 ? 1.2 : this.speed >= 4 ? 0.8 : this.speed >= 3 ? 0.5 : 0.15);
-      const budget = Math.max(3, Math.min(this.speed >= 5 ? 32 : 24, Math.max(share, target - this.renderMs - 2)));
+      const share = this.renderMs * (sp >= 5 ? 1.2 : sp >= 4 ? 0.8 : sp >= 3 ? 0.5 : 0.15);
+      const budget = Math.max(3, Math.min(sp >= 5 ? 32 : 24, Math.max(share, target - this.renderMs - 2)));
       const s0 = performance.now();
       const n = this.w.advance(Math.floor(this.acc), budget);
       this.simMs = this.simMs * 0.9 + (performance.now() - s0) * 0.1;
@@ -1271,6 +1331,9 @@ export class App {
     }
     this.r.clampCam();
     const r0 = performance.now();
+    const hour = this.hour;
+    if (hour !== undefined && this.r instanceof GlRenderer && !this.r.hourHeld) this.r.setHour(hour);
+    if (this.town) this.livedTown(hour);
     this.director?.frame(t);
     if (this.town?.isOpen) {
       const marked = [playerCitizen(this.w)?.id, this.sel.kind === 'citizen' ? this.sel.id : undefined].filter((x): x is number => x !== undefined);
@@ -1286,8 +1349,17 @@ export class App {
     if (this.muse && !this.hold) {
       const watch = this.muse.watch;
       watch.clear(); for (const id of this.follows()) watch.add(id); if (this.sel.kind === 'citizen') watch.add(this.sel.id);
+      const C = this.cog;
+      if (C) {
+        C.watch = watch; C.on = this.speed === LIVE;
+        this.muse.quiet = C.on || !!this.free;
+        C.update();
+        // walking away ends a talk
+        if (this.free && !document.querySelector('.modal.talkbox.player')) { submit(this.w, { k: 'close', conv: this.free.id, why: 'you went your way' }); this.free = undefined; this.insDirty = true; }
+      }
       this.muse.update();
     }
+    if (hour !== undefined && t - this.liveDirty > 2000) { this.liveDirty = t; this.insDirty = true; }
     if (t - this.lastTop > 200) {
       // who can be chosen in the feed's filters changes as minds wake and die
       const n = this.w.ext.mind?.minds.length ?? 0;

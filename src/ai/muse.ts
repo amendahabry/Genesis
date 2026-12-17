@@ -14,6 +14,8 @@ import { docTask, reflectTask, sayTask, wordsTask } from './tasks';
 export class Muse {
   /** People the player is following, or looking at now. */
   watch = new Set<number>();
+  /** Independent minds are at work: leave the model to them, and only give writings their author's hand. */
+  quiet = false;
   private seen = 0;
   private docs = 0;
   private ready: Incoming[] = [];
@@ -31,15 +33,15 @@ export class Muse {
     for (const r of this.ready.splice(0)) this.onApplied?.(r, submit(w, r));
     for (let i = M.convs.length - 1; i >= 0 && M.convs[i].id > this.seen; i--) {
       const v = M.convs[i], near = this.watch.has(v.a) || this.watch.has(v.b);
-      if (v.kind !== 'player' && v.sig >= (near ? 0.15 : 0.55)) this.reword(v, near ? 'followed' : 'talk');
+      if (!this.quiet && v.kind !== 'player' && v.kind !== 'own' && v.sig >= (near ? 0.15 : 0.55)) this.reword(v, near ? 'followed' : 'talk');
     }
     this.seen = Math.max(this.seen, M.convs[M.convs.length - 1]?.id ?? 0);
     for (const d of M.docs) if (d.id > this.docs) { this.docs = d.id; const t = docTask(w, d); this.service.ask({ kind: 'writing', ...t, done: (r) => this.ready.push(r), patience: 240_000 }); }
-    if (this.service.idle) this.ponder();
+    if (!this.quiet && this.service.idle) this.ponder();
   }
 
   reword(v: Conversation, kind: 'player' | 'followed' | 'talk') {
-    const t = wordsTask(this.w, v);
+    const t = v.kind === 'own' ? undefined : wordsTask(this.w, v);
     if (t) this.service.ask({ kind, ...t, done: (r) => this.ready.push(r), patience: kind === 'player' ? 60_000 : 45_000 });
   }
 

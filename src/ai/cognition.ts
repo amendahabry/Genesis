@@ -27,7 +27,13 @@ export const LIVE_BUDGET: Budget = { perMinute: 60, tokensPerHour: 3_000_000, qu
 
 const TAKES: Record<string, Stance | null> = { neither: null, agree: 'agree', disagree: 'disagree', 'not sure': 'unsure', 'not convinced': 'doubt' };
 const clip = (s: string, n: number) => (s.length <= n ? s : s.slice(0, n - 1).replace(/\s+\S*$/, '') + '…');
-const str = (x: unknown): string => (typeof x === 'string' ? x.trim().replace(/\s+/g, ' ') : '');
+export const str = (x: unknown): string => {
+  const s = typeof x === 'string' ? x.trim().replace(/\s+/g, ' ') : '';
+  if (s.length < 100 || /[.!?…”"’']$/.test(s)) return s;
+  // it ran into its length limit: end at the last whole sentence, or else the last whole word
+  const end = Math.max(s.lastIndexOf('. '), s.lastIndexOf('! '), s.lastIndexOf('? '));
+  return end > s.length * 0.4 ? s.slice(0, end + 1) : `${s.replace(/[\s,;:]*\S*$/, '')}…`;
+};
 const TECH_IDS = TECHS.map((t) => t.id);
 const FEELS: Record<string, Emotion> = { glad: 'joy', grieved: 'sorrow', afraid: 'fear', angry: 'anger', ashamed: 'shame', curious: 'wonder' };
 
@@ -46,7 +52,7 @@ Look for what is particular: one thing this person has seen, and something about
 "do": what you now resolve to do, if the thought calls for something; otherwise "nothing". Choose "test my idea" only if days of doing or watching something could show whether it is so.
 "go_to": whom you want to talk with about it, or "no one".`;
 const TURN = `${HOUSE}
-You are talking with someone face to face. Speak to them about the matter itself, from your own life. Answer what they ask, if you can. Do not repeat what has been said.
+You are talking with someone face to face. Say "you" to them, never their name as if they were elsewhere. Speak about the matter itself, from your own life. Do not go along with something you have not seen or heard of yourself: say you do not know of it, or ask how they know. Answer what they ask, if you can. Do not repeat what has been said.
 You may agree, doubt it, disagree, say you do not know, ask something back, or turn to another matter that is on your mind.
 "from": the numbers of the things of yours that you draw on.
 "stance": how you take what was just said: "agree", "disagree", "not convinced", "not sure", or "neither" if there is nothing in it to agree or disagree with.
@@ -56,7 +62,7 @@ You may agree, doubt it, disagree, say you do not know, ask something back, or t
 const AFTER = `${HOUSE}
 A talk is over. You are alone again and think it over.
 "remember": what you will remember of this talk, as "I", in one sentence, with what was actually said.
-"warmth": from -2 (they angered you) through 0 (no different) to 2 (you like them more).
+"warmth": how you feel about them now. Being contradicted, refused or doubted can leave a person cooler; being helped or understood, warmer. Often it is "no different".
 "changed": which of the beliefs listed this moved, as "believe 1 more" if the talk spoke for it, "believe 1 less" if it spoke against it; or "none".
 "question": something it leaves you wanting to know, that was not answered; or "none".
 "idea": a new view you now hold because of it, in one plain sentence that could turn out true or false; or "none".
@@ -135,6 +141,10 @@ function tests(w: World, m: Mind, c: Citizen, rnd: () => number, O?: number): { 
 const TEST_IT = 'test my idea';
 const doList = (x: Choices) => `\n\nThings you could do: nothing; ${TEST_IT}; ${[...x.act.keys()].join('; ')}.`;
 const doSchema = (x: Choices) => ({ enum: ['nothing', TEST_IT, ...x.act.keys()] });
+/** How they feel about the other after a talk, in words: asked for a number, models never choose one below nought. */
+const WARMTH: Record<string, number> = { 'angry with them': -2, 'cooler towards them': -1, 'no different': 0, 'warmer towards them': 1, 'much closer to them': 2 };
+/** A subject is a few words: anything after a stop was cut off. */
+const subject = (x: unknown) => str(x).replace(/[.,;:].*$/, '').trim();
 const none = (s: string) => !s || /^(none|nothing|no|n\/a|null|-)\.?$/i.test(s);
 const refs = (r: unknown, it: Item[]) => (Array.isArray(r) ? [...new Set(r)] : []).map((n) => it[Number(n) - 1]?.ref).filter((x): x is string => !!x);
 const numbered = (it: Item[]) => it.map((x, i) => `${i + 1}. ${x.txt}`).join('\n');
@@ -173,7 +183,7 @@ export function museTask(w: World, m: Mind, rnd: () => number): Task<Mused> | un
       };
     },
     read: (j) => {
-      const r = j as Record<string, unknown>, thought = str(r.thought), subj = str(r.subject), q = str(r.question), v = str(r.idea);
+      const r = j as Record<string, unknown>, thought = str(r.thought), subj = subject(r.subject), q = str(r.question), v = str(r.idea);
       if (thought.length < 8) return { no: 'there was no thought' };
       const bad = wrong(w, c, thought, none(q) ? '' : q, none(v) ? '' : v, subj);
       if (bad) return { no: bad };
@@ -220,7 +230,7 @@ export function turnTask(w: World, v: Conversation, who: number, rnd: () => numb
       if (!v.live || v.lines.length !== n) return { no: 'the talk had moved on' };
       const bad = wrong(w, c, txt, str(r.subject)); if (bad) return { no: bad };
       if (v.lines.some((l) => alike(l.txt, txt) > 0.6)) return { no: 'that had been said already' };
-      return { ok: { k: 'turn', conv: v.id, who, txt, refs: refs(r.from, it), stance: TAKES[str(r.stance)] ?? undefined, subj: str(r.subject) || undefined, end: r.leave === true } };
+      return { ok: { k: 'turn', conv: v.id, who, txt, refs: refs(r.from, it), stance: TAKES[str(r.stance)] ?? undefined, subj: subject(r.subject) || undefined, end: r.leave === true } };
     },
   };
 }
@@ -243,16 +253,16 @@ export function afterTask(w: World, v: Conversation, who: number, rnd: () => num
         user: `${self(w, m, c)}\n\nYou have just talked with ${person(w, o)}:\n${heard(w, v, who)}\n\nNow you are alone again and think it over.${held.length ? `\nThings you believed before:\n${numbered(held)}` : ''}${doList(ch)}`,
         schema: {
           type: 'object', additionalProperties: false, required: ['remember', 'warmth', ...(held.length ? ['changed'] : []), 'question', 'idea', 'subject', 'do'],
-          properties: { remember: sentence(200), warmth: { type: 'integer', minimum: -2, maximum: 2 }, ...(held.length ? { changed: { enum: ['none', ...held.flatMap((_, i) => [`believe ${i + 1} more`, `believe ${i + 1} less`])] } } : {}), question: sentence(150), idea: sentence(150), subject: sentence(40), do: doSchema(ch) },
+          properties: { remember: sentence(200), warmth: { enum: Object.keys(WARMTH) }, ...(held.length ? { changed: { enum: ['none', ...held.flatMap((_, i) => [`believe ${i + 1} more`, `believe ${i + 1} less`])] } } : {}), question: sentence(150), idea: sentence(150), subject: sentence(40), do: doSchema(ch) },
         },
       };
     },
     read: (j) => {
-      const r = j as Record<string, unknown>, mem = str(r.remember), q = str(r.question), i = str(r.idea), subj = str(r.subject);
+      const r = j as Record<string, unknown>, mem = str(r.remember), q = str(r.question), i = str(r.idea), subj = subject(r.subject);
       if (mem.length < 8) return { no: 'nothing was remembered' };
       const bad = wrong(w, c, mem, none(q) ? '' : q, none(i) ? '' : i); if (bad) return { no: bad };
       const x = /^believe (\d) (more|less)$/.exec(str(r.changed)), ref = x && held[+x[1] - 1]?.ref;
-      return { ok: { test: r.do === TEST_IT, after: { k: 'after', conv: v.id, who, mem, warm: Number(r.warmth) || 0, ask: askOf(q, subj), view: viewOf(i, subj), sway: ref ? { ref, up: x![2] === 'more' } : undefined, act: ch.act.get(str(r.do)) } } };
+      return { ok: { test: r.do === TEST_IT, after: { k: 'after', conv: v.id, who, mem, warm: WARMTH[str(r.warmth)] ?? 0, ask: askOf(q, subj), view: viewOf(i, subj), sway: ref ? { ref, up: x![2] === 'more' } : undefined, act: ch.act.get(str(r.do)) } } };
     },
   };
 }
@@ -308,11 +318,12 @@ export class Cognition {
     const w = this.w, M = w.ext.mind;
     if (!M?.life || w.midTick) return;
     for (const f of this.ready.splice(0)) f();
-    if (!this.on) return;
+    const outside = (v: Conversation) => v.a <= 0 || v.a === w.ext.player?.cit;
     for (const v of M.convs) if (v.live && v.kind === 'own' && !this.talks.some((t) => t.v === v)) this.talks.push({ v, misses: 0, due: [], busy: false, asked: false });
-    for (const t of this.talks) this.follow(t);
+    // while days run too fast for it, only someone the player is speaking with still thinks
+    for (const t of this.talks) if (this.on || outside(t.v)) this.follow(t);
     this.talks = this.talks.filter((t) => t.v.live || t.due.length || t.busy);
-    if (this.service.idle) this.think();
+    if (this.on && this.service.idle) this.think();
   }
   /** Talks under way now. */
   get talking(): Conversation[] { return this.talks.filter((t) => t.v.live).map((t) => t.v); }
@@ -398,7 +409,8 @@ export class Cognition {
         const a = this.put(r.muse, 'muse', id);
         if (a.ok && r.test) this.test(id, a);
         // a thought that held is worth taking to someone, if there is room for another talk
-        if (a.ok && r.go && this.talking.length < this.talksAtOnce) this.put({ k: 'open', a: id, b: r.go.to, why: r.muse.thought, subj: r.go.subj, refs: r.muse.refs, h: this.hour() }, 'open', id);
+        const h = this.hour();
+        if (a.ok && r.go && h >= 6 && h < 21.5 && this.talking.length < this.talksAtOnce) this.put({ k: 'open', a: id, b: r.go.to, why: r.muse.thought, subj: r.go.subj, refs: r.muse.refs, h: this.hour() }, 'open', id);
       }),
       lapse: (why) => this.ready.push(() => { this.pending.delete(id); this.fail('muse', id, why); }),
     });

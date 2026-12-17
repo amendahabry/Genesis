@@ -163,7 +163,9 @@ export function settingsDialog(s: Settings, onChange: (s: Settings) => void, ext
     </section>
     <section class="st-wide"><h4>Minds</h4>
       ${chk('minds', 'Speech above the map', 'what people say, when you are close enough to hear it')}
-      ${chk('llm', 'Language model (optional)', 'gives thoughts and talk better words; without one, the simulation uses its own')}
+      ${chk('speak', 'Read talks aloud', 'the talk you are watching, with the voices already on this computer; nothing is sent anywhere')}
+      <label class="st-row"><span><b>A day at the live pace</b><em class="small muted">the 🕯️ speed, for worlds where people live day by day; a slower model needs longer days</em></span><select data-st="liveDay">${[[60, '1 minute'], [120, '2 minutes'], [240, '4 minutes'], [480, '8 minutes']].map(([v, l]) => `<option value="${v}" ${s.liveDay === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+      ${chk('llm', 'Language model (optional)', 'lets people think, ask and talk beyond the written catalogue; without one, the simulation uses its own words')}
       <label class="st-row"><span><b>Address</b><em class="small muted">llama.cpp, Ollama, LM Studio or anything that speaks their chat format</em></span><input type="text" data-st="llmUrl" value="${esc(s.llmUrl)}" spellcheck="false"></label>
       <label class="st-row"><span><b>Model</b><em class="small muted">leave empty for the one the server has loaded</em></span><input type="text" data-st="llmModel" value="${esc(s.llmModel)}" spellcheck="false"></label>
       <div class="actions"><button data-sx="model">🔌 Test the connection</button> <span class="small muted" id="st-model">${esc(extra.modelState())}</span></div>
