@@ -4,6 +4,7 @@ import { TECHS, ERAS, TECH_BY_ID } from '../sim/tech';
 import { factionColor } from '../render/renderer';
 import { drawChart, legend, SERIES, type Series } from './charts';
 import { esc, facLink, el, citLink as _citLink, toast } from './dom';
+import { emblem } from '../render/heraldry';
 import { familyTree, type TreeNode } from '../sim/biography';
 import { listSlots, deleteSlot, type SaveMeta } from './storage';
 import { fmt } from '../core/util';
@@ -232,8 +233,8 @@ export function techDialog(w: World, focusFaction?: number) {
 // ─── diplomacy ──────────────────────────────────────────────────────────────
 export function diplomacyDialog(w: World) {
   const live = w.factions.filter((f) => !f.dead).sort((a, b) => (b._pop ?? 0) - (a._pop ?? 0)).slice(0, 14);
-  const head = `<tr><th></th>${live.map((f) => `<th><i class="sw" style="background:${factionColor(f.hue)}" title="${esc(f.name)}"></i></th>`).join('')}</tr>`;
-  const rows = live.map((a) => `<tr><th class="rowh">${facLink(w, a.id)}</th>${live.map((b) => {
+  const head = `<tr><th></th>${live.map((f) => `<th title="${esc(f.name)}">${emblem(w, f, 22)}</th>`).join('')}</tr>`;
+  const rows = live.map((a) => `<tr><th class="rowh">${emblem(w, a, 18)} ${facLink(w, a.id)}</th>${live.map((b) => {
     if (a === b) return '<td class="self"></td>';
     const r = a.relations[b.id];
     if (!r) return '<td></td>';
@@ -271,7 +272,8 @@ export function helpDialog() {
   <tr><td>Mortal: <kbd>J</kbd> <kbd>B</kbd> <kbd>N</kbd> <kbd>U</kbd> <kbd>L</kbd></td><td>Work · Market · People · Journey · Story; <kbd>Enter</kbd> finds you on the map</td></tr>
   <tr><td>Director: <kbd>N</kbd> <kbd>K</kbd> <kbd>E</kbd></td><td>Next shot · hold this shot · the reel and story export (<kbd>Shift+D</kbd> enters Director mode)</td></tr>
   <tr><td><kbd>V</kbd></td><td>Walk the streets of the selected town (or the selected person's, or your own); its own clock runs the town's day, and the ⏸ Hours button holds it; <kbd>Esc</kbd> back to the map</td></tr>
-  <tr><td><kbd>O</kbd></td><td>Photo mode: the map alone; set the picture's hour and depth of field, save pictures up to 8K, and record camera paths (the menu's 🖥 Graphics has the presets, every setting and a benchmark)</td></tr>
+  <tr><td><kbd>O</kbd></td><td>Photo mode: the map alone; set the picture's hour and depth of field, save pictures up to 8K, and record camera paths (the menu's 🖥 Graphics has the presets, every setting and a benchmark). In Ruler mode <kbd>O</kbd> is the War tab: use the clock on the map</td></tr>
+  <tr><td><kbd>Z</kbd> · <kbd>Shift</kbd>+<kbd>F</kbd> · <kbd>Shift</kbd>+<kbd>S</kbd></td><td>Minimal interface (the map and the top bar) · full screen · save a picture of the map as it is, without the interface</td></tr>
   <tr><td>Ruler: <kbd>J</kbd> <kbd>B</kbd> <kbd>U</kbd> <kbd>O</kbd> <kbd>N</kbd> <kbd>I</kbd> <kbd>L</kbd></td><td>Treasury · Posts · Towns · War (generals, army orders, splitting armies, peace terms) · Foreign · Court (spymaster, plots, agents abroad) · Reign; <kbd>Enter</kbd> shows the capital</td></tr></table>
   <h4>Ways to play</h4>
   <p>One world, several ways to take part. Switch at any time with the buttons at the top; the world does not restart.</p>
@@ -302,7 +304,7 @@ export function familyTreeDialog(w: World, id: number) {
   const labelsDown = ['Children', 'Grandchildren', 'Great-grandchildren'];
   const up = t.up.map((row, i) => `<div class="trow"><div class="tlab">${labelsUp[i]}</div><div class="tcards">${row.map((n) => treeCard(w, n)).join('')}</div></div>`).reverse().join('');
   const mid = `<div class="trow center"><div class="tlab"></div><div class="tcards">${treeCard(w, t.self, true)}${t.spouse ? `<span class="tmarry">⚭</span>${treeCard(w, t.spouse)}` : ''}</div></div>`;
-  const down = t.down.map((row, i) => `<div class="trow"><div class="tlab">${labelsDown[i]}</div><div class="tcards">${row.map((g) => `<div class="tgroup">${g.kids.map((n) => treeCard(w, n)).join('')}</div>`).join('')}</div></div>`).join('');
+  const down = t.down.map((row, i) => `<div class="trow"><div class="tlab">${labelsDown[i]}</div><div class="tcards">${row.map((g) => `<div class="tfam">${g.kids.map((n) => treeCard(w, n)).join('')}</div>`).join('')}</div></div>`).join('');
   const m = openModal(`Family of ${esc(t.self.name)}`, `<div class="tree">${up}${mid}${down}</div><p class="muted small">Living relatives are bright; the departed are marked †. Click a name to inspect them.</p>`, 'wide');
   return m;
 }

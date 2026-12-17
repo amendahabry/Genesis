@@ -518,7 +518,8 @@ export class GlRenderer extends Renderer {
     const cold = tHere < 0.25 || (winter > 0.4 && tHere < 0.45);
     const windV = this.forest.uniforms.uWind.value as THREE.Vector3;
     const wx = new THREE.Vector2(windV.x || 0.8, windV.y || 0.6).normalize().multiplyScalar(0.6 + smoothstep(1.2, 1.55, rainHere));
-    const wea = this.sky.update(time, this.showWeather, rainHere, cold, this.cam.zoom, new THREE.Vector3(this.cam.x, this.groundY, this.cam.y), this.camera.position, this.viewW, this.viewH, g.precip, wx);
+    // the information maps (realms, faiths, moods…) stay clear of clouds and rain
+    const wea = this.sky.update(time, this.showWeather && this.mode === 'terrain', rainHere, cold, this.cam.zoom, new THREE.Vector3(this.cam.x, this.groundY, this.cam.y), this.camera.position, this.viewW, this.viewH, g.precip, wx);
     // haze: thicker in the morning mist and in the rain; a lightning flash lights the land
     const thick = 1 - 0.45 * mist - 0.4 * wea.amount;
     fog.near *= thick; fog.far *= Math.max(0.5, thick);

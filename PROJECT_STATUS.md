@@ -946,7 +946,14 @@ The brief asks for a fundamentally better-looking GENESIS: GPU rendering, detail
 - Tests: `npm test` 110/110; hashes unchanged; all ten browser tests pass (the polish test's expected menu now lists Graphics and Photo mode). The simulation was not touched.
 - Details: `docs/GRAPHICS.md`, section 9.
 
+### Milestone 6: the interface (done)
+- Audit of every screen (`tools/ui-shots.mjs`) and fixes: the top bar now fits from 1280 to 2560 px (six buttons were off screen at 1720 px); the tool panel's clipped labels (a class name shared with the family tree); a granary reading wrapped to five lines; clouds over the information maps; glaciers' tile-stepped edges; Ruler mode's O key taken by photo mode.
+- Heraldry for every realm (`src/render/heraldry.ts`), from its colour, id, parent, era, government and rank; in panels, dialogs, the Ruler panel and over capitals on the map.
+- Portraits from family, age, work, wealth, rank and era.
+- A cinematic title over a real backdrop world simulated live (or the game's own world on return), a loading screen naming its real steps (the world waits paused behind it), the minimal interface (Z), full screen (Shift+F) and a quick picture (Shift+S).
+- Tests: `npm test` 110/110; hashes unchanged; all ten browser tests pass. Details: `docs/GRAPHICS.md`, section 10.
+
 ## Continuation point
-Project Ultra milestones 0 to 5 are done; next is milestone 6, the interface: typography, panels, banners and emblems, portraits, a cinematic main menu and loading screen, fullscreen, minimal-HUD and screenshot modes (`docs/GRAPHICS.md`, section 3). Performance on integrated GPUs needs work before milestone 7 (sections 6 to 9). GENESIS 3.0: Phases 0 to 6, Ruler Mode depth, the founding-line wording, town view depth, the first steps of each mode, Ruler Mode generals, the spymaster abroad, the director-test failure, the ruler-test spymaster and war sections, the cause of the war-time falls, the self-declared war check and surviving the end of a reign in the ruler test are done. Next, in order:
+Project Ultra milestones 0 to 6 are done; next is milestone 7, measurement: frame rates (average and 1% low), frame times, simulation throughput, memory and loading at 1080p, 1440p and 4K, for every preset, several zoom levels, paused and running, with 500 to 25,000 citizens (`docs/GRAPHICS.md`, section 3). Performance on integrated GPUs needs work before milestone 7 (sections 6 to 9). GENESIS 3.0: Phases 0 to 6, Ruler Mode depth, the founding-line wording, town view depth, the first steps of each mode, Ruler Mode generals, the spymaster abroad, the director-test failure, the ruler-test spymaster and war sections, the cause of the war-time falls, the self-declared war check and surviving the end of a reign in the ruler test are done. Next, in order:
 1. `tools/ruler-test.mjs`: split and join still miss about 1 run in 3, when no army of six takes the field (a small realm, or a war that ends first).
 2. The old continuation items: diff-based undo; the Web Worker, following the protocol above; removing the unused `chronicleDialog`.

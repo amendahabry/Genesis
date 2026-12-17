@@ -382,20 +382,24 @@ export class PhotoMode {
 
   /** Saves the view as a PNG at the chosen size. */
   shoot() {
-    const r = this.host.r, w = this.host.w;
-    const width = this.sizes().find(([k]) => k === this.size)?.[2] ?? Math.round(r.viewW);
-    try {
-      const c = r.capture(width, this.overlay);
-      const hh = r instanceof GlRenderer ? `-${hourText(r.hour).replace(':', 'h')}` : '';
-      c.toBlob((b) => {
-        if (!b) { toast('The picture could not be made at that size.', 'dim'); return; }
-        download(b, `genesis-${slug(w.settings.name)}-y${w.year}${hh}-${c.width}x${c.height}.png`);
-        toast(`📷 Saved ${c.width}×${c.height}.`, 'dim');
-      }, 'image/png');
-    } catch (err) {
-      console.warn(err);
-      toast('The picture could not be made at that size.', 'dim');
-    }
+    const r = this.host.r;
+    savePicture(r, this.host.w, this.sizes().find(([k]) => k === this.size)?.[2] ?? Math.round(r.viewW), this.overlay);
+  }
+}
+
+/** Saves the map as a PNG `width` pixels wide, without the interface around it (with or without its names and markers). */
+export function savePicture(r: Renderer, w: World, width: number, overlay: boolean) {
+  try {
+    const c = r.capture(width, overlay);
+    const hh = r instanceof GlRenderer ? `-${hourText(r.hour).replace(':', 'h')}` : '';
+    c.toBlob((b) => {
+      if (!b) { toast('The picture could not be made at that size.', 'dim'); return; }
+      download(b, `genesis-${slug(w.settings.name)}-y${w.year}${hh}-${c.width}x${c.height}.png`);
+      toast(`📷 Saved ${c.width}×${c.height}.`, 'dim');
+    }, 'image/png');
+  } catch (err) {
+    console.warn(err);
+    toast('The picture could not be made at that size.', 'dim');
   }
 }
 

@@ -336,7 +336,9 @@ void terrainMaterial(float faceDir) {
   // snow: on the peaks and glaciers all year, on cold lowlands in winter
   float peak = smoothstep(4.0, 5.3, elev + (0.45 - temp) * 3.2 + (dMid.r - 0.5) * 0.9);
   float winterSnow = uSeason.w * smoothstep(0.0, 0.18, 0.52 - temp + (dFine.r - 0.5) * 0.08);
-  float snow = max(max(peak, wGlacier * 0.95), winterSnow * 0.92) * (1.0 - smoothstep(0.34, 0.62, slope + (dFine.r - 0.5) * 0.2) * 0.85) * step(0.0, elev);
+  // the glacier's edge: the tiles' blend thresholded through noise, so the ice ends in a ragged natural line rather than the tile grid's steps
+  float glacier = smoothstep(0.32, 0.68, wGlacier + (dMid.b - 0.5) * 0.75 + (dFine.g - 0.5) * 0.3) * smoothstep(0.0, 0.2, wGlacier);
+  float snow = max(max(peak, glacier * 0.95), winterSnow * 0.92) * (1.0 - smoothstep(0.34, 0.62, slope + (dFine.r - 0.5) * 0.2) * 0.85) * step(0.0, elev);
   snow *= smoothstep(0.0, 0.3, snow + dMicro.b * 0.25 - 0.12);
   vec3 snowC = mix(srgb(vec3(0.70, 0.75, 0.82)), srgb(vec3(0.84, 0.87, 0.91)), dFine.r * 0.6 + dMid.b * 0.4);
   ground = mix(ground, snowC, snow);

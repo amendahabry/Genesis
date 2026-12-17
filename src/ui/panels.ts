@@ -8,6 +8,7 @@ import { professionCounts } from '../sim/citizens';
 import { ERAS, eraOf, TECH_BY_ID } from '../sim/tech';
 import { landHunger } from '../sim/politics';
 import { factionColor, PROF_COLOR } from '../render/renderer';
+import { emblem } from '../render/heraldry';
 import { bar, citLink, setLink, facLink, relName, esc, portrait, stat, ago } from './dom';
 import { sparkline, SERIES } from './charts';
 import { fmt } from '../core/util';
@@ -84,7 +85,7 @@ export function settlementPanel(w: World, s: Settlement): string {
   const evs = w.events.filter((e) => e.set === s.id).slice(-12).reverse();
   const T = w.T;
   return `
-  <div class="ph"><div class="badge" style="background:${factionColor(f.hue, 45)}">${f.capital === s.id ? '👑' : '🏘️'}</div><div><h2>${esc(s.name)}</h2>
+  <div class="ph"><div class="ph-arms" title="${f.capital === s.id ? 'Capital' : 'Town'} of the ${esc(f.name)}">${emblem(w, f, 46)}${f.capital === s.id ? '<span class="cap">capital</span>' : ''}</div><div><h2>${esc(s.name)}</h2>
   <div class="muted">${f.capital === s.id ? 'Capital of ' : ''}${facLink(w, f.id)}</div>
   <div class="muted">${BIOME_NAMES[T.biome[s.tile]]}${T.river[s.tile] ? ' · river' : ''} · founded ${w.dateStr(s.founded)}${s.founder >= 0 ? ' by ' + citLink(w, s.founder) : ''}</div></div></div>
   <div class="actions"><button data-sact="town" class="live-btn" title="See the town's homes, buildings, fields and people (V)">🏘 Walk the streets</button></div>
@@ -243,7 +244,7 @@ export function factionPanel(w: World, f: Faction): string {
   }).join('');
   const st = w.stats.slice(-80).map((p) => p.facPop[f.id] ?? 0);
   return `
-  <div class="ph"><div class="badge big" style="background:${factionColor(f.hue, 45)}">⚑</div><div><h2>${esc(f.name)}</h2>
+  <div class="ph"><div class="ph-arms">${emblem(w, f, 58)}</div><div><h2>${esc(f.name)}</h2>
   <div class="muted">The ${esc(f.adjective)} people · ${ERAS[eraOf(f.techs)]}</div>
   <div class="muted">Founded ${w.dateStr(f.founded)}${f.parent !== undefined ? ` · broke from ${facLink(w, f.parent)}` : ''}</div></div></div>
   ${f.dead ? `<div class="alert">This people fell in ${w.dateStr(f.dead)}.</div>` : ''}

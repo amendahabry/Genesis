@@ -15,6 +15,8 @@ import { welcomeDialog, menuDialog, settingsDialog, Tour, TOUR, type MenuItem } 
 import { realmHud, realmDialog, chooseRealmDialog, fallDialog, REALM_KEYS, type RealmTab } from './ruler';
 import { rule, takeThrone, enterRule, throneOf, type RulerAct } from '../sim/ruler';
 import type { GameMode } from '../sim/types';
+import { TitleScene, Flight, titleCaption } from './titlescene';
+import { loading, hideLoading } from './loading';
 
 /** The ways to play one shared world. Ruler and Director arrive with their own phases. */
 const GAME_MODES: { id: GameMode; icon: string; label: string; key: string; desc: string }[] = [
@@ -32,7 +34,7 @@ import { Renderer, type MapMode, factionColor, PROF_COLOR } from '../render/rend
 import { GlRenderer, hideGlCanvas } from '../render/gl/glRenderer';
 import { chooseEngine, loadGfx, saveGfx, PRESETS, type Gfx } from '../render/gl/quality';
 import { $, esc, toast } from './dom';
-import { graphicsDialog, PhotoMode, SkyClock } from './graphics';
+import { graphicsDialog, PhotoMode, SkyClock, savePicture } from './graphics';
 import { worldPanel, settlementPanel, citizenPanel, factionPanel, deadPanel } from './panels';
 import { historyDialog } from './history';
 import { newWorldDialog, saveLoadDialog, chartsDialog, techDialog, diplomacyDialog, peopleDialog, familyTreeDialog, dynastyDialog, helpDialog, modalOpen, closeModal } from './modals';
@@ -139,14 +141,59 @@ export class App {
     $('#t-set').addEventListener('click', () => this.openSettings());
     $('#t-help').addEventListener('click', () => helpDialog());
     $('#title-screen').classList.remove('gone');
+    $('#title-screen').classList.toggle('live', !!this.w);
+    document.body.classList.add('title-open');
+    // the moving picture behind the menu: the game's world if there is one, else a backdrop world of its own
+    if (this.w) {
+      if (!this.titleFlight) {
+        this.titleKeep = { cam: { ...this.r.cam }, hour: this.r instanceof GlRenderer ? this.r.hour : 13, held: this.r instanceof GlRenderer && this.r.hourHeld, overlay: this.r.drawOverlay };
+        this.titleFlight = new Flight(this.w);
+        this.r.drawOverlay = false;
+        window.dispatchEvent(new Event('resize'));
+      }
+    } else if (!this.titleScene) {
+      this.titleScene = new TitleScene($('#title-screen'), () => this.settings.reduceMotion);
+      this.titleScene.start();
+    }
   }
 
-  hideTitle() { $('#title-screen').classList.add('gone'); }
+  /** The title's backdrop with no world loaded, and the camera path over the game's world when there is one. */
+  titleScene?: TitleScene;
+  titleFlight?: Flight;
+  titleKeep?: { cam: { x: number; y: number; zoom: number }; hour: number; held: boolean; overlay: boolean };
 
-  start(s: WorldSettings) {
-    this.hideTitle();
+  hideTitle() {
+    $('#title-screen').classList.add('gone');
+    document.body.classList.remove('title-open');
+    this.titleScene?.stop();
+    this.titleScene = undefined;
+    if (this.titleFlight && this.titleKeep && this.r) {
+      Object.assign(this.r.cam, this.titleKeep.cam);
+      if (this.r instanceof GlRenderer) { this.r.hour = this.titleKeep.hour; this.r.hourHeld = this.titleKeep.held; }
+      this.r.drawOverlay = this.titleKeep.overlay;
+      window.dispatchEvent(new Event('resize'));
+    }
+    this.titleFlight = undefined;
+    this.titleKeep = undefined;
+    titleCaption(undefined, -1);
+  }
+
+  /** Each new or loaded world takes a number; a slower load that is overtaken by another gives way. */
+  loadSeq = 0;
+
+  async start(s: WorldSettings) {
+    const seq = ++this.loadSeq;
     const t0 = performance.now();
-    this.setWorld(createWorld(s));
+    let w: World | undefined;
+    let speed = 0;
+    const ok = await loading(s.name, `seed ${s.seed} · ${s.width} × ${s.height}`, [
+      ['Shaping the land, the seas and the first peoples', () => { w = createWorld(s); }],
+      // the world waits behind the loading screen: no day passes before it can be seen
+      ['Building the landscape', () => { this.hideTitle(); this.setWorld(w!); speed = this.speed; this.setSpeed(0); }],
+      ['Preparing the picture', () => this.r.draw(performance.now())],
+    ], () => seq === this.loadSeq);
+    if (!ok) return;
+    this.setSpeed(speed);
     toast(`✦ ${esc(s.name)} was born (seed ${s.seed}) in ${Math.round(performance.now() - t0)} ms`);
     if (this.settings.askMode) welcomeDialog(this.w, !this.settings.toured, (m, tour) => { this.setGameMode(m); if (tour) this.startTour(); });
     else if (!this.settings.toured) this.startTour();
@@ -185,9 +232,28 @@ export class App {
     this.titleSpeed = this.speed;
     this.setSpeed(0);
     this.tour?.end(true);
+    if (this.photo?.open) this.photo.close();
+    if (this.town?.isOpen) this.closeTown();
     if (this.w) await this.autosave(true);
     await this.showTitle();
   }
+  /** The minimal interface (Z): the map with the top bar alone; the side panels and the history feed step aside. */
+  toggleHud(on = !document.body.classList.contains('hud-min')) {
+    document.body.classList.toggle('hud-min', on);
+    window.dispatchEvent(new Event('resize'));
+    this.renderViewBtns();
+  }
+  /** A picture of the map as it is now, names and markers included, without the interface (Shift+S). */
+  quickPicture() {
+    if (!this.w || this.town?.isOpen) return;
+    savePicture(this.r, this.w, Math.round(this.r.viewW * Math.min(2, window.devicePixelRatio || 1)), true);
+  }
+  /** The view buttons' state (minimal interface, full screen). */
+  renderViewBtns() {
+    document.querySelector('[data-open="hud"]')?.classList.toggle('on', document.body.classList.contains('hud-min'));
+    document.querySelector('[data-open="fullscreen"]')?.classList.toggle('on', !!document.fullscreenElement);
+  }
+
   startTour() {
     this.tour?.end(true);
     const was = this.speed;
@@ -555,6 +621,7 @@ export class App {
   bindInput() {
     const canvas = $('#map') as HTMLCanvasElement;
     window.addEventListener('resize', () => this.r?.resize());
+    document.addEventListener('fullscreenchange', () => this.renderViewBtns());
     document.querySelectorAll('[data-speed]').forEach((b) => b.addEventListener('click', () => { this.setSpeed(+(b as HTMLElement).dataset.speed!); this.sound.sfx('click'); }));
     $('#modes').addEventListener('click', (e) => {
       const b = (e.target as HTMLElement).closest('[data-mode]') as HTMLElement | null;
@@ -739,6 +806,8 @@ export class App {
       if (e.ctrlKey && e.key.toLowerCase() === 's') { e.preventDefault(); this.quickSave(); return; }
       if (e.ctrlKey && e.key.toLowerCase() === 'z') { e.preventDefault(); if (!modalOpen() && this.gameMode === 'god') this.undo(); return; }
       if (e.shiftKey && !e.ctrlKey && !e.altKey && !modalOpen()) {
+        if (e.key.toLowerCase() === 'f') { e.preventDefault(); toggleFullscreen(); return; }
+        if (e.key.toLowerCase() === 's') { e.preventDefault(); this.quickPicture(); return; }
         const gm = GAME_MODES.find((m) => m.key === `Shift+${e.key.toUpperCase()}`);
         if (gm) { e.preventDefault(); this.setGameMode(gm.id); return; }
       }
@@ -749,7 +818,8 @@ export class App {
       else if (k >= '1' && k <= '5') this.setSpeed(+k);
       else if (k === '0') this.setSpeed(0);
       else if (k === 'escape' && this.photo?.open) this.photo.close();
-      else if (k === 'o' && !this.town?.isOpen) this.photo?.toggle();
+      else if (k === 'o' && !this.town?.isOpen && this.gameMode !== 'ruler') this.photo?.toggle();
+      else if (k === 'z' && !this.photo?.open) this.toggleHud();
       else if (k === 'escape' && this.town?.isOpen) this.closeTown();
       else if (k === 'v') { if (this.town?.isOpen) this.closeTown(); else this.openTown(); }
       else if (k === 'escape') {
@@ -963,6 +1033,9 @@ export class App {
     if (what === 'help') helpDialog();
     if (what === 'menu') this.openMenu();
     if (what === 'graphics') graphicsDialog(this);
+    if (what === 'hud') this.toggleHud();
+    if (what === 'fullscreen') toggleFullscreen();
+    if (what === 'picture') this.quickPicture();
     if (what === 'save') this.openSaves();
     if (what === 'moments') momentsDialog(this.w, {
       mark: async (name) => { await recordMoment(this.w, 'marked', name, (w) => this.snapshotJson(w)); toast(`📌 Marked: ${esc(name)}`); },
@@ -996,6 +1069,8 @@ export class App {
 
   /** Load a world from save JSON (file import; also used by the browser load test). */
   importJson(json: string) {
+    ++this.loadSeq;
+    hideLoading();
     const w = deserializeWorld(json);
     this.hideTitle();
     this.setWorld(w);
@@ -1003,10 +1078,19 @@ export class App {
   }
 
   async loadId(id: string) {
+    const seq = ++this.loadSeq;
     try {
-      const json = await loadSlot(id);
-      this.hideTitle();
-      this.setWorld(deserializeWorld(json));
+      let json = '';
+      let w: World | undefined;
+      let speed = 0;
+      const ok = await loading('Saved world', '', [
+        ['Reading the saved world', async () => { json = await loadSlot(id); }],
+        ['Restoring its history', () => { w = deserializeWorld(json); }],
+        ['Building the landscape', () => { this.hideTitle(); this.setWorld(w!); speed = this.speed; this.setSpeed(0); }],
+        ['Preparing the picture', () => this.r.draw(performance.now())],
+      ], () => seq === this.loadSeq);
+      if (!ok) return;
+      this.setSpeed(speed);
       toast(`📂 Loaded ${esc(this.w.settings.name)}, Year ${this.w.year}`);
     } catch (err) {
       toast(`Could not load: ${esc(String((err as Error).message ?? err))}`, 'war');
@@ -1069,7 +1153,12 @@ export class App {
       const marked = [playerCitizen(this.w)?.id, this.sel.kind === 'citizen' ? this.sel.id : undefined].filter((x): x is number => x !== undefined);
       this.town.frame(t, marked);
       if (!this.town.isOpen) document.body.classList.remove('town-open');
-    } else { this.photo?.frame(t); this.r.running = this.speed > 0; this.r.draw(t); }
+    } else {
+      this.photo?.frame(t);
+      if (this.titleFlight) { titleCaption(this.w, this.titleFlight.apply(this.r, t, this.settings.reduceMotion)); this.r.clampCam(); }
+      this.r.running = this.speed > 0;
+      this.r.draw(t);
+    }
     if (t - this.lastTop > 200) {
       this.renderTop();
       this.r.drawMinimap($('#minimap') as HTMLCanvasElement);
@@ -1118,6 +1207,13 @@ export class App {
       if (decade > 0) recordMoment(this.w, 'auto', undefined, (w) => this.snapshotJson(w)).catch(() => { /* storage full or unavailable: history goes on */ });
     }
   }
+}
+
+/** Full screen on and off (Shift+F); the browser may refuse, as it does without a click or key press. */
+export function toggleFullscreen() {
+  const d = document;
+  if (d.fullscreenElement) void d.exitFullscreen().catch(() => { /* nothing to undo */ });
+  else void d.documentElement.requestFullscreen?.().catch(() => toast('This browser would not go full screen here.', 'dim'));
 }
 
 function modalOpenBlocking() {

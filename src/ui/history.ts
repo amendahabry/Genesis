@@ -7,6 +7,7 @@ import { causeChain, realmHistory, turningPoints, warSummary, legendName, epithe
 import { factionColor } from '../render/renderer';
 import { openModal } from './modals';
 import { esc, facLink, citLink, setLink } from './dom';
+import { emblem } from '../render/heraldry';
 
 const CAT_ICON: Record<EventCat, string> = { birth: '👶', death: '⚰️', social: '💬', economy: '💰', politics: '👑', war: '⚔️', disaster: '🌪️', discovery: '💡', religion: '🔆', settlement: '🏘️', divine: '✨' };
 const yr = (t: number) => Math.floor(t / DAYS_PER_YEAR) + 1;
@@ -120,7 +121,7 @@ function cultureChart(f: Faction) {
 }
 function realmBody(w: World, f: Faction) {
   const tps = turningPoints(w, f);
-  return `<h3>${esc(f.name)} ${f.dead ? '<span class="muted">(fallen)</span>' : ''}</h3>
+  return `<div class="realm-head">${emblem(w, f, 54)}<h3>${esc(f.name)} ${f.dead ? '<span class="muted">(fallen)</span>' : ''}</h3></div>
     <div class="bio">${realmHistory(w, f).map((p) => `<p>${esc(p)}</p>`).join('')}</div>
     ${tps.length ? `<section class="sec"><h3>Turning points</h3><ul class="list">${tps.map((tp) => `<li><b>Y${yr(tp.t)}–Y${yr(tp.t) + 10}</b>: ${tp.change > 0 ? 'grew' : 'shrank'} from ${tp.pop0} to ${tp.pop1} people (${tp.change > 0 ? '+' : ''}${Math.round(tp.change * 100)}%)${tp.events.length ? `<div class="small muted">In the same years:</div>${tp.events.map((e) => `<div class="wc">· <a class="lnk" data-ev="${e.id}">Y${yr(e.t)} ${esc(e.txt)}</a></div>`).join('')}` : ''}</li>`).join('')}</ul></section>` : ''}
     ${cultureChart(f)}
@@ -128,7 +129,7 @@ function realmBody(w: World, f: Faction) {
 }
 function realmsTab(w: World) {
   const fs = w.factions.filter((f) => !f.dead || w.stats.some((p) => (p.facPop[f.id] ?? 0) >= 8)).sort((a, b) => (a.dead ? 1 : 0) - (b.dead ? 1 : 0) || (b._pop ?? 0) - (a._pop ?? 0));
-  return `<div class="realms"><ul class="list realm-list">${fs.map((f) => `<li><a class="rpick" data-realm="${f.id}"><i class="sw" style="background:${factionColor(f.hue)}"></i>${esc(f.name)}${f.dead ? ' †' : ''}</a></li>`).join('')}</ul>
+  return `<div class="realms"><ul class="list realm-list">${fs.map((f) => `<li><a class="rpick" data-realm="${f.id}">${emblem(w, f, 20)}${esc(f.name)}${f.dead ? ' †' : ''}</a></li>`).join('')}</ul>
     <div class="realm-body" id="realm-body">${fs[0] ? realmBody(w, fs[0]) : ''}</div></div>`;
 }
 

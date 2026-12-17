@@ -14,6 +14,7 @@ import { BUDGET_LINES, BUDGET_TEXT, governorBudget } from '../sim/budget';
 import { BUILDINGS, buildBlocked } from '../sim/economy';
 import { LAW_TEXT, FORM_TEXT, lawOf } from '../sim/statecraft';
 import { esc, citLink, setLink, facLink, portrait, bar } from './dom';
+import { emblem } from '../render/heraldry';
 import { openModal, closeModal } from './modals';
 import { fmt } from '../core/util';
 
@@ -61,6 +62,7 @@ export function realmHud(w: World): string {
   return `<div class="lh-top">
       ${portrait(w, c, 52)}
       <div class="lh-id"><b>${citLink(w, c.id)}</b><span>${esc(f.rulerTitle)} of ${facLink(w, f.id)}, ${Math.floor(w.ageOf(c))}</span><span class="muted small">${rep.towns.length} town${rep.towns.length === 1 ? '' : 's'} · ${people(rep.pop)} · ${rep.capital ? `${esc(rep.capital.name)} treasury ${fmt(Math.round(rep.capTreasury))}` : 'no capital'}</span></div>
+      <span class="lh-arms">${emblem(w, f, 34)}</span>
     </div>
     <div class="lh-bars">
       ${bar(rep.support, 'Support', rep.support < 0.45 ? 'bad' : '', pct(rep.support))}
@@ -389,7 +391,7 @@ export function chooseRealmDialog(w: World, onPick: (f: Faction) => void, onCanc
   const card = (f: Faction) => {
     const r = w.cById.get(f.ruler)!;
     const rep = realmReport(w, f)!;
-    return `<button class="lifepick" data-realm-pick="${f.id}">${portrait(w, r, 44)}<span><b>${esc(f.name)}</b><br><span class="small">${esc(f.rulerTitle)} ${esc(name(r))}, ${Math.floor(w.ageOf(r))}</span><br><span class="muted small">${FORM_TEXT[rep.form]} · ${rep.towns.length} towns · ${people(rep.pop)}${rep.wars.length ? ' · at war' : ''} · support ${pct(rep.support)}</span></span></button>`;
+    return `<button class="lifepick" data-realm-pick="${f.id}">${emblem(w, f, 36)}${portrait(w, r, 44)}<span><b>${esc(f.name)}</b><br><span class="small">${esc(f.rulerTitle)} ${esc(name(r))}, ${Math.floor(w.ageOf(r))}</span><br><span class="muted small">${FORM_TEXT[rep.form]} · ${rep.towns.length} towns · ${people(rep.pop)}${rep.wars.length ? ' · at war' : ''} · support ${pct(rep.support)}</span></span></button>`;
   };
   const m = openModal('Take a Throne', `<p>Choose a realm to govern. You live its ruler's life and issue the decrees: taxes, spending, posts, buildings, governors, laws, faith, war and peace. The towns, the court and the people respond by the world's own rules, and the realm's politics decide how long you keep the throne.</p>
     <div class="lifepicks">${realms.map(card).join('') || '<p class="muted">No realm has a ruler right now.</p>'}</div>`, 'life pausing');

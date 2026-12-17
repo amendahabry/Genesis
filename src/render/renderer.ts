@@ -6,6 +6,7 @@ import { hasB, countB } from '../sim/economy';
 import { clamp } from '../core/util';
 import { Atmosphere } from './atmosphere';
 import { eraOf } from '../sim/tech';
+import { emblemImage } from './heraldry';
 
 export type MapMode = 'terrain' | 'political' | 'religion' | 'fertility' | 'resources' | 'trade' | 'mood';
 
@@ -700,9 +701,10 @@ export class Renderer {
       const dim = this.selectedFaction !== null && this.selectedFaction !== f.id;
       ctx.globalAlpha = dim ? 0.5 : 1;
       if (isCap && z < 8) {
-        ctx.font = `${clamp(z * 1.4, 10, 16)}px system-ui, sans-serif`;
-        ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
-        ctx.fillText('👑', p.x, p.y - R - 1);
+        // the realm's arms over its capital
+        const img = emblemImage(w, f);
+        const ew = clamp(z * 2.6, 13, 22);
+        if (img.complete && img.naturalWidth) ctx.drawImage(img, p.x - ew / 2, p.y - R - 2 - ew * 1.2, ew, ew * 1.2);
       }
       const fs = Math.round(clamp(9 + Math.sqrt(pop) * 0.35 + (z >= 10 ? 2 : 0), 10, 16));
       const ly = p.y + R + (z >= 4.5 ? R * 0.9 + 4 : 3);

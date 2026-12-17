@@ -329,3 +329,22 @@
 **Not yet**
 - Depth of field ignores the trees' and buildings' growth when far away (the depth pass draws them at their true size); in close views, where it matters, they are at their true size anyway.
 - A recorded video in the browser itself (the frames are rendered by the tool).
+
+## 10. Milestone 6: the interface
+
+*Audit first* (`tools/ui-shots.mjs` captures every screen below; the "before" set is the browser test's screenshots). Defects found and fixed:
+- The top bar overflowed: at 1720 px the last six buttons (People to ☰ Menu) were off screen, at 1920 px 300 px of it. It now fits from 1280 to 2560 px (measured: the bar's scroll width equals its width): labels give way first, then the less used buttons, which are in the ☰ menu or have keys.
+- The tool panel's labels were cut off ("Bless Lan…", "Raise Lan…") and its groups drawn with dashed frames: the family tree's `.tgroup` class shared the panel's name. Renamed to `.tfam`.
+- A town's granary reading ("1506 / 1410 · 33 days") wrapped to five lines: long bar readings now take their width.
+- Clouds covered the information maps (political, faith, mood…): the WebGL view draws clouds and rain on the terrain map only.
+- Glaciers ended in the tile grid's steps, visible from afar: their edge is now the tiles' blend thresholded through noise.
+- Photo mode's O (milestone 5) had taken Ruler mode's War key: Ruler mode keeps O.
+
+*New:*
+- **Heraldry** (`src/render/heraldry.ts`): a coat of arms for every realm. The field takes the realm's colour; the metal, division and charge (twelve: sun, star, moon, tree, tower, mountain, waves, wheat, key, eye, boar, bird) come from its id, so the arms are stable. A realm that broke away bears its parent's charge on a different division. The shape follows the era (round hide shield, kite, heater); the crest follows the government and rank as they are now (feather, coronet, crown, imperial crown, laurel for a republic, radiant star for a theocracy); a fallen realm's arms are grey. Shown in the realm and town panels, the relations table, the realms history, the Ruler panel and realm chooser, and over each capital on the map (in place of the 👑).
+- **Portraits** from what the simulation knows: the family (skin and hair follow the surname), age, the work (helmet and mail by era, priest's hood, scholar's cap, straw hat, apron…), wealth (gold collar or patched cloth), a ruler's crown and ermine; a nose, brows, ears and shading.
+- **The title**: a moving picture behind the menu. With no world loaded it is a backdrop world of its own (seed 777), generated and simulated for its first 30 years while the title is up, a few days a frame; the camera visits its largest towns at the golden hour and the caption names the town under it, with its real people count and year. Back on the title from a game, the same camera goes over the game's own (paused) world and gives the camera back on Continue. The menu sits on the left, over a shade. The light's hour is the picture's alone; reduced motion holds the camera still; `?backdrop=off` turns it off and `?backdrop=<seed>` tries another world.
+- **Loading screen** for a new or loaded world: the steps it runs (shaping the world, reading and restoring a save, building the landscape, preparing the picture), each label being the work under way, with a bar. The world stays paused behind it; a later load overtakes an earlier one.
+- **Minimal interface** (Z, or ▣ in the top bar): the map and the top bar alone. **Full screen** (Shift+F, or ⛶). **Quick picture** (Shift+S): the map as it is, names included, without the interface, at the screen's size.
+
+*Checks:* `npm test` 110/110; determinism hashes unchanged (the simulation was not touched); all ten browser tests pass. The browser test first failed: a loaded world ran two days behind the new loading screen (the save/load round trip changed the tick); the world now waits paused until the screen lifts.
