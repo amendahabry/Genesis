@@ -541,7 +541,8 @@ export class GlRenderer extends Renderer {
       wind.z = 0.3 + 1.1 * smoothstep(0.9, 1.6, rain); // a breeze, a gale in a storm
       this.forest.update(time, this.camera.position, frustum, u.uPxK.value, (u.uGrow.value as THREE.Vector2).x, w.terrainVersion);
     }
-    this.towns.update(time, this.cam);
+    // towns whose people changed are redrawn only near the view (the view's half-diagonal, in tiles, and a margin)
+    this.towns.update(time, this.cam, Math.hypot(this.viewW, this.viewH) / (2 * this.cam.zoom) + 12);
     // everyone where the simulation puts them (positions smoothed once a frame, shared with the 2D layer)
     {
       const m = 2, vb2 = vb;

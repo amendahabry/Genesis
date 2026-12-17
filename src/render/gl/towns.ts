@@ -199,7 +199,14 @@ function styleOf(w: World, s: Settlement): Style {
 /** A building's chimney, workshop forge or hearth: smoke rises where people live and work. */
 export interface Emitter { x: number; y: number; z: number; strength: number }
 
-interface TownMesh { mesh: THREE.Mesh; sig: string; cells: number[]; emitters: Emitter[]; x: number; y: number }
+interface TownMesh { mesh: THREE.Mesh; sig: string; works: string; life: string; stage: number; built: number; cells: number[]; emitters: Emitter[]; x: number; y: number }
+
+/** How often a town is rebuilt when only its people changed (who is home: lit windows, hearth smoke), in ms. */
+const LIFE_EVERY = 15000;
+/** How often a building under construction is redrawn as it rises, in ms. */
+const STAGE_EVERY = 8000;
+/** How soon a building begun or finished appears, near the view and elsewhere, in ms (a growing world builds all the time). */
+const BUILT_EVERY = 5000, BUILT_FAR = 30000;
 
 export class Towns {
   group = new THREE.Group();
@@ -287,29 +294,45 @@ vec3 townShape(vec3 p) {
     if (this.ruinsMesh) this.ruinsMesh.castShadow = on;
   }
 
-  /** What a town's mesh shows: when this changes, it is rebuilt. */
+  /** Who the town belongs to and how it is built (era, realm, capital, land): when this changes, it is rebuilt as soon as the frame budget allows. */
   private sig(s: Settlement) {
     const f = this.w.fById.get(s.faction);
-    const b = s.building;
+    return [
+      f ? eraOf(f.techs) : 0, s.faction, f?.capital === s.id ? 1 : 0, f?.hue ?? 0, this.w.terrainVersion].join('|');
+  }
+  /**
+   * Who lives there and who is home (the households on the lots, lit windows, hearth smoke). It changes with
+   * every birth, death and departure, so a town is redrawn for it at most every LIFE_EVERY, and only near the view.
+   */
+  private life(s: Settlement) {
     let away = 0;
     for (const c of s._res ?? []) if (c.army !== undefined || c.migration !== undefined || c.trip) away++;
-    return [s.buildings.length, b ? `${b.type}${Math.floor((b.progress / Math.max(1, b.need)) * 6)}` : '-', s._res?.length ?? 0, away,
-      f ? eraOf(f.techs) : 0, s.faction, f?.capital === s.id ? f.ruler : -1, f?.hue ?? 0, this.w.terrainVersion].join('|');
+    return `${s._res?.length ?? 0}|${away}`;
   }
+  /** Its buildings (and, in a capital, who rules there): a new one begun or finished, redrawn at most every BUILT_EVERY near the view (BUILT_FAR elsewhere). */
+  private works(s: Settlement) { const f = this.w.fById.get(s.faction); return `${s.buildings.length}|${s.building?.type ?? '-'}|${f?.capital === s.id ? f.ruler : -1}`; }
+  /** How far the building under way has risen (six stages), redrawn at most every STAGE_EVERY. */
+  private stage(s: Settlement) { const b = s.building; return b ? Math.floor((b.progress / Math.max(1, b.need)) * 6) : -1; }
 
   /**
    * Looks for towns whose buildings changed (every second) and rebuilds them, nearest the camera first, within
    * about 6 ms a frame.
    */
-  update(time: number, cam: { x: number; y: number }) {
+  update(time: number, cam: { x: number; y: number }, radius = Infinity) {
     const w = this.w;
     if (time - this.lastScan > 1000) {
       this.lastScan = time;
       const alive = new Set<number>();
+      const now = performance.now();
       for (const s of w.settlements) {
         alive.add(s.id);
         const t = this.towns.get(s.id);
-        if ((!t || t.sig !== this.sig(s)) && !this.dirty.includes(s.id)) this.dirty.push(s.id);
+        const near = () => Math.hypot(s.x - cam.x, s.y - cam.y) < radius;
+        const due = !t || t.sig !== this.sig(s)
+          || (t.works !== this.works(s) && now - t.built > (near() ? BUILT_EVERY : BUILT_FAR))
+          || (now - t.built > STAGE_EVERY && t.stage !== this.stage(s) && near())
+          || (now - t.built > LIFE_EVERY && t.life !== this.life(s) && near());
+        if (due && !this.dirty.includes(s.id)) this.dirty.push(s.id);
       }
       for (const [id, t] of this.towns) if (!alive.has(id)) this.remove(id, t);
       this.dirty = this.dirty.filter((id) => alive.has(id));
@@ -404,7 +427,7 @@ vec3 townShape(vec3 p) {
     mesh.receiveShadow = true;
     mesh.matrixAutoUpdate = false;
     this.group.add(mesh);
-    this.towns.set(s.id, { mesh, sig: this.sig(s), cells, emitters, x: s.x, y: s.y });
+    this.towns.set(s.id, { mesh, sig: this.sig(s), works: this.works(s), life: this.life(s), stage: this.stage(s), built: performance.now(), cells, emitters, x: s.x, y: s.y });
     this.refreshEmitters();
     this.onChange?.(cx - plan.R - 1, cy - plan.R - 1, cx + plan.R + 2, cy + plan.R + 2);
   }

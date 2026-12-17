@@ -953,7 +953,23 @@ The brief asks for a fundamentally better-looking GENESIS: GPU rendering, detail
 - A cinematic title over a real backdrop world simulated live (or the game's own world on return), a loading screen naming its real steps (the world waits paused behind it), the minimal interface (Z), full screen (Shift+F) and a quick picture (Shift+S).
 - Tests: `npm test` 110/110; hashes unchanged; all ten browser tests pass. Details: `docs/GRAPHICS.md`, section 10.
 
+### Milestone 7: measurement (done)
+- `tools/gfx-measure.mjs` measures the real app in Edge, writing the results as JSON:
+  - every preset at four views and three resolutions;
+  - four population sizes, paused and running;
+  - loading times;
+  - memory (JavaScript heap, and GPU memory counted from WebGL allocations).
+- `tools/measure-report.mjs` turns those results into tables. `docs/PERFORMANCE.md` has the method, the tables, the conclusions and the open issues.
+- Fixed, measured before and after:
+  - Town meshes were rebuilt for every birth, death and departure. They are now rate-limited by kind of change: town work per frame fell from 6.7 to 1.5 ms with 10,000 people.
+  - The simulation starved behind slow drawing. Speeds 3 to 5 now keep a share of the frame: 10,000 people went from 2–4 to 9–14 days a second outside the street view.
+- Open: the street view slows after the world has run (cause not found); drawing a 25,000-person world costs about 32 ms of CPU a frame.
+- Tests: `npm test` 110/110; hashes unchanged.
+  - Browser tests: eight passed on the first run; ruler and powers each failed one check and passed on reruns.
+  - The ruler test is already known to miss about one run in three.
+  - The powers test then passed seven more runs. The failing check of its one failure was not captured.
+
 ## Continuation point
-Project Ultra milestones 0 to 6 are done; next is milestone 7, measurement: frame rates (average and 1% low), frame times, simulation throughput, memory and loading at 1080p, 1440p and 4K, for every preset, several zoom levels, paused and running, with 500 to 25,000 citizens (`docs/GRAPHICS.md`, section 3). Performance on integrated GPUs needs work before milestone 7 (sections 6 to 9). GENESIS 3.0: Phases 0 to 6, Ruler Mode depth, the founding-line wording, town view depth, the first steps of each mode, Ruler Mode generals, the spymaster abroad, the director-test failure, the ruler-test spymaster and war sections, the cause of the war-time falls, the self-declared war check and surviving the end of a reign in the ruler test are done. Next, in order:
+Project Ultra milestones 0 to 7 are done. Remaining performance work is listed under open issues in `docs/PERFORMANCE.md`: the street view after the world has run, the CPU cost of drawing large worlds, and the 1% lows while running. GENESIS 3.0: Phases 0 to 6, Ruler Mode depth, the founding-line wording, town view depth, the first steps of each mode, Ruler Mode generals, the spymaster abroad, the director-test failure, the ruler-test spymaster and war sections, the cause of the war-time falls, the self-declared war check and surviving the end of a reign in the ruler test are done. Next, in order:
 1. `tools/ruler-test.mjs`: split and join still miss about 1 run in 3, when no army of six takes the field (a small realm, or a war that ends first).
 2. The old continuation items: diff-based undo; the Web Worker, following the protocol above; removing the unused `chronicleDialog`.

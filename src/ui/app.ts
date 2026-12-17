@@ -1125,7 +1125,10 @@ export class App {
       // left of a frame target after rendering and UI (measured, smoothed), so the
       // picture stays fluid under load; faster speeds accept a lower frame rate.
       const target = this.speed >= 5 ? 40 : this.speed >= 4 ? 30 : 22;
-      const budget = Math.max(3, Math.min(this.speed >= 5 ? 32 : 24, target - this.renderMs - 2));
+      // When drawing alone fills the frame (a slow GPU, a large world), the faster speeds still keep a share of each
+      // frame for the simulation, in proportion to the drawing, so the world keeps moving at a lower frame rate.
+      const share = this.renderMs * (this.speed >= 5 ? 1.2 : this.speed >= 4 ? 0.8 : this.speed >= 3 ? 0.5 : 0.15);
+      const budget = Math.max(3, Math.min(this.speed >= 5 ? 32 : 24, Math.max(share, target - this.renderMs - 2)));
       const s0 = performance.now();
       const n = this.w.advance(Math.floor(this.acc), budget);
       this.simMs = this.simMs * 0.9 + (performance.now() - s0) * 0.1;

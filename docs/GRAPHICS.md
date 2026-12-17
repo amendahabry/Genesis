@@ -348,3 +348,13 @@
 - **Minimal interface** (Z, or ▣ in the top bar): the map and the top bar alone. **Full screen** (Shift+F, or ⛶). **Quick picture** (Shift+S): the map as it is, names included, without the interface, at the screen's size.
 
 *Checks:* `npm test` 110/110; determinism hashes unchanged (the simulation was not touched); all ten browser tests pass. The browser test first failed: a loaded world ran two days behind the new loading screen (the save/load round trip changed the tick); the world now waits paused until the screen lifts.
+
+## 11. Milestone 7: measurement
+
+The full method, the tables and the conclusions are in `docs/PERFORMANCE.md`. In short, measured on the UHD 630:
+- 60 fps at 1080p only with dynamic resolution lowering the rendered resolution (Low at ×0.75, High at its ×0.60 floor). High at full resolution: 31 to 42 fps.
+- No preset reaches 30 fps in every view at 4K. 60 fps at 4K is not achieved on this machine.
+- 500 and 2,500 people run at the 30 days a second asked for. 10,000 people now run at 9 to 14 days a second (2 to 4 before). 25,000 people run at 1 to 3.
+
+Two defects found by measuring were fixed: towns rebuilt for every change of population, and the simulation starved behind slow drawing.
+One remains open: the street view slows after the world has run, by a cause not found.
