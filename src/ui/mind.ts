@@ -15,7 +15,7 @@ import { parseSay, speakerFor, unreachable, type Say, type SayAct } from '../sim
 import type { Applied } from '../sim/mind/record';
 import type { Renderer } from '../render/renderer';
 import { openModal } from './modals';
-import { STANCE, basisList, dayPart, digestHtml, liveStrip, ownIdeas, ownPart, traceOf } from './lives';
+import { STANCE, basisList, dayPart, digestHtml, humanPart, liveStrip, ownIdeas, ownPart, traceOf } from './lives';
 import { citLink, el, esc, portrait } from './dom';
 
 const MOOD_ICON: Record<Emotion, string> = { joy: '🙂', sorrow: '😢', fear: '😨', anger: '😠', wonder: '✨', shame: '😳' };
@@ -96,6 +96,7 @@ export function mindPanel(w: World, id: number, hour?: number): string {
   ${basisList(m.now.basis)}
   <div class="actions">${c && m.awake ? '<button data-act="talk" class="talk-btn">💬 Talk</button>' : ''}${c ? `<button data-act="follow">👁 Follow</button><button data-act="mark" class="${w.ext.bookmarks.includes(id) ? 'on' : ''}" title="People you bookmark can be picked out in the feed of minds">${w.ext.bookmarks.includes(id) ? '★ Bookmarked' : '☆ Bookmark'}</button>` : ''}<button data-mfeed="${id}">💭 Their feed</button></div>
   ${c && m.awake ? dayPart(w, m, c, hour) : ''}
+  ${m.life ? humanPart(w, M, m, c) : ''}
   ${m.life ? ownPart(w, M, m) : ''}
   ${now.length ? sec('Means to', `<ul class="list plans">${now.map((p) => planLine(w, p)).join('')}</ul>`) : ''}
   ${qs.length ? sec('Wonders', `<ul class="list qs">${qs.map((q) => `<li>${TOPIC[q.topic].icon} <i>${esc(q.txt)}</i><div class="small muted">${when(w, q.t)}${q.why ? `, because ${esc(because(q.why))}` : ''}${q.asked.length ? ` · asked ${q.asked.slice(-4).map((x) => who(w, x)).join(', ')}` : ' · has asked no one yet'}</div></li>`).join('')}</ul>`) : ''}

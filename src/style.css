@@ -786,3 +786,6 @@ body.photo-mode #speech, body.title-open #speech, body.town-open #speech, body.g
 .dg:hover { border-color: var(--line-2); }
 .dg b, .dg i, .dg span { display: block; }
 .dg i { margin: 3px 0; color: #e6dfcc; }
+.tbar { display: inline-block; width: 42px; height: 6px; margin: 0 6px 0 2px; vertical-align: middle; border-radius: 3px; background: var(--panel-3); overflow: hidden; }
+.tbar i { display: block; height: 100%; background: #7d93c4; }
+.list.ties li { margin-bottom: 6px; }

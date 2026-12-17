@@ -1075,8 +1075,24 @@ Open:
 2. Trials often do not test the idea they came from.
 3. One thinking community per world.
 
+## The Human Condition (in progress)
+
+Design and measurements: `docs/HUMAN_CONDITION.md`.
+
+- **H1**: what people know and only say (a claim checker over every spoken line, refusal with one retry, testimony
+  kept per listener with how far it is believed, lies from what a person hides); circling talk ended; trials only
+  where the gauge fits the idea; idle minds not asked to think. Who someone is (leanings, attachment, principles,
+  identity) and how experience changes it, with the causes kept. Directional ties with many sides, quarrels,
+  apologies, reconciliation, courtship and marriage, grief. Promises the engine can carry out, kept, failed or
+  broken and judged by what the other can see; secrets known only by being said aloud. Aims with engine-measured
+  progress, next steps that shape free hours, disappointment and giving up. A voice for each person and
+  openers that follow their state. The life card shows all of it, secrets marked as visible only to the observer.
+
+Open: the one-hour regression with the real model on all of this; gatherings of several people; culture; the
+Living Society view (network graph, follow mode, daily report); the 24-hour soak with periodic saves.
+
 ## Continuation point
-Independent Minds: unfounded statements in talk first (above).
+The Human Condition: the one-hour regression run with the real model next (above).
 Project Ultra milestones 0 to 7 and the visual-quality slice V1 are done. Visual quality next, after V1's pictures are reviewed (docs/GRAPHICS.md §13.8): far-tree impostors are done (§13.9); next screen-space AO, KTX2 textures, then the village builder for eras 2 and above. Remaining performance work is listed under open issues in `docs/PERFORMANCE.md`: single simulation steps of 90 to 140 ms in the largest worlds, and the GPU-bound world view at 25,000 people. GENESIS 3.0: Phases 0 to 6, Ruler Mode depth, the founding-line wording, town view depth, the first steps of each mode, Ruler Mode generals, the spymaster abroad, the director-test failure, the ruler-test spymaster and war sections, the cause of the war-time falls, the self-declared war check and surviving the end of a reign in the ruler test are done. Next, in order:
 1. `tools/ruler-test.mjs`: split and join still miss about 1 run in 3, when no army of six takes the field (a small realm, or a war that ends first).
 2. The old continuation items: diff-based undo; the Web Worker, following the protocol above; removing the unused `chronicleDialog`.

@@ -14,7 +14,11 @@ import { isPlayer, menu, planText } from '../sim/mind/intent';
 import { near, present } from '../sim/mind/perceive';
 import { tell } from '../sim/mind/words';
 import { TOPIC } from '../sim/mind/topics';
-import { ACT_TEXT, GAUGE_TEXT, SIGHTS, SIGHT_TEXT, barTrial, gauge } from '../sim/mind/life';
+import { tieText } from '../sim/mind/bonds';
+import { canPromise, pledgesOf, secretText, secretsKnown } from '../sim/mind/pledges';
+import { psyText, voice } from '../sim/mind/psyche';
+import { aimsText } from '../sim/mind/ambitions';
+import { ACT_TEXT, GAUGE_TEXT, SIGHTS, SIGHT_TEXT, barTrial, fits, gauge } from '../sim/mind/life';
 import { LINES, alike, liveTalk, ownOf, surround, type Act, type Offered, type Stance } from '../sim/mind/own';
 import { submit, type Applied, type Incoming } from '../sim/mind/record';
 import { ACTIVITIES, GAUGES, TOPICS, TRAVELLER, VOICE, type Conversation, type Emotion, type Gauge, type Mind, type MindState, type Trial } from '../sim/mind/types';
@@ -53,12 +57,13 @@ Look for what is particular: one thing this person has seen, and something about
 "go_to": whom you want to talk with about it, or "no one".`;
 const TURN = `${HOUSE}
 You are talking with someone face to face. Say "you" to them, never their name as if they were elsewhere. Speak about the matter itself, from your own life. Do not go along with something you have not seen or heard of yourself: say you do not know of it, or ask how they know. Answer what they ask, if you can. Do not repeat what has been said.
-You may agree, doubt it, disagree, say you do not know, ask something back, or turn to another matter that is on your mind.
+You may agree, doubt it, disagree, say you do not know, ask something back, or turn to another matter that is on your mind. You need not answer every question: you may joke, complain, brush it off, say very little, or leave, as you would. Never repeat what you have already said; if there is nothing more, say goodbye your own way.
 "from": the numbers of the things of yours that you draw on.
 "stance": how you take what was just said: "agree", "disagree", "not convinced", "not sure", or "neither" if there is nothing in it to agree or disagree with.
 "say": your words aloud, one or two short sentences.
 "subject": what the talk is now about, in two to four words.
-"leave": true if you have said what you had to say, or have had enough.`;
+"leave": true if you have said what you had to say, or have had enough.
+"promise": if you give your word in what you say, which of the things offered; otherwise "nothing". Say it aloud too.`;
 const AFTER = `${HOUSE}
 A talk is over. You are alone again and think it over.
 "remember": what you will remember of this talk, as "I", in one sentence, with what was actually said.
@@ -87,7 +92,9 @@ function self(w: World, m: Mind, c: Citizen): string {
   const loves = TOPICS.filter((t) => (m.love[t] ?? 0) > 0.45).sort((a, b) => m.love[b]! - m.love[a]!).slice(0, 2).map((t) => TOPIC[t].noun);
   const tech = (f?.techs ?? []).slice(-3).map((id) => TECHS.find((t) => t.id === id)?.name.toLowerCase()).filter(Boolean);
   return `You are ${c.name}, ${c.sex ? 'man' : 'woman'} of ${Math.floor(w.ageOf(c))}, ${trade(c)} in ${w.sById.get(c.home)?.name ?? 'the town'}. ${temperament(c)}. You feel ${FEELING[s.x > 0.12 ? s.e : moodOf(m)]}.`
-    + ` Family here: ${kin.join(', ') || 'none'}.${c.ambition && !c.ambition.done ? ` You want ${AMBITION_TEXT[c.ambition.k as AmbitionKind]}.` : ''}${loves.length ? ` Your thoughts often go to ${loves.join(' and ')}.` : ''}${tech.length ? ` Your people know ${tech.join(', ')}.` : ''}`;
+    + (m.psy ? ` ${psyText(m.psy)}` : '') + (m.aims ? ` ${aimsText(m)}` : '') + (m.mourn ? ` You are grieving for ${nameOf(w, m.mourn.who)}.` : '')
+    + ` ${voice(w, c, m)}`
+    + ` Family here: ${kin.join(', ') || 'none'}.${c.ambition && !c.ambition.done && !m.aims ? ` You want ${AMBITION_TEXT[c.ambition.k as AmbitionKind]}.` : ''}${loves.length ? ` Your thoughts often go to ${loves.join(' and ')}.` : ''}${tech.length ? ` Your people know ${tech.join(', ')}.` : ''}`;
 }
 
 /** A handful of things from one mind, each with its reference: some new, some old, some their own. */
@@ -130,10 +137,11 @@ function choices(w: World, M: MindState, m: Mind, c: Citizen, rnd: () => number,
   }
   return { act, who: O };
 }
-function tests(w: World, m: Mind, c: Citizen, rnd: () => number, O?: number): { by: Map<string, Trial['did']>; on: Map<string, Gauge> } {
+/** Only what the idea speaks of is offered to watch: watching the stores says nothing of the gods. */
+function tests(w: World, m: Mind, c: Citizen, rnd: () => number, O: number | undefined, idea: string): { by: Map<string, Trial['did']>; on: Map<string, Gauge> } {
   const by = new Map<string, Trial['did']>(), on = new Map<string, Gauge>();
-  for (const g of pick([...GAUGES], GAUGES.length, rnd)) if (g !== 'warmth' && barTrial(w, m, c, { did: 'watch', gauge: g, days: 12 }) === undefined) on.set(GAUGE_TEXT[g], g);
-  if (O !== undefined && O > 0) on.set(`how warmly ${nameOf(w, O)} treats me`, 'warmth');
+  for (const g of pick([...GAUGES], GAUGES.length, rnd)) if (g !== 'warmth' && fits(idea, g) && barTrial(w, m, c, { did: 'watch', gauge: g, days: 12 }) === undefined) on.set(GAUGE_TEXT[g], g);
+  if (O !== undefined && O > 0 && fits(idea, 'warmth')) on.set(`how warmly ${nameOf(w, O)} treats me`, 'warmth');
   for (const [d, t] of Object.entries(BY) as [Trial['did'], string][]) if (barTrial(w, m, c, { did: d, gauge: d === 'fallow' ? 'land' : 'body', days: 12 }) === undefined) by.set(t, d);
   if (O !== undefined && O > 0) by.set(`visit ${nameOf(w, O)} every day`, 'visit');
   return { by, on };
@@ -194,6 +202,7 @@ export function museTask(w: World, m: Mind, rnd: () => number): Task<Mused> | un
   };
 }
 function feelFor(w: World, m: Mind, c: Citizen, o: number): string {
+  if (w.ext.mind?.life && m.soc[String(o)]?.aff !== undefined) return tieText(w, m, c, o);
   if (o === c.spouse) return c.sex ? 'your wife' : 'your husband';
   if (c.children.includes(o)) return 'your child';
   if (c.parents.includes(o)) return 'your parent';
@@ -203,11 +212,29 @@ function feelFor(w: World, m: Mind, c: Citizen, o: number): string {
 
 // ─── talking ─────────────────────────────────────────────────────────────────
 const heard = (w: World, v: Conversation, me: number) => v.lines.map((l) => `${l.who === me ? 'You' : person(w, l.who)}: ${l.txt}`).join('\n');
+/** How they begin: not every talk starts the same way. It follows how they feel and what is between them. */
+function opener(w: World, m: Mind, c: Citizen, o: number, rnd: () => number): string {
+  const S = m.soc[String(o)], ways: [string, number][] = [
+    ['Begin: tell them what you saw or think, and ask them something real.', 1],
+    ['Begin with a word about the day or their work, as neighbours do, before you come to it.', 0.8 + c.traits.soc],
+    ['Begin by asking their advice: you are not sure what to make of it.', 0.4 + (1 - (m.psy?.p.esteem ?? 0.5))],
+    ['Begin with a grumble: it has been weighing on you.', (1 - (m.psy?.p.optimism ?? 0.5)) * 1.2 + m.emo.anger],
+    ['Begin lightly, with a joke if one comes to you.', c.traits.cha * 0.9 + m.emo.joy],
+  ];
+  if (m.mourn) ways.push([`You are grieving for ${nameOf(w, m.mourn.who)}; you came for some comfort as much as for the matter.`, 2.5]);
+  if (S?.rift) ways.push([`You have not made up your quarrel about ${S.rift.about}. It shows in how you begin.`, 2]);
+  if (m.emo.joy > 0.5) ways.push(['You are in good spirits, and it shows.', 1.2]);
+  let x = rnd() * ways.reduce((a, b) => a + b[1], 0);
+  for (const [t, v] of ways) { x -= v; if (x <= 0) return t; }
+  return ways[0][0];
+}
+
 /** One person's next line. They know their own mind and what has been said aloud, and nothing of what the other is thinking. */
-export function turnTask(w: World, v: Conversation, who: number, rnd: () => number): Task<Extract<Incoming, { k: 'turn' }>> | undefined {
+/** `warn`: what they were about to say last time with no ground for it; they are told so, once. */
+export function turnTask(w: World, v: Conversation, who: number, rnd: () => number, warn?: string): Task<Extract<Incoming, { k: 'turn' }>> | undefined {
   const M = w.ext.mind!, c = w.cById.get(who), m = mindOf(w, who);
   if (!c || !m) return undefined;
-  let it: Item[] = [], n = 0;
+  let it: Item[] = [], n = 0, offers: string[] = [];
   const others = [v.a, v.b, v.c].filter((x): x is number => x !== undefined && x !== who);
   return {
     build: () => {
@@ -216,12 +243,24 @@ export function turnTask(w: World, v: Conversation, who: number, rnd: () => numb
       const last = v.lines[n - 1], first = n === 0, joins = !([v.a, v.b, v.c] as (number | undefined)[]).includes(who);
       it = items(w, M, m, c, rnd, { who: last?.who ?? others[0], txt: `${v.subj} ${last?.txt ?? v.why}` }, 6);
       const open = first && v.a === who;
-      const scene = open ? `You have gone to ${person(w, v.b)} (${feelFor(w, m, c, v.b)}) because of this thought of yours: “${v.why}” You want to talk about: ${v.subj}. Begin: tell them what you saw or think, and ask them something real.`
+      const scene = open ? `You have gone to ${person(w, v.b)} (${feelFor(w, m, c, v.b)}) because of this thought of yours: “${v.why}” You want to talk about: ${v.subj}. ${opener(w, m, c, v.b, rnd)}`
         : `${joins ? `You are close by and overhear ${others.map((o) => person(w, o)).join(' and ')} talking. You break in.` : `You are talking with ${others.map((o) => `${person(w, o)} (${o > 0 ? feelFor(w, m, c, o) : 'a stranger'})`).join(' and ')}.`}\n\nSaid so far:\n${heard(w, v, who)}\n\nAnswer ${person(w, last.who)}.`;
+      // what is between them, what they keep to themselves, and what they could give their word to
+      const to = others.length === 1 && others[0] > 0 ? others[0] : undefined;
+      const between = to === undefined ? [] : pledgesOf(M, who).filter((p) => (p.by === to || p.to === to) && (p.st === 'open' || w.tick - (p.end ?? 0) < 30)).slice(0, 2)
+        .map((p) => p.by === who ? `You promised to ${p.txt}${p.st === 'open' ? '' : p.st === 'kept' ? ', and did' : p.st === 'failed' ? ', and could not' : ', and did not'}.` : `They promised to ${p.txt.replace(c.name, 'you')}${p.st === 'open' ? '' : p.st === 'kept' ? ', and did' : p.st === 'failed' ? ', and could not' : ', and did not'}.`);
+      const sec = M.life ? secretText(M, who) : undefined;
+      // whether they would lie to keep it: the unkind, the proud and the frightened would sooner deny it
+      const deny = !!sec && m.psy !== undefined && (c.traits.kind < 0.4 || (m.psy.p.esteem > 0.7 && m.psy.p.recognition > 0.6) || m.emo.fear > 0.5);
+      // gossip comes from who they are: the disloyal, or those with a grudge, are tempted to pass on what they were told in confidence
+      const told = M.life && m.psy ? secretsKnown(M, who).find((s) => !others.includes(s.by) && !s.knows.includes(others[0]) && (m.psy!.p.loyalty < 0.4 || (m.soc[String(s.by)]?.resent ?? 0) > 0.4)) : undefined;
+      offers = to !== undefined && M.life && n >= 1 ? canPromise(w, M, m, c, to).map((x) => x.txt).sort(() => rnd() - 0.5).slice(0, 3) : [];
+      const more = [...between, sec ? `Something you have told no one: ${sec}. ${deny ? 'If it comes up, you would sooner deny it than admit it.' : 'Keep it, unless you trust them enough to confide it.'}` : '', told ? `${person(w, told.by)} told you in confidence: ${told.txt.replace(/\bI\b/g, 'they').replace(/\bmy\b/g, 'their')}. You are tempted to pass it on.` : '', offers.length ? `If it fits what is said, you could give your word to: ${offers.join('; ')}. Only if you mean it.` : ''].filter(Boolean).join('\n');
+      const careful = (more ? `\n${more}` : '') + (warn ? `\n\nYou were about to say: ${warn}. But you never saw that or heard it from anyone. Say only what you know; a guess must sound like a guess.` : '');
       return {
         system: TURN, temperature: 0.8, maxTokens: 150,
-        user: `${self(w, m, c)}\n\nWhat you have before you:\n${numbered(it)}\n\n${scene}`,
-        schema: { type: 'object', additionalProperties: false, required: ['from', ...(open ? [] : ['stance']), 'say', 'subject', ...(n >= 3 ? ['leave'] : [])], properties: { from: ids(it, 2), ...(open ? {} : { stance: { enum: Object.keys(TAKES) } }), say: sentence(240), subject: sentence(40), ...(n >= 3 ? { leave: { type: 'boolean' } } : {}) } },
+        user: `${self(w, m, c)}\n\nWhat you have before you:\n${numbered(it)}\n\n${scene}${careful}`,
+        schema: { type: 'object', additionalProperties: false, required: ['from', ...(open ? [] : ['stance']), 'say', 'subject', ...(n >= 3 ? ['leave'] : [])], properties: { from: ids(it, 2), ...(open ? {} : { stance: { enum: Object.keys(TAKES) } }), say: sentence(240), subject: sentence(40), ...(n >= 3 ? { leave: { type: 'boolean' } } : {}), ...(offers.length ? { promise: { enum: ['nothing', ...offers] } } : {}) } },
       };
     },
     read: (j) => {
@@ -230,7 +269,7 @@ export function turnTask(w: World, v: Conversation, who: number, rnd: () => numb
       if (!v.live || v.lines.length !== n) return { no: 'the talk had moved on' };
       const bad = wrong(w, c, txt, str(r.subject)); if (bad) return { no: bad };
       if (v.lines.some((l) => alike(l.txt, txt) > 0.6)) return { no: 'that had been said already' };
-      return { ok: { k: 'turn', conv: v.id, who, txt, refs: refs(r.from, it), stance: TAKES[str(r.stance)] ?? undefined, subj: subject(r.subject) || undefined, end: r.leave === true } };
+      return { ok: { k: 'turn', conv: v.id, who, txt, refs: refs(r.from, it), stance: TAKES[str(r.stance)] ?? undefined, subj: subject(r.subject) || undefined, end: r.leave === true, promise: offers.includes(str(r.promise)) ? str(r.promise) : undefined } };
     },
   };
 }
@@ -276,7 +315,7 @@ export function testTask(w: World, who: number, own: number, rnd: () => number):
   return {
     build: () => {
       if (!w.cById.has(who)) return undefined;
-      O = choices(w, M, m, c, rnd).who; x = tests(w, m, c, rnd, O);
+      O = choices(w, M, m, c, rnd).who; x = tests(w, m, c, rnd, O, o.txt);
       if (!x.by.size || !x.on.size) return undefined;
       return {
         system: TEST, temperature: 0.3, maxTokens: 110,
@@ -295,7 +334,7 @@ export function testTask(w: World, who: number, own: number, rnd: () => number):
 
 // ─── the director ────────────────────────────────────────────────────────────
 export interface Note { t: number; what: 'muse' | 'open' | 'turn' | 'after' | 'try' | 'close'; who: number; ok: boolean; why?: string; barred?: string; conv?: number; made?: number[]; act?: Act; ms?: number }
-interface Talk { v: Conversation; misses: number; due: number[]; busy: boolean; asked: boolean }
+interface Talk { v: Conversation; misses: number; due: number[]; busy: boolean; asked: boolean; warn?: string; warned?: number }
 
 /**
  * Chooses whose mind the model serves next: a talk under way first, then those who came
@@ -348,14 +387,20 @@ export class Cognition {
       if (outside && who === v.a) return; // it is the player's turn
       const j = !outside ? this.intruder(t) : undefined;
       if (j !== undefined) who = j;
-      const task = turnTask(w, v, who, this.rnd);
+      const task = turnTask(w, v, who, this.rnd, t.warned === v.lines.length ? t.warn : undefined);
       if (!task) { this.end(t, 'one of them was gone'); return; }
       t.busy = true;
       const near = this.watch.has(v.a) || this.watch.has(v.b);
       const miss = (why: string) => { t.busy = false; this.fail('turn', who, why, v.id); if (v.live && ++t.misses >= 3) this.end(t, 'the words ran out'); };
       this.service.ask({
         kind: outside ? 'player' : near ? 'followed' : 'talk', fresh: true, ...task,
-        done: (r) => this.ready.push(() => { const a = this.put({ ...r, h: this.hour() }, 'turn', who, v.id); if (a.ok) { t.busy = false; t.misses = 0; } else { t.busy = false; if (v.live && ++t.misses >= 3) this.end(t, 'the words ran out'); } }),
+        done: (r) => this.ready.push(() => {
+          const a = this.put({ ...r, h: this.hour() }, 'turn', who, v.id), said = /had no ground to say “(.*)”/.exec(a.why ?? '');
+          t.busy = false;
+          if (a.ok) t.misses = 0;
+          else if (said && t.warned !== v.lines.length) { t.warn = said[1]; t.warned = v.lines.length; } // told so, they try once more
+          else if (v.live && ++t.misses >= 3) this.end(t, 'the words ran out');
+        }),
         lapse: (why) => this.ready.push(() => miss(why)),
       });
       return;
@@ -394,6 +439,7 @@ export class Cognition {
       if (!s || !present(w, c, s)) continue;
       const since = w.tick - (this.last.get(m.id) ?? w.tick - 8);
       const fresh = m.ep.reduce((a, e) => Math.max(a, w.tick - e.t <= since && e.k !== 'talk' ? e.w : 0), 0);
+      if (fresh < 0.15 && since < 12 && !this.watch.has(m.id)) continue; // nothing new has happened to them: no new thought is worth asking for
       const v = since / 6 + (since > 0 ? fresh : 0) + c.traits.cur * 0.4 + this.rnd() * 0.5 + (this.watch.has(m.id) ? 1.5 : 0) - (since < 1 ? 3 : 0);
       if (v > bv) { bv = v; best = m; }
     }

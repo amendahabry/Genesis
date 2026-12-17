@@ -6,6 +6,8 @@
 // them. Experiments of their own are run here too: one thing done, one thing gauged, a
 // fair reckoning at the end. All of it works with no language model.
 
+import { bond } from './bonds';
+import { aimWeight } from './ambitions';
 import { clamp } from '../../core/util';
 import type { World } from '../world';
 import type { Citizen } from '../types';
@@ -41,10 +43,12 @@ export function layDay(w: World, M: MindState, m: Mind, c: Citizen): Slot[] {
   const trial = m.trials?.find((x) => x.st === 'doing' && x.did !== 'watch' && x.did !== 'fallow');
   const pick = (not: Set<Activity>): Activity => {
     const ws = ACTIVITIES.filter((a) => !not.has(a)).map((a) => {
-      let v = L.hab[a];
+      let v = L.hab[a] * aimWeight(m, a);
       if (a === 'family' && !kin.length) v = 0;
       if (a === 'rest') v *= ill ? 4 : c.health < 0.6 ? 1.8 : 1;
-      if (a === 'visit') v *= m.emo.sorrow > 0.3 || m.emo.joy > 0.5 ? 1.5 : 1;
+      if (a === 'visit') v *= (m.emo.sorrow > 0.3 || m.emo.joy > 0.5 ? 1.5 : 1) * (0.6 + (m.psy?.p.belong ?? 0.4));
+      // grief keeps a person at home, at prayer and with their thoughts
+      if (m.mourn) v *= a === 'reflect' || a === 'pray' || a === 'family' ? 2 : a === 'visit' || a === 'wander' ? 0.5 : 1;
       if (a === 'pray') v *= 1 + m.emo.fear * 1.5;
       if (a === 'wander') v *= ill || w.seasonIdx === 3 ? 0.4 : 1;
       if ((a === 'work' || a === 'practice') && !works) v = 0;
@@ -55,8 +59,10 @@ export function layDay(w: World, M: MindState, m: Mind, c: Citizen): Slot[] {
   const visitee = (): number | undefined => {
     if (trial?.did === 'visit' && trial.who !== undefined) return trial.who;
     if (L.to !== undefined && (L.toUntil ?? 0) > w.tick && w.cById.get(L.to)?.home === c.home) return L.to;
-    const opts = (s?._res ?? []).filter((o) => o.id !== c.id && !kin.includes(o.id) && (c.rel.get(o.id) ?? 0) > 0);
-    return opts.length ? dice(M, (r) => r.weighted(opts, (o) => 5 + (c.rel.get(o.id) ?? 0)))?.id : undefined;
+    // no one goes to see someone they are not speaking to; the one they are courting, they go to see often
+    const S = (o: number) => m.soc[String(o)], near = (o: number) => (S(o)?.st === 'courting' || S(o)?.st === 'drawn' ? 40 : S(o)?.st === 'close' ? 15 : 0) + Math.max(0, (S(o)?.aff ?? 0) * 20);
+    const opts = (s?._res ?? []).filter((o) => o.id !== c.id && !kin.includes(o.id) && (c.rel.get(o.id) ?? 0) > 0 && S(o.id)?.st !== 'estranged');
+    return opts.length ? dice(M, (r) => r.weighted(opts, (o) => 5 + (c.rel.get(o.id) ?? 0) + near(o.id)))?.id : undefined;
   };
   const put = (h: number, a: Activity) => {
     const who = a === 'visit' ? visitee() : undefined;
@@ -156,6 +162,21 @@ function neighbours(w: World, c: Citizen, g: Gauge): number | undefined {
 }
 
 /** Why this person cannot run this trial, or undefined if they can. */
+/** What an idea must speak of for watching each thing to say anything about it. */
+export const GAUGE_WORDS: Record<Gauge, RegExp> = {
+  land: /\b(land|lands|field|fields|soil|earth|ground|crops?|harvest|grain|corn|wheat|seeds?|roots?|plough|plow|stalks?|tired)\b/i,
+  price: /\b(price|prices|cost|costs|dear|cheap|market|buy|sell|coins?|silver|trade|pay)\b/i,
+  stores: /\b(stores?|storehouses?|granar\w*|barns?|grain|corn|food|kept|keep|hoard\w*|hid\w*|rot\w*|spoil\w*|saved?)\b/i,
+  sick: /\b(sick\w*|ill|illness|fever|plague|cough|disease|health|healthy|heal\w*|dying)\b/i,
+  belly: /\b(eat|eats|ate|hunger|hungry|food|bread|meal|belly|bellies|fed|feed|starv\w*)\b/i,
+  body: /\b(strong|strength|weak|tired|back|body|bones|health|healthy|rest|sleep|work too)\b/i,
+  spirits: /\b(lifts?|lifted|cheer\w*|mood|weary|happy|glad|sad|sorrow|spirits?|heart|joy|grief|lonely|peace|calm|angry|worry|afraid|fear)\b/i,
+  skill: /\b(skill\w*|craft|trade|hands|tools?|learn\w*|practi\w*|better at|master)\b/i,
+  warmth: /\b(friend\w*|love|like|trust|warm\w*|kind|neighbou?rs?|treat\w*|share\w*|give|gives|help\w*)\b/i,
+};
+/** Whether watching this could say anything about the idea: it must speak of what is watched. */
+export const fits = (idea: string, g: Gauge) => GAUGE_WORDS[g].test(idea);
+
 export function barTrial(w: World, m: Mind, c: Citizen, x: Pick<Trial, 'did' | 'gauge' | 'who' | 'days'>): string | undefined {
   if (!Number.isInteger(x.days) || x.days < 5 || x.days > 40) return 'a trial takes from 5 to 40 days';
   if ((m.trials ?? []).filter((t) => t.st === 'doing').length >= 2) return 'they are already trying other things';
@@ -212,6 +233,8 @@ export function give(w: World, M: MindState, m: Mind, c: Citizen, who: number | 
   think(w, M, m, 'result', `I gave ${o.name} ${g}.`);
   const om = mindOf(w, o.id);
   if (om) { trustMove(w, om, c.id, 0.08); feel(om, 'joy', 0.15); remember(w, M, om, { k: 'event', txt: `${c.name} gave me ${what === 'food' ? 'food' : 'coins'} without my asking`, v: 0.5, w: 0.6, who: [c.id] }); }
+  bond(w, M, m, c, o.id, 'gave', `I gave ${o.name} ${g}`, conv);
+  if (om) bond(w, M, om, o, c.id, 'given', `${c.name} gave me ${what === 'food' ? 'food' : 'coins'} when I needed it`, conv);
   void why;
   return undefined;
 }

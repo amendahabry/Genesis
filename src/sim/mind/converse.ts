@@ -8,6 +8,7 @@ import { clamp } from '../../core/util';
 import type { World } from '../world';
 import { DAYS_PER_YEAR, type Citizen } from '../types';
 import { adjustRel } from '../citizens';
+import { bond } from './bonds';
 import { AMBITION_TEXT, PROF_SKILL, type AmbitionKind } from '../persona';
 import { buildBlocked } from '../economy';
 import { HYP, TOPIC, leaning } from './topics';
@@ -101,6 +102,7 @@ const news: Scene = (T, x) => {
     hold(w, a.m, truth, 0.8, 'told', B.id);
     const wrong = know(a.m, l.id); if (wrong) wrong.c *= 0.3;
     trustMove(w, b.m, A.id, -0.06); feel(a.m, 'shame', 0.2);
+    bond(w, M, b.m, B, A.id, 'caught-out', `${A.name} told it wrong, and I was there`, T.id);
     T.note(a, 'belief', `${A.name} was set right by ${B.name}, who had been there`, l.id);
     T.sig += 0.2; M.n.changed++;
     return;
@@ -120,10 +122,12 @@ const news: Scene = (T, x) => {
     if ((B.rel.get(bad) ?? 0) > 40 || kinWord(B, w.cById.get(bad) ?? B)) {
       T.say(b, 'defend', phrase(M, 'defend', [`Not ${bn}. I know ${bn}.`, `You should be careful what you say of ${bn} to me.`]));
       adjustRel(B, A.id, -8); trustMove(w, b.m, A.id, -0.05); feel(b.m, 'anger', 0.15);
+      bond(w, M, b.m, B, A.id, 'colder', `${A.name} spoke ill of ${bn} to me`, T.id);
       T.note(b, 'rel', `${B.name} took ${bn}’s part`);
     } else {
       T.say(b, 'shock', phrase(M, 'shock', [`${bn}? And I have shared bread with ${bn}.`, `Then I know what ${bn} is, now.`, `I will remember that when ${bn} next wants something.`]));
       adjustRel(B, bad, -Math.round(10 + 14 * c1 * Math.abs(l.v))); trustMove(w, b.m, bad, -0.1 * c1);
+      if (c1 > 0.5) bond(w, M, b.m, B, bad, 'colder', `I heard what ${bn} did: ${tell(l)}`, T.id);
       T.note(b, 'rel', `${B.name} thinks worse of ${bn}`, bad); T.sig += 0.2;
     }
   } else if (l.v < -0.3) {

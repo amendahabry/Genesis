@@ -94,7 +94,16 @@ export interface Intention {
   end?: number;
 }
 
-export interface Social { trust: number; n: number; last: number; conv?: number; said: string[] }
+export interface Social {
+  trust: number; n: number; last: number; conv?: number; said: string[];
+  // how one person feels about another, in a world lived day by day (bonds.ts); each 0..1 but affection, -1..1
+  aff?: number; resp?: number; attr?: number; loyal?: number; fear?: number; resent?: number; jeal?: number; dep?: number;
+  met?: number; // when they first came to know each other
+  st?: import('./bonds').BondKind; stT?: number; // what they are to each other, and since when
+  rift?: { t: number; about: string; conv?: number }; // a quarrel not made up
+  gone?: number; // when they died, and were mourned
+  log?: { t: number; k: string; why: string; conv?: number }[]; // what made it so
+}
 
 export interface Reflection { t: number; txt: string; by: 'rules' | 'model'; from: number[] }
 
@@ -129,7 +138,18 @@ export interface Mind {
   // independent minds (absent in worlds without daily lives)
   life?: Life; views?: Stand[]; asks?: number[]; trials?: Trial[];
   trace?: [lore: number, t: number, c: number][]; // how far each common belief was held, whenever it moved
+  heard?: Heard[]; // what others have told them happened or is so, and how far they believe it
+  psy?: import('./psyche').Psyche; // who they are, and how that has changed
+  mourn?: { who: number; t: number; until: number }; // grieving someone
+  aims?: import('./ambitions').Aim[]; // what they want from life, and what became of it
 }
+
+/**
+ * Something one person told another as so. It is held as the listener's belief only: `c` is how
+ * far they believe it (from their trust in the speaker and whether it was said as seen with their
+ * own eyes), `vs` what they themselves saw that says otherwise. The world never reads it.
+ */
+export interface Heard { id: number; t: number; txt: string; from: number; conv?: number; k: import('./claims').ClaimKind; c: number; vs?: string; on?: number }
 
 // ─── independent minds: what people think up for themselves ─────────────────
 /** What a thought rests on: something in this very mind, or something in front of it that day, as it read then. */
@@ -164,7 +184,8 @@ export interface Life {
 
 export const CONV_KINDS = ['question', 'news', 'gossip', 'idea', 'dispute', 'teaching', 'worry', 'dream', 'deal', 'report', 'mending', 'tale', 'smalltalk', 'player', 'own'] as const;
 export type ConvKind = (typeof CONV_KINDS)[number];
-export interface Line { who: number; act: string; txt: string; basis?: Basis[]; h?: number }
+/** `cl`: each sentence and what kind of claim it was (claims.ts), for lines that were checked. `nov`: the share of its words new to the talk. */
+export interface Line { who: number; act: string; txt: string; basis?: Basis[]; h?: number; cl?: [string, import('./claims').ClaimKind][]; nov?: number }
 export interface Outcome { who: number; k: 'belief' | 'rel' | 'feeling' | 'intent' | 'question' | 'skill' | 'news' | 'trade'; txt: string; ref?: number }
 export interface Conversation {
   id: number; t: number; set: number; a: number; b: number; kind: ConvKind; topic: Topic;
@@ -218,6 +239,9 @@ export interface MindState {
   split: string[]; // quarrels of belief already recorded
   own?: Own[]; // views and questions people have thought up, with how they spread
   life?: boolean; // daily lives and independent minds are on
+  pledges?: import('./pledges').Pledge[]; // promises made between people, and what became of them
+  secrets?: import('./pledges').Secret[]; // what people keep to themselves, and who else knows
+  meets?: { a: number; b: number; t: number; at: string }[]; // arranged meetings that took place
   n: { convs: number; changed: number; learned: number; asked: number; plans: number; kept: number; trials: number; insights: number };
   _by?: Map<number, Mind>;
   _lore?: Map<number, Lore>;

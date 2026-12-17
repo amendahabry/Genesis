@@ -13,6 +13,7 @@ import { PROF_SKILL } from '../persona';
 import { HYP, TOPIC, leaning } from './topics';
 import { CAP, GROUND, answer, dice, feel, hold, holds, know, loreOf, nameOf, newLore, openPlans, pass, phrase, remember, settle, social, standsOut, think, trustMove } from './mind';
 import { adopt, finish, type Wish } from './intent';
+import { bond } from './bonds';
 import { agreeLine, capital, claim, doubtLine, ground, stop } from './words';
 import type { Belief, ConvKind, Conversation, Intention, Line, Lore, Mind, MindState, Outcome, Question, Topic } from './types';
 
@@ -202,6 +203,12 @@ export class Talk {
     const { w, a, b } = this;
     adjustRel(a.c, b.c.id, d); adjustRel(b.c, a.c.id, d);
     trustMove(w, a.m, b.c.id, d / 130); trustMove(w, b.m, a.c.id, d / 130);
+    // in a world of lives, what passed between them is part of what they are to each other
+    if (this.M.life) for (const [x, y] of [[a, b], [b, a]] as const) {
+      const about = TOPIC[this.topic]?.noun ?? 'what was said', S = x.m.soc[String(y.c.id)];
+      const k = d <= -8 ? 'quarrel' : d < -1 ? 'colder' : d >= 20 ? (S?.rift ? 'reconciled' : 'warmer') : d >= 8 ? 'warmer' : undefined;
+      if (k) bond(w, this.M, x.m, x.c, y.c.id, k, k === 'quarrel' ? about : k === 'reconciled' ? `${y.c.name} and I made peace` : d > 0 ? `we talked of ${about}` : `we fell out over ${about}`, this.id);
+    }
     if (Math.abs(d) >= 3) this.note(a, 'rel', d > 0 ? `${a.c.name} and ${b.c.name} grew closer` : `${a.c.name} and ${b.c.name} parted on worse terms`);
   }
   plan(s: Side, x: Wish): Intention | undefined {

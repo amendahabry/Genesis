@@ -124,7 +124,7 @@ test('a trial of their own is run by the world, judged fairly, and moves the vie
     assert.ok(bad.ok); assert.match(bad.barred!, /no idea of their own/);
     const r = submit(w, { k: 'muse', who: c.id, thought: 'I could find out whether walking lifts me.', refs: [ep(m)], view: { txt: `A walk at dusk lifts whoever takes it, and ${c.name} most of all.`, subj: 'walking at dusk' }, act: { k: 'trial', did: 'wander', gauge: 'spirits', expect: 'more', days: 12 } });
     assert.equal(r.barred, undefined);
-    assert.match(submit(w, { k: 'try', who: c.id, own: r.made![0], act: { k: 'trial', did: 'watch', gauge: 'price', expect: 'more', days: 12 } }).why!, /already finding that out/);
+    assert.match(submit(w, { k: 'try', who: c.id, own: r.made![0], act: { k: 'trial', did: 'watch', gauge: 'spirits', expect: 'more', days: 12 } }).why!, /already finding that out/);
     assert.equal(gauge(w, c, 'spirits', {}), c.happy);
   }
   assert.match(submit(w, { k: 'muse', who: here(w)[0].id, thought: 'And for years on end.', refs: ['n:season'], act: { k: 'trial', did: 'pray', gauge: 'body', expect: 'more', days: 900 } }).barred!, /5 to 40/);

@@ -1,0 +1,11 @@
+{
+  "about": "Hand labels for six talks of the Independent Minds hour (test-output/llm/hour.json, seed 11): for each line, 1 if it states something specific the speaker had no grounds for, else 0. Made by reading, before the claim checker existed.",
+  "labels": {
+    "1303": [0, 1, 0, 1, 1, 1, 1, 1, 0, 1],
+    "1484": [1, 1, 1, 1, 1, 1, 1, 0, 1, 1],
+    "1611": [1, 1, 0, 1, 0, 0, 0, 0, 0, 0],
+    "1803": [0, 1, 0, 0, 0, 0, 1, 0],
+    "2016": [1, 0, 0, 0, 0],
+    "2193": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+  }
+}

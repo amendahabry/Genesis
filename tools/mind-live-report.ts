@@ -1,7 +1,9 @@
 // Read what an unattended run recorded and say what happened in it.
 //   npx tsx tools/mind-live-report.ts <live.json> [out.md] [--talks 8]
+import type { Pledge, Secret } from '../src/sim/mind/pledges';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { alike } from '../src/sim/mind/own';
+import { GAUGE_WORDS } from '../src/sim/mind/life';
 import { worth } from '../src/ui/lives';
 import type { Note } from '../src/ai/cognition';
 import type { Conversation, Mind, Own } from '../src/sim/mind/types';
@@ -11,7 +13,7 @@ const i = a.indexOf('--talks'), N = i >= 0 ? +a.splice(i, 2)[1] : 8;
 type Saved = Conversation & { names: Record<string, string> };
 const r = JSON.parse(readFileSync(a[0], 'utf8')) as {
   model: string; seconds: number; day: number; start: number; now: number; town: string; notes: Note[]; convs: Saved[]; own?: Own[]; usage: { ramMB: number; gpuMB: number; cpuS: number; load: number }[];
-  minds: (Mind & { name: string; prof?: string; rel: [number, number][] })[]; start_: { rel: [number, [number, number][]][]; n: Record<string, number> }; n: Record<string, number>; stats: Record<string, number>; stepMs?: number; replay?: { applied: number; refused: number; same: boolean };
+  minds: (Mind & { name: string; prof?: string; rel: [number, number][] })[]; pledges?: Pledge[]; secrets?: Secret[]; feed?: { t: number; who: number; txt: string }[]; start_: { rel: [number, [number, number][]][]; n: Record<string, number> }; n: Record<string, number>; stats: Record<string, number>; stepMs?: number; replay?: { applied: number; refused: number; same: boolean };
 };
 const out: string[] = [], p = (s = '') => out.push(s);
 const ok = (k: Note['what']) => r.notes.filter((n) => n.what === k && n.ok), bad = r.notes.filter((n) => !n.ok);
@@ -48,6 +50,29 @@ p(`| Actions refused | ${acts.length - done.length + r.notes.filter((n) => n.wha
 p(`| Trials | ${trials.length} begun, ${trials.filter((x) => x.t.st === 'done').length} judged: ${trials.filter((x) => x.t.st === 'done' && x.t.got === x.t.expect).length} as expected, ${trials.filter((x) => x.t.st === 'done' && x.t.got !== x.t.expect).length} not |`);
 p(`| Intentions (all sources) | ${plans.length}: ${tally(plans.map((x) => x.st)).map(([k, n]) => `${k} ${n}`).join(', ')} |`);
 p(`| Relationships among them that moved by more than 5 of 100 | ${warmer} warmer, ${colder} colder |`);
+const unf = r.notes.filter((n) => !n.ok && /no ground to say/.test(n.why ?? '')), again2 = unf.filter((n) => r.notes.some((x) => x.ok && x.what === 'turn' && x.who === n.who && x.conv === n.conv && x.t === n.t && r.notes.indexOf(x) > r.notes.indexOf(n))).length;
+const CK = tally(lines.flatMap((l) => (l.cl ?? []).map((x) => x[1])));
+const stale = lines.filter((l, k) => k > 0 && l.nov !== undefined && l.nov < 0.25).length, circled = talks.filter((v) => /same ground/.test(v.fin ?? '')).length;
+const fitT = trials.filter(({ t }) => { const o = own.find((x) => x.id === t.own); return o && GAUGE_WORDS[t.gauge].test(o.txt); }).length;
+const heardN = r.minds.reduce((a, m) => a + (m.heard?.length ?? 0), 0), doubted = r.minds.reduce((a, m) => a + (m.heard?.filter((h) => h.vs).length ?? 0), 0);
+p(`| Lines refused as unfounded | ${unf.length}; ${again2} times the speaker then said something they had grounds for |`);
+p(`| What the spoken sentences were | ${CK.map(([k, n]) => `${k} ${n}`).join(', ') || 'not recorded'} |`);
+p(`| Lines adding almost nothing new | ${stale} of ${L.length} (${((stale / Math.max(1, L.length)) * 100).toFixed(1)}%); ${circled} talks ended for going over the same ground |`);
+p(`| Trials watching what their idea speaks of | ${fitT} of ${trials.length} |`);
+// the human condition: ties, promises, secrets, lies, aims, grief
+const TL = r.minds.flatMap((m) => Object.entries(m.soc).flatMap(([o, S]) => (S.log ?? []).filter((x) => x.t >= r.start).map((x) => ({ m, o: +o, x }))));
+const ST = tally(r.minds.flatMap((m) => Object.values(m.soc).map((S) => S.st).filter((x): x is NonNullable<typeof x> => !!x)));
+const PL = (r.pledges ?? []).filter((x) => x.t >= r.start || (x.end ?? 0) >= r.start), SE = r.secrets ?? [];
+const AM = r.minds.flatMap((m) => m.aims ?? []);
+const lies = lines.filter((l) => (l.cl ?? []).some((x) => x[1] === 'lie')).length;
+p(`| What changed between people | ${tally(TL.map((t) => t.x.k)).map(([k, n]) => `${k} ${n}`).join(', ') || 'nothing recorded'} |`);
+p(`| What people are to each other at the end | ${ST.map(([k, n]) => `${k} ${n}`).join(', ') || 'none'} |`);
+p(`| Promises | ${PL.length} made or due; ${tally(PL.map((x) => `${x.k} ${x.st}`)).map(([k, n]) => `${k} ${n}`).join(', ') || 'none'} |`);
+p(`| Secrets | ${SE.length} kept (${tally(SE.map((s) => s.k)).map(([k, n]) => `${k} ${n}`).join(', ')}); ${SE.filter((s) => s.knows.length && s.k !== 'debt').length} confided to someone, ${SE.filter((s) => s.spread?.length).length} passed on, ${SE.filter((s) => s.found !== undefined).length} found out |`);
+p(`| Lies told | ${lies} lines, each a denial of something the speaker hides |`);
+p(`| Aims | ${tally(AM.map((a) => `${a.k} ${a.st}`)).slice(0, 12).map(([k, n]) => `${k} ${n}`).join(', ')} |`);
+p(`| Changed in themselves | ${r.minds.reduce((a, m) => a + (m.psy?.log.filter((s) => s.t >= r.start).length ?? 0), 0)} shifts, each with the experiences behind it |`);
+p(`| Things heard as so, kept as testimony | ${heardN}, ${doubted} of them doubted by someone who saw otherwise |`);
 p(`| Repeated dialogue | ${same} lines word for word, ${again} close to an earlier line (${((again / Math.max(1, L.length)) * 100).toFixed(1)}%). The engine refuses near-repeats within a talk by the same likeness test, so this does not count talk that goes round in circles in new words |`);
 p(`| Time for one answer | ${(['muse', 'turn', 'after', 'try'] as const).map((k) => { const x = r.notes.filter((n) => n.what === k).map((n) => (n.ms ?? 0) / 1000); return `${k} ${pc(x, 0.5).toFixed(1)} s (95% under ${pc(x, 0.95).toFixed(1)})`; }).join(', ')} |`);
 p(`| Model use | ${r.stats.calls} calls, ${r.stats.inTokens} tokens read, ${r.stats.outTokens} written, ${r.stats.failed} failed |`);

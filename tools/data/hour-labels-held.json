@@ -1,0 +1,11 @@
+{
+  "about": "Held-out hand labels: six other talks of the same hour (every third, starting from the third), labelled by reading before the claim checker was run on them. 1 = states something specific the speaker had no evident grounds for. Several are judgment calls (a quoted saying, a claim about one's own store).",
+  "labels": {
+    "1382": [0, 1, 0, 0, 0, 0, 0, 0, 0, 0],
+    "1521": [0, 1, 0, 1, 0, 1],
+    "1676": [0, 0, 0, 1, 0, 1, 1],
+    "1896": [1, 1, 1, 0, 0, 0, 0, 0, 0, 0],
+    "2048": [1, 0, 0, 0, 1],
+    "2380": [1, 0, 0, 0, 0, 0, 0, 0]
+  }
+}

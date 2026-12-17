@@ -12,10 +12,13 @@ import type { Citizen } from '../types';
 import { adjustRel } from '../citizens';
 import { adopt, isPlayer, menu } from './intent';
 import { HYP, TOPIC } from './topics';
-import { CAP, conceive, feel, fullName, know, loreOf, mindOf, nameOf, remember, social, think, trustMove } from './mind';
+import { CAP, conceive, feel, fullName, know, loreOf, mindOf, nameOf, remember, social, think, trustMove, trustOf } from './mind';
 import { near, present } from './perceive';
 import { tell } from './words';
-import { SIGHTS, barTrial, gauge, give, goAndSee, sway, trialText, turnHabit, type Sight } from './life';
+import { REPORTS, contradicts, judge, sources, unfounded } from './claims';
+import { bond, talkBonds } from './bonds';
+import { canPromise, promise, secretSaid, secretText } from './pledges';
+import { GAUGE_TEXT, SIGHTS, barTrial, fits, gauge, give, goAndSee, sway, trialText, turnHabit, type Sight } from './life';
 import { ACTIVITIES, EMOTIONS, GAUGES, TOPICS, TRAVELLER, VOICE, type Activity, type Basis, type Conversation, type Emotion, type IntentKind, type Mind, type MindState, type Own, type Topic, type Trial } from './types';
 
 export type Act =
@@ -31,7 +34,7 @@ export type OwnRecord =
   | { k: 'life'; on: boolean }
   | { k: 'muse'; who: number; thought: string; refs: string[]; feel?: Emotion; ask?: Offered; view?: Offered; act?: Act }
   | { k: 'open'; a: number; b: number; why: string; subj: string; refs: string[]; h?: number }
-  | { k: 'turn'; conv: number; who: number; txt: string; refs: string[]; stance?: Stance; subj?: string; end?: boolean; h?: number }
+  | { k: 'turn'; conv: number; who: number; txt: string; refs: string[]; stance?: Stance; subj?: string; end?: boolean; h?: number; promise?: string }
   | { k: 'try'; who: number; own: number; act: Act }
   | { k: 'close'; conv: number; why: string }
   | { k: 'after'; conv: number; who: number; mem: string; warm: number; ask?: Offered; view?: Offered; sway?: { ref: string; up: boolean }; act?: Act };
@@ -56,6 +59,16 @@ export function alike(a: string, b: string): number {
   let n = 0; for (const x of A) if (B.has(x)) n++;
   return n / (A.size + B.size - n);
 }
+/** The share of a line's words that nobody in the talk had said yet: little means going over the same ground. */
+export function novelty(v: Conversation, txt: string): number {
+  const A = stems(txt), seen = new Set<string>();
+  for (const l of v.lines) for (const x of stems(l.txt)) seen.add(x);
+  if (!A.size) return 0;
+  let n = 0; for (const x of A) if (!seen.has(x)) n++;
+  return n / A.size;
+}
+export const STALE = 0.25;
+
 /** The idea or question in the written catalogue that says the same thing, if one does. */
 export function inCatalogue(txt: string, ask: boolean): string | undefined {
   if (ask) { for (const t of TOPICS) for (const q of TOPIC[t].q) if (alike(q, txt) >= 0.5) return t; return undefined; }
@@ -213,6 +226,8 @@ export function enact(w: World, M: MindState, P: Body, a: Act, why: string, own:
   const x = { did: a.did, gauge: a.gauge, who, days: Math.round(Number(a.days)) };
   const bad = barTrial(w, m, c, x);
   if (bad) return bad;
+  const idea = ownOf(M, own)?.txt ?? '';
+  if (!fits(idea, a.gauge)) return `watching ${GAUGE_TEXT[a.gauge]} would not show whether ${low(idea)}`;
   if (m.trials?.some((t) => t.own === own && (t.st === 'doing' || w.tick - t.t < 40))) return 'they are already finding that out, or have lately';
   const t: Trial = { id: M.next++, own, t: w.tick, ...x, expect: a.expect, st: 'doing', why, conv, obs: [], town: [], tile: a.did === 'fallow' || a.gauge === 'land' ? c.workTile : undefined };
   (m.trials ??= []).push(t);
@@ -311,14 +326,26 @@ function turn(w: World, M: MindState, r: Extract<OwnRecord, { k: 'turn' }>): Don
   if (!outside && !P) return no('no such mind');
   const joins = !inTalk(v).includes(r.who);
   if (joins && (v.c !== undefined || !P || P.c.home !== v.set || liveTalk(M, r.who) || !present(w, P.c, w.sById.get(v.set)!))) return no('they are not part of this talk');
-  let basis: Basis[] = [];
+  let basis: Basis[] = [], cl: ReturnType<typeof judge> = [];
   if (P) {
     const bad = groundless(w, M, P.m, P.c, txt, v); if (bad) return no(`${P.c.name} ${bad}`);
+    cl = judge(w, M, P.m, P.c, txt, v, (o) => trustOf(w, P.m, o), M.life ? secretText(M, r.who) : undefined);
+    const u = unfounded(cl); if (u) return no(`${P.c.name} had no ground to say “${clipTo(u.s, 70)}”`);
     basis = basisOf(w, M, P, r.refs, v);
   }
   if (joins) { v.c = r.who; v.out.push({ who: r.who, k: 'news', txt: `${P!.c.name} overheard, and joined in` }); }
   const stance = r.stance && STANCES.includes(r.stance) ? r.stance : undefined;
-  v.lines.push({ who: r.who, act: stance ?? (txt.endsWith('?') ? 'ask' : 'say'), txt, basis: basis.length ? basis : undefined, h: typeof r.h === 'number' ? clamp(r.h, 0, 24) : undefined });
+  const nov = Math.round(novelty(v, txt) * 100) / 100;
+  const line = { nov, who: r.who, act: stance ?? (txt.endsWith('?') ? 'ask' : 'say'), txt, basis: basis.length ? basis : undefined, h: typeof r.h === 'number' ? clamp(r.h, 0, 24) : undefined, cl: cl.length ? cl.map((x): [string, typeof x.k] => [x.s, x.k]) : undefined };
+  v.lines.push(line);
+  hear(w, M, v, line);
+  if (P && M.life) {
+    secretSaid(w, M, v, r.who, txt);
+    // a promise made aloud, one of those the engine offered: anything else is only words
+    const to = inTalk(v).find((x) => x !== r.who && x > 0), want = clean(r.promise, 120);
+    const o = to !== undefined && want ? canPromise(w, M, P.m, P.c, to).find((x) => alike(x.txt, want) > 0.6) : undefined;
+    if (o) { const p = promise(w, M, P.c, o.p, v.id); if (typeof p !== 'string') v.out.push({ who: r.who, k: 'intent', txt: `${P.c.name} promised to ${p.txt}` }); }
+  }
   v.last = w.tick;
   const subj = clean(r.subj, 60);
   if (subj && alike(subj, v.subj ?? '') < 0.3 && topicFor(subj) !== v.topic) { v.out.push({ who: r.who, k: 'news', txt: `The talk turned to ${low(subj)}` }); v.subj = subj; v.topic = topicFor(subj); v.sig = Math.min(1, v.sig + 0.1); }
@@ -337,10 +364,15 @@ function turn(w: World, M: MindState, r: Extract<OwnRecord, { k: 'turn' }>): Don
       const d = stance === 'agree' ? 0.25 : stance === 'doubt' ? -0.15 : stance === 'disagree' ? -0.3 : 0;
       for (const b of prev.basis ?? []) if (d && b.ref[0] === 'v' && P.m.views?.some((z) => z.i === +b.ref.slice(1))) sway(w, M, P.m, +b.ref.slice(1), d, d > 0 ? `${nameOf(w, prev.who)} persuaded me` : `I did not believe ${nameOf(w, prev.who)}`, 'told', prev.who, v.id);
       trustMove(w, P.m, prev.who, stance === 'agree' ? 0.015 : stance === 'disagree' ? -0.015 : 0);
+      // the one answered feels it: taken up, or spoken against
+      const Q = bodyOf(w, prev.who);
+      if (Q && (stance === 'agree' || stance === 'disagree')) bond(w, M, Q.m, Q.c, r.who, stance === 'agree' ? 'agreed' : 'disagreed', `${P.c.name} ${stance === 'agree' ? 'agreed with me' : 'spoke against me'} about ${low(v.subj ?? 'it')}`, v.id);
       if (d < 0) v.sig = Math.min(1, v.sig + 0.12);
     }
   }
-  if (r.end === true || v.lines.length >= LINES) shut(w, M, v, r.end === true ? `${nameOf(w, r.who)} ended it` : 'there was no more to say');
+  // two lines running that add nothing: they are going round in circles, and the talk ends
+  const stale = v.lines.length >= 4 && nov < STALE && (v.lines[v.lines.length - 2].nov ?? 1) < STALE;
+  if (r.end === true || v.lines.length >= LINES || stale) shut(w, M, v, r.end === true ? `${nameOf(w, r.who)} ended it` : stale ? 'they were going over the same ground' : 'there was no more to say');
   return { ok: true, conv: v };
 }
 
@@ -355,7 +387,7 @@ function after(w: World, M: MindState, r: Extract<OwnRecord, { k: 'after' }>): D
   (v.after ??= []).push(r.who);
   const warm = clamp(Math.round(Number(r.warm) || 0), -2, 2), others = inTalk(v).filter((x) => x !== r.who);
   remember(w, M, P.m, { k: 'talk', txt: mem, v: warm * 0.25, w: 0.35 + Math.abs(warm) * 0.12 + v.sig * 0.2, who: others, topic: v.topic, conv: v.id });
-  if (warm) for (const o of others) { if (o > 0) adjustRel(P.c, o, warm * 4); trustMove(w, P.m, o, warm * 0.03); v.out.push({ who: r.who, k: 'rel', txt: `${P.c.name} thinks ${warm > 0 ? 'better' : 'less'} of ${nameOf(w, o)}` }); }
+  if (warm) for (const o of others) { if (o > 0) { adjustRel(P.c, o, warm * 4); bond(w, M, P.m, P.c, o, warm > 0 ? 'warmer' : 'colder', clipTo(mem, 80), v.id); } trustMove(w, P.m, o, warm * 0.03); v.out.push({ who: r.who, k: 'rel', txt: `${P.c.name} thinks ${warm > 0 ? 'better' : 'less'} of ${nameOf(w, o)}` }); }
   if (warm) feel(P.m, warm < 0 ? 'anger' : 'joy', Math.abs(warm) * 0.06);
   if (r.sway && typeof r.sway.ref === 'string') {
     const id = +r.sway.ref.slice(1), up = r.sway.up === true, word = `${P.c.name} is ${up ? 'surer' : 'less sure'} that `;
@@ -374,15 +406,45 @@ function after(w: World, M: MindState, r: Extract<OwnRecord, { k: 'after' }>): D
   return { ok: true, conv: v, barred, made: [ask, view].filter((x): x is number => x !== undefined) };
 }
 
+/** What was said as so is heard by the others in the talk, each believing it as far as they trust the one who said it. */
+function hear(w: World, M: MindState, v: Conversation, line: Conversation['lines'][number]) {
+  if (!line.cl || line.who <= 0) return;
+  const said = nameOf(w, line.who);
+  for (const l of inTalk(v)) {
+    const Q = l === line.who ? undefined : bodyOf(w, l);
+    if (!Q) continue;
+    const src = sources(w, M, Q.m, Q.c, undefined, (o) => trustOf(w, Q.m, o)), H = (Q.m.heard ??= []);
+    for (const [s, k] of line.cl) {
+      if (!REPORTS.includes(k)) continue;
+      const trust = trustOf(w, Q.m, line.who), vs = contradicts(src, s);
+      // a lie sounds like something lived through: the listener cannot tell, unless they know better
+      let c = clamp(trust * 0.8 + (k === 'seen' || k === 'lived' || k === 'lie' ? 0.15 : k === 'rumor' ? -0.15 : 0), 0.05, 0.95);
+      if (vs) {
+        // they know better: they saw it otherwise with their own eyes
+        c = Math.min(c, 0.12);
+        trustMove(w, Q.m, line.who, -0.04);
+        bond(w, M, Q.m, Q.c, line.who, 'caught-out', `${said} told me ${low(clipTo(s, 60))}, which I know is not so`, v.id);
+        remember(w, M, Q.m, { k: 'talk', txt: `${said} told me ${low(s)}, but I know otherwise: ${low(vs.txt)}`, v: -0.15, w: 0.4, who: [line.who], conv: v.id });
+        v.out.push({ who: l, k: 'rel', txt: `${Q.c.name} knew otherwise, and trusts ${said} less` });
+      }
+      const old = H.find((h) => alike(h.txt, s) > 0.7);
+      if (old) { if (!vs && old.from !== line.who) old.c = clamp(old.c + (1 - old.c) * c * 0.5, 0.05, 0.95); continue; } // heard from a second mouth
+      H.push({ id: M.next++, t: w.tick, txt: s, from: line.who, conv: v.id, k, c, vs: vs?.ref });
+      if (H.length > 40) H.shift();
+    }
+  }
+}
+
 /** A talk is over. Both have met and spoken, whatever they go on to make of it. */
 export function shut(w: World, _M: MindState, v: Conversation, why: string) {
   v.live = false; v.fin = why;
+  talkBonds(w, _M, v);
   const P = inTalk(v);
   for (const id of P) {
     const m = mindOf(w, id), c = w.cById.get(id);
     if (!m || !c) continue;
     m.spoke = w.tick;
-    if (v.lines.length > 1) for (const o of P) if (o !== id) { const S = social(w, m, o); S.n++; S.last = w.tick; S.conv = v.id; if (o > 0) adjustRel(c, o, 1); }
+    if (v.lines.length > 1) for (const o of P) if (o !== id) { const S = social(w, m, o); S.n++; S.last = w.tick; S.conv = v.id; if (o > 0) { adjustRel(c, o, 1); bond(w, _M, m, c, o, 'talked', 'we talked', v.id); } }
   }
 }
 

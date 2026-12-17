@@ -11,6 +11,9 @@ import { talkDay } from './converse';
 import { culture, letters, reflect } from './culture';
 import { liveDay } from './life';
 import { tidy } from './own';
+import { bondsDay } from './bonds';
+import { findSecrets, pledgeDay } from './pledges';
+import { aimsDay } from './ambitions';
 import type { MindState } from './types';
 
 const DEAD_KEPT = 24;
@@ -44,9 +47,9 @@ export function mindTick(w: World) {
     if (!isPlayer(w, c)) { keepOff(w, m, c); pursue(w, M, m, c); }
     reflect(w, M, m, c);
     letters(w, M, m, c);
-    if (M.life) liveDay(w, M, m, c);
+    if (M.life) { liveDay(w, M, m, c); bondsDay(w, M, m, c); aimsDay(w, M, m, c); if ((w.tick + m.id) % 30 === 0) findSecrets(w, M, m, c); }
   }
-  if (M.life) tidy(w, M);
+  if (M.life) { tidy(w, M); pledgeDay(w, M); }
   talkDay(w, M);
   if (w.tick % 10 === 0) culture(w, M);
   if (w.tick % 15 === 0) { fill(w, M); bury(w, M); }

@@ -12,6 +12,10 @@ import { loreOf, nameOf } from '../sim/mind/mind';
 import { capital } from '../sim/mind/words';
 import type { Activity, Basis, Conversation, Mind, MindState, Slot, Trial } from '../sim/mind/types';
 import { citLink, esc } from './dom';
+import { bondsOf } from '../sim/mind/bonds';
+import { psyOf, psyText, shiftsText } from '../sim/mind/psyche';
+import { AIM_TEXT, stepOf } from '../sim/mind/ambitions';
+import { pledgesOf, secretsKnown, secretsOf } from '../sim/mind/pledges';
 
 /**
  * At the live pace a day is played through. Most of it is spent on the waking hours:
@@ -138,4 +142,28 @@ export class Aloud {
     if (this.said.size > 60) this.said.delete(this.said.keys().next().value!);
   }
   stop() { this.said.clear(); if (typeof speechSynthesis !== 'undefined') speechSynthesis.cancel(); }
+}
+
+// ─── the human condition: who they are, what they want, what they are to others ──
+const BOND_WORD: Record<string, string> = { friend: 'friend', close: 'close friend', rival: 'rival', estranged: 'not speaking', drawn: 'drawn to them', courting: 'courting', spurned: 'turned away' };
+const EV_WORD: Record<string, string> = { warmer: '＋', colder: '－', quarrel: '⚡ quarrel', apology: 'apology', reconciled: '🤝 made up', given: '🎁 was given', gave: 'gave', 'kept-word': '✔ kept their word', 'broke-word': '✘ broke their word', 'let-down': 'let down', 'spilled-secret': '🗝 told my secret', confided: '🗝 confided', 'caught-out': '✘ caught in a falsehood', agreed: 'agreed', disagreed: 'spoke against', drawn: '♡', wed: '💍 wed', envied: 'jealous', helped: 'helped', threatened: 'threatened' };
+const bar = (v: number, lo = 0) => `<span class="tbar" title="${Math.round(v * 100)}"><i style="width:${Math.round(((v - lo) / (1 - lo)) * 100)}%"></i></span>`;
+export function humanPart(w: World, M: MindState, m: Mind, c: Citizen | undefined): string {
+  const P = psyOf(m);
+  if (!P) return '';
+  const changed = shiftsText(P, 4);
+  const who = sec('Who they are', `<p>${esc(capital(P.identity))}.</p>${psyText(P, true) ? `<p class="small">${esc(c?.name ?? 'They')} ${esc(psyText(P, true))}</p>` : ''}
+    ${m.mourn ? `<p class="small">🕯️ Grieving for ${name(w, m.mourn.who)} since ${ago(w, m.mourn.t)}.</p>` : ''}
+    ${changed.length ? `<p class="small muted">How they have changed</p><ul class="list small">${changed.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}`);
+  const aims = (m.aims ?? []).slice().sort((a, b) => (a.st === 'held' ? 0 : 1) - (b.st === 'held' ? 0 : 1) || b.t - a.t).slice(0, 5);
+  const want = aims.length ? sec('What they want from life', `<ul class="list">${aims.map((a) => `<li class="${a.st === 'held' ? '' : 'no'}"><div>${a.st === 'done' ? '★' : a.st === 'given up' ? '✕' : '◇'} ${esc(capital(AIM_TEXT[a.k]))} ${a.st === 'held' ? bar(a.prog) : ''}</div><div class="small muted">${a.st === 'held' ? `next: ${esc(stepOf(a.k)[0])}; ${a.checks.length ? a.checks[a.checks.length - 1].felt === 'hope' ? 'going well' : 'no nearer lately' : 'just begun'}` : `${a.st}${a.out ? `: ${esc(a.out)}` : ''}, ${ago(w, a.end ?? a.t)}`}</div></li>`).join('')}</ul>`) : '';
+  const ties = c ? bondsOf(w, m).slice(0, 8) : [];
+  const tie = ties.length ? sec('What others are to them', `<ul class="list ties">${ties.map(({ o, S }) => `<li><div>${name(w, o)}${S.st ? ` · <b>${BOND_WORD[S.st] ?? S.st}</b>` : ''}${S.gone !== undefined ? ' · dead' : ''}</div>
+      <div class="small muted">fond ${bar(S.aff ?? 0, -1)} trust ${bar(S.trust)}${(S.resent ?? 0) > 0.2 ? ` resentment ${bar(S.resent ?? 0)}` : ''}${(S.attr ?? 0) > 0.2 ? ` drawn ${bar(S.attr ?? 0)}` : ''}${S.rift ? ` · unresolved quarrel about ${esc(S.rift.about)}` : ''}</div>
+      ${(S.log ?? []).length ? `<details class="small"><summary class="muted">why</summary><ul class="list">${S.log!.slice(-5).reverse().map((x) => `<li>${EV_WORD[x.k] ?? x.k} <span class="muted">${ago(w, x.t)}</span> ${esc(x.why)}</li>`).join('')}</ul></details>` : ''}</li>`).join('')}</ul>`) : '';
+  const pl = pledgesOf(M, m.id).slice(0, 6);
+  const word = pl.length ? sec('Promises', `<ul class="list small">${pl.map((p) => `<li class="${p.st === 'open' ? '' : 'no'}">${p.st === 'open' ? '◇' : p.st === 'kept' ? '✔' : p.st === 'failed' ? '…' : p.st === 'broken' ? '✘' : '–'} ${p.by === m.id ? 'Promised to' : `${name(w, p.by)} promised to`} ${esc(p.txt)}${p.st === 'open' ? ` <span class="muted">due ${p.due - w.tick <= 0 ? 'today' : `in ${p.due - w.tick} days`}</span>` : ` <span class="muted">${esc(p.out ?? p.st)}</span>`}</li>`).join('')}</ul>`) : '';
+  const S2 = secretsOf(M, m.id), K = secretsKnown(M, m.id);
+  const hid = S2.length || K.length ? sec('Kept to themselves <span class="muted small">(only you can see this)</span>', `<ul class="list small">${S2.map((s) => `<li>🗝 ${esc(s.txt)}${s.knows.length ? ` <span class="muted">· known to ${s.knows.map((k) => name(w, k)).join(', ')}</span>` : ''}${s.found !== undefined ? ' <span class="muted">· they found out it was told</span>' : ''}</li>`).join('')}${K.map((s) => `<li>👂 Knows, from ${name(w, s.by)}: ${esc(s.txt.replace(/\bI\b/g, nameOf(w, s.by)))}</li>`).join('')}</ul>`) : '';
+  return who + want + tie + word + hid;
 }
