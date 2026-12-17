@@ -3,6 +3,7 @@
 // it and someone else gets the same land, peoples and, until either of you
 // intervenes, the same history. Format (all fields required, '.'-separated):
 //   G1.<name>.<seed base36>.<W>x<H>.<tribes>.<sea×100>.<fert×100>.<dis×100>.<plague×100>.<aggr×100>.<climate×100>.<era>.<pop×100>
+// A world whose people think carries one more field: how many minds wake in its first town.
 
 import type { WorldSettings } from './types';
 
@@ -11,7 +12,7 @@ const num = (v: number) => String(Math.round(v * 100));
 export function encodeWorldCode(s: WorldSettings): string {
   const name = encodeURIComponent(s.name).replace(/\./g, '%2E');
   return ['G1', name, (s.seed >>> 0).toString(36), `${s.width}x${s.height}`, s.tribes, num(s.seaLevel), num(s.fertility), num(s.disasterRate), num(s.plagueRate),
-    num(s.aggression ?? 1), num(s.climate ?? 0), s.startEra ?? 0, num(s.startPop ?? 1)].join('.');
+    num(s.aggression ?? 1), num(s.climate ?? 0), s.startEra ?? 0, num(s.startPop ?? 1), ...(s.minds ? [s.minds] : [])].join('.');
 }
 
 const inRange = (v: number, lo: number, hi: number) => Number.isFinite(v) && v >= lo && v <= hi;
@@ -19,7 +20,7 @@ const inRange = (v: number, lo: number, hi: number) => Number.isFinite(v) && v >
 /** Parse a world code; returns null (never throws) if it is not a valid code. */
 export function decodeWorldCode(code: string): WorldSettings | null {
   const p = code.trim().split('.');
-  if (p.length !== 13 || p[0] !== 'G1') return null;
+  if ((p.length !== 13 && p.length !== 14) || p[0] !== 'G1') return null;
   let name: string;
   try { name = decodeURIComponent(p[1]).slice(0, 24); } catch { return null; }
   const seed = parseInt(p[2], 36);
@@ -33,6 +34,7 @@ export function decodeWorldCode(code: string): WorldSettings | null {
     && inRange(s.seaLevel, -0.3, 0.3) && inRange(s.fertility, 0.3, 2) && inRange(s.disasterRate, 0, 5) && inRange(s.plagueRate, 0, 5)
     && inRange(s.aggression!, 0, 3) && inRange(s.climate!, -1, 1) && Number.isInteger(s.startEra) && inRange(s.startEra!, 0, 2) && inRange(s.startPop!, 0.3, 3);
   if (!ok) return null;
+  if (p.length === 14) { const m = Number(p[13]); if (!Number.isInteger(m) || !inRange(m, 2, 30)) return null; s.minds = m; }
   // classic values are stored as absent, so a code reproduces exactly the world that made it
   if (s.aggression === 1) delete s.aggression;
   if (s.climate === 0) delete s.climate;

@@ -19,6 +19,7 @@ import { environmentTick } from './environment';
 import { recordStats } from './stats';
 import { economyTick, book, closeLedger } from './finance';
 import { emptyBudget } from './budget';
+import { awakenWorld, mindTick } from './mind/tick';
 
 export interface VisualFx { kind: 'meteor' | 'battle' | 'found' | 'plague' | 'bless' | 'fire' | 'quake' | 'flood' | 'revolt' | 'birth' | 'drought' | 'rain'; x: number; y: number; t: number; r?: number; }
 
@@ -571,6 +572,9 @@ export class World {
 
     // 6. stats and economic accounting
     if (t % DAYS_PER_SEASON === 0) { recordStats(this); economyTick(this); }
+
+    // 7. the minds of one community, where they have been woken (no cost and no effect elsewhere)
+    if (this.ext.mind) mindTick(this);
   }
 }
 
@@ -700,5 +704,6 @@ export function createWorld(settings: WorldSettings): World {
   }
   w.log('discovery', 5, `The world of ${settings.name} awakens. ${placed.length} peoples take their first steps.`);
   recordStats(w);
+  if (settings.minds) awakenWorld(w, settings.minds);
   return w;
 }
