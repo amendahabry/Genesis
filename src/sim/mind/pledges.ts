@@ -41,6 +41,7 @@ function already(M: MindState, by: number, to: number, k: PledgeKind, conv?: num
   const L = M.pledges ?? [];
   if (L.some((x) => x.by === by && x.to === to && x.k === k && (x.st === 'open' || (conv !== undefined && x.conv === conv)))) return 'they have already promised that';
   if (k === 'lend' && L.some((x) => x.k === 'repay' && x.by === to && x.to === by && x.st === 'open')) return 'they are still owed from the last loan';
+  if (k === 'lend' && L.some((x) => x.k === 'repay' && x.by === by && x.to === to && x.st === 'open')) return 'they owe this very person';
   return undefined;
 }
 
@@ -96,23 +97,42 @@ export function promise(w: World, M: MindState, c: Citizen, p: Omit<Pledge, 'id'
 const dayName = (w: World, t: number) => (t - w.tick <= 1 ? 'tomorrow' : t - w.tick < 8 ? 'in a few days' : t - w.tick < 40 ? 'next season' : 'next year');
 
 /** The promises falling due today: kept, broken, or let slip for want of the means. */
+/** Whether one person can and will keep a promise today. Decided once a day for each promise. */
+interface Decision { comes: boolean; cannot?: string; hard: boolean }
+function decide(w: World, M: MindState, p: Pledge, c: Citizen, oc: Citizen): Decision {
+  const m = mindOf(w, p.by), s = w.sById.get(c.home);
+  // can they?
+  const cannot = !s || !present(w, c, s) || c.home !== oc.home ? 'was away' : c.disease || c.health < 0.3 ? 'was sick' : c.jailUntil > w.tick ? 'was locked up'
+    : p.k === 'repay' && (p.what === 'food' ? c.food < p.n! : c.wealth < p.n!) ? 'had nothing to pay with' : undefined;
+  // will they?
+  const P = m ? psyche(w, M, m, c).p : undefined, S = m ? tie(w, m, c, p.to) : undefined;
+  const honour = m ? m.val.honour : 0.5, hard = p.k === 'repay' && (p.what === 'food' ? c.food < p.n! + 4 : c.wealth < p.n! + 10);
+  const will = clamp(0.55 + (P?.loyalty ?? 0.5) * 0.3 + honour * 0.2 + (S?.aff ?? 0) * 0.2 - (S?.resent ?? 0) * 0.4 - (hard ? 0.25 : 0), 0.05, 0.98);
+  return { comes: !cannot && dice(M, (r) => r.chance(will)), cannot, hard };
+}
+
+/** The promises falling due today: kept, broken, or let slip for want of the means. */
 export function pledgeDay(w: World, M: MindState) {
-  for (const p of M.pledges ?? []) {
+  const L = M.pledges ?? [], decided = new Map<number, Decision>();
+  const of = (p: Pledge, c: Citizen, oc: Citizen) => { let d = decided.get(p.id); if (!d) decided.set(p.id, (d = decide(w, M, p, c, oc))); return d; };
+  for (const p of L) {
     if (p.st !== 'open' || p.due > w.tick) continue;
     if (p.k === 'keep') { p.st = 'kept'; p.end = w.tick; p.out = 'kept it to themselves'; continue; }
     const c = w.cById.get(p.by), oc = w.cById.get(p.to), m = mindOf(w, p.by), om = mindOf(w, p.to);
     if (!c || !oc) { p.st = 'released'; p.end = w.tick; p.out = !c ? 'they died first' : 'the other died first'; continue; }
-    const s = w.sById.get(c.home);
-    // can they?
-    const cannot = !s || !present(w, c, s) || c.home !== oc.home ? 'was away' : c.disease || c.health < 0.3 ? 'was sick' : c.jailUntil > w.tick ? 'was locked up'
-      : p.k === 'repay' && (p.what === 'food' ? c.food < p.n! : c.wealth < p.n!) ? 'had nothing to pay with' : undefined;
-    // will they?
-    const P = m ? psyche(w, M, m, c).p : undefined, S = m ? tie(w, m, c, p.to) : undefined;
-    const honour = m ? m.val.honour : 0.5, hard = p.k === 'repay' && (p.what === 'food' ? c.food < p.n! + 4 : c.wealth < p.n! + 10);
-    const will = clamp(0.55 + (P?.loyalty ?? 0.5) * 0.3 + honour * 0.2 + (S?.aff ?? 0) * 0.2 - (S?.resent ?? 0) * 0.4 - (hard ? 0.25 : 0), 0.05, 0.98);
-    if (!cannot && dice(M, (r) => r.chance(will))) keep(w, M, p, c, oc, m, om);
-    else if (cannot) fail(w, M, p, c, oc, m, om, cannot);
-    else breakIt(w, M, p, c, oc, m, om, hard);
+    const d = of(p, c, oc);
+    // two who each promised to meet the other: if neither came, neither was let down by the other
+    const twin = p.k === 'meet' || p.k === 'share' ? L.find((x) => x !== p && x.k === p.k && x.by === p.to && x.to === p.by && x.due === p.due && x.st === 'open') : undefined;
+    if (twin && !d.comes && !of(twin, oc, c).comes) {
+      const at = p.at?.replace(/^(to pray at |down to |to )/, '') ?? 'where we said';
+      for (const x of [p, twin]) { x.st = 'released'; x.end = w.tick; x.out = 'neither of them came'; }
+      if (m) remember(w, M, m, { k: 'event', txt: `Neither ${oc.name} nor I went to ${at} as we had said`, v: -0.05, w: 0.3, who: [oc.id] });
+      if (om) remember(w, M, om, { k: 'event', txt: `Neither ${c.name} nor I went to ${at} as we had said`, v: -0.05, w: 0.3, who: [c.id] });
+      continue;
+    }
+    if (d.comes) keep(w, M, p, c, oc, m, om);
+    else if (d.cannot) fail(w, M, p, c, oc, m, om, d.cannot);
+    else breakIt(w, M, p, c, oc, m, om, d.hard);
   }
   // a secret told on reaches its owner in time
   for (const s of M.secrets ?? []) for (const [from, to, t] of s.spread ?? []) {

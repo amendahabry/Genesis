@@ -97,6 +97,8 @@ export function selfImage(w: World, m: Mind, c: Citizen): string {
 export function experience(w: World, M: MindState, m: Mind, c: Citizen, k: Experience, why: string, ep = -1): Shift[] {
   if (!M.life) return [];
   const P = psyche(w, M, m, c), list = (P.marks[k] ??= []);
+  // the same kind of thing again within days is one occasion, not a pattern
+  if (list.length && w.tick - list[list.length - 1][0] < 10) return [];
   list.push([w.tick, ep, why]);
   while (list.length && w.tick - list[0][0] > WINDOW) list.shift();
   if (list.length > 6) list.shift();

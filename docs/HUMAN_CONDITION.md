@@ -300,6 +300,25 @@ What the hour showed, and what was changed after it (not yet measured with the m
   offers are a person's own, general "when" statements are opinions. Agreement with the
   hand labels is unchanged by these (0.77 / 0.85 tuned, 0.69 / 0.69 held out).
 
+### Reading the hour's lives (`tools/life-stories.ts test-output/llm/h1.json 4 --from 240`)
+
+The life stories of the four busiest people in the hour, and four talks read in full,
+showed what the counts did not:
+
+- Two people each "caught the other in a falsehood" about the stores, when each had
+  only seen them at a different time. Something that changes (stores, prices, sickness,
+  the land) is no longer contradicted by what someone saw of it more than twelve days
+  before, and the report says "knew better than what they were told", not "caught".
+- People "changed" three times in six days from a run of kept promises. The same kind
+  of experience within ten days is now one occasion.
+- Two who promised to meet each other, neither of whom came, each felt betrayed by the
+  other. Such promises are now decided together; if neither came, neither is let down.
+- Someone who had just borrowed ten coins promised to lend ten back to the lender (the
+  model chose the wrong offer). No loan is offered to someone one owes.
+- The talks are plausible, with disagreement, arrangements made in passing and a third
+  person joining, but nearly all of them circle the town's stores and food, which is
+  what these people see most of.
+
 ### Without a model (`tools/human-probe.ts 720 <seed>`)
 
 Two years of a lives world on rules alone, seeds 11 and 5, after tuning so that

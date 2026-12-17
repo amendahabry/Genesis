@@ -30,14 +30,14 @@ export type ClaimKind = (typeof CLAIM_KINDS)[number];
 export interface Claim { s: string; k: ClaimKind; ref?: string; from?: number; fit: number }
 
 /** A thing in someone's mind a claim could rest on. `fade`: how far the memory has faded, 0 fresh .. 1 nearly gone. */
-export interface Source { ref: string; txt: string; k: 'seen' | 'lived' | 'told' | 'rumor' | 'own' | 'idea' | 'heard-guess'; from?: number; fade: number }
+export interface Source { ref: string; txt: string; k: 'seen' | 'lived' | 'told' | 'rumor' | 'own' | 'idea' | 'heard-guess'; from?: number; fade: number; age?: number }
 
 /** Everything in one mind that something said could rest on, each with how it was come by. */
 export function sources(w: World, M: MindState, m: Mind, c: Citizen, conv?: Conversation, trust: (id: number) => number = () => 0.5): Source[] {
   const out: Source[] = [];
   for (const e of m.ep) {
     const k = e.k === 'talk' ? 'told' : e.k === 'thought' ? 'own' : e.k === 'deed' ? 'lived' : e.k === 'trial' ? 'seen' : e.who.includes(c.id) ? 'lived' : 'seen';
-    out.push({ ref: `e${e.id}`, txt: e.txt, k, from: e.k === 'talk' ? e.who[0] : undefined, fade: Math.max(0, Math.min(1, 1 - e.w / 0.6)) });
+    out.push({ ref: `e${e.id}`, txt: e.txt, k, from: e.k === 'talk' ? e.who[0] : undefined, fade: Math.max(0, Math.min(1, 1 - e.w / 0.6)), age: w.tick - e.t });
   }
   for (const b of m.know) {
     const l = loreOf(M, b.i);
@@ -195,7 +195,9 @@ export function contradicts(src: Source[], claim: string): Source | undefined {
   // when the speaker speaks of themselves, what the listener knows of their own body, purse and home says nothing of it
   const self = /\b(I|my|me|mine|I['’]m)\b/.test(claim);
   const mine = (x: Source) => /^n:(purse|larder|body|home|land)/.test(x.ref) || (x.ref[0] === 'e' && /\bmy (own )?(house|home|hut|store|larder|shelves|purse|coins|field|land|body|back|belly|family)\b/i.test(x.txt));
-  return src.find((x) => (x.k === 'seen' || x.k === 'lived') && !(self && mine(x)) && share(x.txt) >= 0.5 && polarity(x.txt) !== polarity(claim));
+  // stores, prices, sickness and the land change: what they saw of them weeks ago says nothing against news of today
+  const changes = /\b(store|stores|food|grain|price|prices|sick|sickness|ill|field|land|soil|larder|market)\b/i.test(claim);
+  return src.find((x) => (x.k === 'seen' || x.k === 'lived') && !(changes && (x.age ?? 0) > 12) && !(self && mine(x)) && share(x.txt) >= 0.5 && polarity(x.txt) !== polarity(claim));
 }
 /** Claims worth keeping when heard: what someone says happened or is so, as opposed to guesses and opinions. */
 export const REPORTS: ClaimKind[] = ['seen', 'lived', 'told', 'rumor', 'misremembered', 'lie'];

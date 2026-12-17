@@ -15,7 +15,7 @@ export const theirs = (s: string) => s.replace(/\bmy\b/g, 'their').replace(/\bme
 export interface Story { t: number; who: number[]; k: string; txt: string; weight: number; ev: string; conv?: number }
 
 const PAIR: Record<string, [number, (a: string, b: string, why: string) => string]> = {
-  quarrel: [3, (a, b, why) => `${a} and ${b} quarrelled over ${why}.`],
+  quarrel: [3, (a, b, why) => `${a} and ${b} quarrelled over ${why.replace(/^[A-Z](?=[a-z])/, (x) => x.toLowerCase())}.`],
   reconciled: [3, (a, b) => `${a} and ${b} made up.`],
   apology: [2, (a, b) => `${b} said sorry to ${a}.`],
   'broke-word': [4, (a, b, why) => `${a} feels betrayed: ${why}.`],
@@ -23,8 +23,8 @@ const PAIR: Record<string, [number, (a: string, b: string, why: string) => strin
   'kept-word': [1.5, (a, b) => `${b} kept their word to ${a}.`],
   'spilled-secret': [4, (a, b, why) => `${a} found out that ${why.replace(/^\S+ /, `${b} `)}.`],
   confided: [2, (a, b) => `${b} confided in ${a}.`],
-  'caught-out': [2.5, (a, b, why) => `${a} caught ${b} in a falsehood: ${why}.`],
-  given: [2, (a, b, why) => `${why.replace(/^\S+ gave me/, `${b} gave ${a}`)}.`],
+  'caught-out': [2.5, (a, b, why) => `${a} knew better than what ${b} told them: ${why.replace(/, which I know is not so$/, '')}.`],
+  given: [2, (a, b, why) => `${why.replace(/^\S+ gave me/, `${b} gave ${a}`).replace(/\bI\b/g, 'they')}.`],
   wed: [5, (a, b) => `${a} married ${b}.`],
   envied: [2, (a, _b, why) => `${a} is jealous: ${why}.`],
   colder: [1, (a, b, why) => `${a} thinks less of ${b}: ${why}.`],

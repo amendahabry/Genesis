@@ -340,6 +340,8 @@ test('the same promise is not made twice in one talk, and no second loan while t
   const lend = () => canPromise(w, M, a, ca, b.id, 99).find((x) => x.p.k === 'lend' && x.p.what === 'coins');
   assert.ok(typeof promise(w, M, ca, lend()!.p, 99) !== 'string');
   assert.equal(lend(), undefined, 'not offered again');
+  const cb2 = w.cById.get(b.id)!; cb2.wealth = 200;
+  assert.equal(canPromise(w, M, b, cb2, a.id, 99).find((x) => x.p.k === 'lend'), undefined, 'nor to lend back to the one they owe');
   const help = canPromise(w, M, a, ca, b.id, 99).find((x) => x.p.k === 'help')!;
   const p = promise(w, M, ca, help.p, 99) as Exclude<ReturnType<typeof promise>, string>;
   p.st = 'kept';
@@ -376,4 +378,18 @@ test('a quarrel left long enough, in a patient person, becomes a reason to go an
   const r = submit(w, { k: 'open', a: x!.a, b: x!.b, why: x!.why, subj: x!.subj, refs: x!.refs });
   assert.ok(r.ok && r.conv!.why === x!.why);
   assert.ok(M.log.some((l) => l.k === 'open' && (l as { a: number }).a === a.id), 'recorded, so a replay needs no one to think of it again');
+});
+
+test('two who promised to meet each other and neither came are not betrayed by each other', () => {
+  const w = run(town(), 60), M = w.ext.mind!, [a, b] = here(w), ca = w.cById.get(a.id)!, cb = w.cById.get(b.id)!;
+  const p = promise(w, M, ca, canPromise(w, M, a, ca, b.id).find((x) => x.p.k === 'meet')!.p) as Exclude<ReturnType<typeof promise>, string>;
+  const q = promise(w, M, cb, { ...p, by: b.id, to: a.id, txt: `meet ${ca.name} at ${p.at}` }) as Exclude<ReturnType<typeof promise>, string>;
+  // neither will: both cannot stand the other and care nothing for their word
+  for (const [m, c, o] of [[a, ca, b.id], [b, cb, a.id]] as const) { const S = tie0(w, m, c, o); S.aff = -1; S.resent = 1; m.val.honour = 0; psyche(w, M, m, c).p.loyalty = 0; }
+  p.due = q.due = w.tick;
+  pledgeDay(w, M);
+  if (p.st === 'released') {
+    assert.equal(q.st, 'released');
+    assert.ok(!(a.soc[String(b.id)].log ?? []).some((x) => x.k === 'broke-word') && !(b.soc[String(a.id)].log ?? []).some((x) => x.k === 'broke-word'));
+  } else assert.ok(p.st === 'kept' || q.st === 'kept', 'one of them came after all, by the dice');
 });
