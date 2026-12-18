@@ -210,3 +210,44 @@ function folkFor(w: World, m: Mind, c: Citizen, k: Interest, only = false): numb
   if (k === 'past' || k === 'stories') { const old = here.filter((o) => w.ageOf(o) > 55).sort((a, b) => w.ageOf(b) - w.ageOf(a))[0]; if (old) return old.id; }
   return here.filter((o) => (m.soc[String(o.id)]?.aff ?? 0) > 0.3 || [c.spouse, ...c.children, ...c.parents].includes(o.id)).sort((a, b) => (m.soc[String(b.id)]?.aff ?? 0) - (m.soc[String(a.id)]?.aff ?? 0))[0]?.id;
 }
+
+/** People gathered today, who could talk together: a town meeting, mourners, wedding guests, a
+ *  family at table, a circle meeting. Each comes with their own reason to be there and their own
+ *  side; the model voices the talk, and the simulation has already decided what was done. */
+export interface Group { key: string; a: number; b: number; more: number[]; why: string; subj: string; scene: string; refs: string[]; gather?: number }
+const SCENE: Record<GatherKind, (g: Gathering, w: World) => string> = {
+  assembly: (g) => `The town has met over ${g.about}${g.decided ? `, and it was decided that ${PROPOSAL_TEXT[g.decided]}` : ''}. People are still standing about afterwards.`,
+  funeral: (g) => `You are among those who have come to bury ${g.about}.`,
+  wedding: (g) => `You are at the wedding of ${g.about}.`,
+  meal: () => 'The household is at its evening meal.',
+};
+export function groupsToday(w: World, M: MindState): Group[] {
+  if (!M.life) return [];
+  const s = w.sById.get(M.set), out: Group[] = [];
+  if (!s) return out;
+  const free = (id: number) => { const b = body(w, M, id); return !!b && b.c.home === s.id && present(w, b.c, s) && w.ageOf(b.c) >= 12; };
+  const refsOf = (id: number, re?: RegExp) => { const m = mindOf(w, id)!; const e = m.ep.slice().reverse().find((x) => x.t === w.tick && (!re || re.test(x.txt))) ?? m.ep.slice().reverse().find((x) => x.t === w.tick) ?? m.ep[m.ep.length - 1]; return e ? [`e${e.id}`] : []; };
+  for (const g of M.gatherings ?? []) {
+    if (g.t !== w.tick) continue;
+    // the most respected speak first at a meeting; at the others, those closest to it
+    const who = (g.votes ? g.votes.slice().sort((x, y) => y.w - x.w).map((v) => v.by) : g.who).filter(free);
+    if (who.length < 3) continue;
+    const mine = (id: number) => g.votes?.find((v) => v.by === id)?.for;
+    const a = who[0], ma = mine(a);
+    const why = g.k === 'assembly' ? `The town met over ${g.about}; I wanted that ${ma ? PROPOSAL_TEXT[ma] : 'something be done'}${g.decided && ma && ma !== g.decided ? ', and I was outvoted' : ''}.`
+      : g.k === 'funeral' ? `We have buried ${g.about}.` : g.k === 'wedding' ? `${g.about} are wed today.` : g.lines.find((l) => l.who === a)?.txt ?? 'We are at table together.';
+    out.push({ key: `g${g.id}`, a, b: who[1], more: who.slice(2, 6), why, subj: g.k === 'meal' ? 'the day' : g.about, scene: SCENE[g.k](g, w), refs: refsOf(a, new RegExp(g.about.split(' ')[0])), gather: g.id });
+  }
+  for (const x of M.circles ?? []) {
+    if (x.ended !== undefined || x.met[x.met.length - 1] !== w.tick) continue;
+    const who = [x.lead, ...x.members.filter((y) => y !== x.lead)].filter(free);
+    if (who.length < 3) continue;
+    // what they talk of is what one of them has lately seen or wondered about, not a set subject
+    const seen = who.map((id) => ({ id, e: mindOf(w, id)!.ep.slice().reverse().find((e) => e.wonder && w.tick - e.t < 20 && e.t > (x.met[x.met.length - 2] ?? -1) && bentIn(e.txt, 1) === x.k) })).find((y) => y.e);
+    const a = seen?.id ?? who[0];
+    out.push({ key: `c${x.id}:${w.tick}`, a, b: who.find((y) => y !== a)!, more: who.filter((y) => y !== a).slice(1, 5), why: seen?.e ? `${seen.e.txt}. I want to tell the others.` : `We meet ${PLACE_OF[x.k]}, as we do, because ${BENT[x.k].name} draws us.`, subj: seen?.e ? phraseOf(seen.e.txt) : BENT[x.k].name, scene: `Your circle, ${x.name}, has met ${PLACE_OF[x.k]}.${x.held ? ` Most of you hold that ${x.held.replace(/^[A-Z]/, (c) => c.toLowerCase())}` : ''}`, refs: seen?.e ? [`e${seen.e.id}`] : refsOf(a) });
+  }
+  return out;
+}
+const PLACE_OF: Record<Interest, string> = { sky: 'out under the sky', creatures: 'out past the fields', land: 'up on the high ground', healing: 'at the house of one of you', people: 'by the well', making: 'at a workshop', music: 'by the fire', stories: 'by the fire', past: 'by the old stones', meaning: 'by the fire', numbers: 'at a doorstep', gods: 'at the shrine', justice: 'by the well', far: 'at the edge of town' };
+const phraseOf = (t: string) => t.split(/[,;.]/)[0].split(' ').slice(0, 6).join(' ').toLowerCase();

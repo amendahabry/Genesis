@@ -199,7 +199,7 @@ export interface Conversation {
   by: 'rules' | 'model';
   x: number; y: number;
   // independent conversations: held a turn at a time
-  subj?: string; live?: boolean; last?: number; c?: number; basis?: Basis[]; fin?: string; after?: number[];
+  subj?: string; live?: boolean; last?: number; c?: number; more?: number[]; gather?: number; scene?: string; gone?: number[]; basis?: Basis[]; fin?: string; after?: number[];
 }
 
 export interface Thought { id: number; t: number; who: number; k: 'thought' | 'question' | 'reflection' | 'intent' | 'result' | 'idea' | 'interest'; topic?: Topic; txt: string; by: 'rules' | 'model'; basis?: Basis[] }
@@ -263,3 +263,6 @@ declare module '../types' {
   interface WorldExt { mind?: MindState }
   interface WorldSettings { lives?: boolean; minds?: number } // wake this many minds in the first settlement (absent: none)
 }
+
+/** Everyone in a talk: the two who began it, one who joined, and the rest of a gathering. */
+export const talkers = (v: { a: number; b: number; c?: number; more?: number[] }): number[] => [v.a, v.b, ...(v.c !== undefined ? [v.c] : []), ...(v.more ?? [])];

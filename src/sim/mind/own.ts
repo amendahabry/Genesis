@@ -6,6 +6,7 @@
 // refused; opinions are not, however wrong. Nothing here alters the world except by way
 // of an intention, a habit or a trial that the engine itself allows and carries out.
 
+import { talkers } from './types';
 import { skyOf, talkBents } from './awaken';
 import { clamp } from '../../core/util';
 import type { World } from '../world';
@@ -34,7 +35,7 @@ export type Stance = (typeof STANCES)[number];
 export type OwnRecord =
   | { k: 'life'; on: boolean }
   | { k: 'muse'; who: number; thought: string; refs: string[]; feel?: Emotion; ask?: Offered; view?: Offered; act?: Act }
-  | { k: 'open'; a: number; b: number; why: string; subj: string; refs: string[]; h?: number }
+  | { k: 'open'; a: number; b: number; why: string; subj: string; refs: string[]; h?: number; more?: number[]; gather?: number; scene?: string }
   | { k: 'turn'; conv: number; who: number; txt: string; refs: string[]; stance?: Stance; subj?: string; end?: boolean; h?: number; promise?: string }
   | { k: 'try'; who: number; own: number; act: Act }
   | { k: 'close'; conv: number; why: string }
@@ -158,7 +159,7 @@ export function groundless(w: World, M: MindState, m: Mind, c: Citizen, txt: str
   // names they could not know
   const ok = new Set([...words(known), c.name, c.surname, ...(w.fById.get(c.faction)?.name.split(' ') ?? []), ...(w.sById.get(c.home)?.name.split(' ') ?? [])]);
   const people = new Set<string>();
-  for (const id of [...c.rel.keys(), ...Object.keys(m.soc).map(Number), c.spouse, ...c.parents, ...c.children, ...(conv ? [conv.a, conv.b, conv.c ?? 0] : [])]) { const o = id > 0 ? w.cById.get(id) ?? w.archive.get(id) : undefined; if (o) { ok.add(o.name); ok.add(o.surname); people.add(o.name); } }
+  for (const id of [...c.rel.keys(), ...Object.keys(m.soc).map(Number), c.spouse, ...c.parents, ...c.children, ...(conv ? talkers(conv) : [])]) { const o = id > 0 ? w.cById.get(id) ?? w.archive.get(id) : undefined; if (o) { ok.add(o.name); ok.add(o.surname); people.add(o.name); } }
   const body = txt.replace(/(^|[.!?…:;]["”’]?\s+|["“‘]\s*)\p{Lu}/gu, (x) => x.toLowerCase());
   for (const x of words(body)) { const n = x.replace(/[’']s$|[’']$/, ''); if (/^\p{Lu}\p{Ll}/u.test(n) && !FREE.has(n) && !ok.has(n)) return `knows no one and nowhere called ${n}`; }
   // numbers are facts
@@ -189,9 +190,9 @@ export function groundless(w: World, M: MindState, m: Mind, c: Citizen, txt: str
 interface Body { c: Citizen; m: Mind }
 const bodyOf = (w: World, id: number | undefined): Body | undefined => { if (id === undefined || id <= 0) return undefined; const c = w.cById.get(id), m = mindOf(w, id); return c && m?.awake && !isPlayer(w, c) ? { c, m } : undefined; };
 const basisOf = (w: World, M: MindState, P: Body, refs: unknown, conv?: Conversation): Basis[] => (Array.isArray(refs) ? refs : []).filter((x): x is string => typeof x === 'string').slice(0, 4).map((r) => ground(w, M, P.m, P.c, r, conv)).filter((x): x is Basis => !!x);
-export const liveTalk = (M: MindState, id: number) => M.convs.find((v) => v.live && (v.a === id || v.b === id || v.c === id));
+export const liveTalk = (M: MindState, id: number) => M.convs.find((v) => v.live && talkers(v).includes(id));
 export const ownOf = (M: MindState, id: number): Own | undefined => M.own?.find((o) => o.id === id);
-const inTalk = (v: Conversation) => [v.a, v.b, v.c].filter((x): x is number => x !== undefined);
+const inTalk = (v: Conversation) => talkers(v);
 
 export function offer(w: World, M: MindState, m: Mind, k: 'view' | 'ask', o: Offered, basis: Basis[], conv?: number, by: 'model' | 'rules' = 'model'): number | undefined {
   const txt = clean(o.txt, 220)!, subj = clean(o.subj, 60) ?? 'something';
@@ -312,6 +313,10 @@ function openTalk(w: World, M: MindState, r: Extract<OwnRecord, { k: 'open' }>):
   }
   for (const v of taken) if (v.live) shut(w, M, v, `${nameOf(w, r.a)} came to speak`);
   const v: Conversation = { id: M.next++, t: w.tick, set: s.id, a: r.a, b: r.b, kind: 'own', topic: topicFor(`${subj} ${why}`), why, lines: [], out: [], sig: 0.3, by: 'model', x: B.c.x, y: B.c.y, subj, live: true, basis, after: [] };
+  // a gathering: the others there, who are free and in the town, join it
+  if (Array.isArray(r.more)) { const more = [...new Set(r.more)].filter((id) => typeof id === 'number' && id !== r.a && id !== r.b && !liveTalk(M, id) && bodyOf(w, id)?.c.home === s.id && present(w, bodyOf(w, id)!.c, s)).slice(0, 4); if (more.length) v.more = more; }
+  if (typeof r.gather === 'number' && (M.gatherings ?? []).some((g) => g.id === r.gather)) v.gather = r.gather;
+  if (v.more && typeof r.scene === 'string' && clean(r.scene, 300)) v.scene = clean(r.scene, 300);
   M.convs.push(v); if (M.convs.length > CAP.convs) M.convs.shift();
   M.n.convs++;
   return { ok: true, conv: v };
@@ -376,7 +381,10 @@ function turn(w: World, M: MindState, r: Extract<OwnRecord, { k: 'turn' }>): Don
   const stale = v.lines.length >= 4 && nov < STALE && (v.lines[v.lines.length - 2].nov ?? 1) < STALE;
   // two short agreements running, the second adding little: it is settled, and people part rather than say it again
   const last2 = v.lines.slice(-2), settled = v.lines.length >= 5 && last2.every((l) => l.act === 'agree' && l.txt.length < 70) && nov < 0.5;
-  if (r.end === true || v.lines.length >= LINES || stale || settled) shut(w, M, v, r.end === true ? `${nameOf(w, r.who)} ended it` : settled ? 'it was settled, and they parted' : stale ? 'they were going over the same ground' : 'there was no more to say');
+  // in a group, one who has had enough falls quiet and goes; the rest talk on while two are left
+  const group = !!v.more?.length, left = group && r.end === true && talkers(v).filter((x) => !v.gone?.includes(x)).length > 2;
+  if (left) { (v.gone ??= []).push(r.who); v.out.push({ who: r.who, k: 'news', txt: `${nameOf(w, r.who)} said no more, and went` }); }
+  if ((r.end === true && !left) || v.lines.length >= (group ? LINES + 2 * v.more!.length : LINES) || stale || settled) shut(w, M, v, r.end === true ? `${nameOf(w, r.who)} ended it` : settled ? 'it was settled, and they parted' : stale ? 'they were going over the same ground' : 'there was no more to say');
   return { ok: true, conv: v };
 }
 

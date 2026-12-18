@@ -8,6 +8,7 @@
 // What is shown are words made by a language model or by the simulation's rules from the
 // simulation's records. They are not evidence that anyone is conscious.
 
+import { talkers } from '../sim/mind/types';
 import type { World } from '../sim/world';
 import { DAYS_PER_YEAR, type Citizen } from '../sim/types';
 import type { Conversation, Mind, MindState, Own } from '../sim/mind/types';
@@ -41,7 +42,7 @@ function talks(w: World, M: MindState, q: string): string {
   const live = M.convs.filter((v) => v.live), done = M.convs.filter((v) => !v.live && v.lines.length > 1 && v.kind !== 'smalltalk' && match(q, v.subj, v.why, ...v.lines.map((l) => l.txt), nameOf(w, v.a), nameOf(w, v.b))).slice(-25).reverse();
   const one = (v: Conversation) => {
     const place = w.sById.get(w.cById.get(v.a)?.home ?? w.cById.get(v.b)?.home ?? -1)?.name ?? '';
-    return `<div class="arch-talk${v.live ? ' live' : ''}"><div class="row gap">${[v.a, v.b, v.c].filter((x): x is number => x !== undefined && x > 0).map((x) => face(w, x, 30)).join('')}<div><b>${[v.a, v.b, v.c].filter((x): x is number => x !== undefined).map((x) => (x > 0 ? who(w, x) : esc(nameOf(w, x)))).join(' and ')}</b>${v.subj ? `, on ${esc(v.subj)}` : ''}<div class="small muted">${v.live ? '● now' : when(w, v.t)}${place ? ` · ${esc(place)}` : ''}${v.fin ? ` · ${esc(v.fin)}` : ''}</div></div><button class="ghost small" data-speak="${v.id}" title="Read it aloud with the browser’s own voices">🔊</button></div>
+    return `<div class="arch-talk${v.live ? ' live' : ''}"><div class="row gap">${talkers(v).filter((x) => x > 0).map((x) => face(w, x, 30)).join('')}<div><b>${talkers(v).map((x) => (x > 0 ? who(w, x) : esc(nameOf(w, x)))).join(' and ')}</b>${v.subj ? `, on ${esc(v.subj)}` : ''}<div class="small muted">${v.live ? '● now' : when(w, v.t)}${place ? ` · ${esc(place)}` : ''}${v.fin ? ` · ${esc(v.fin)}` : ''}</div></div><button class="ghost small" data-speak="${v.id}" title="Read it aloud with the browser’s own voices">🔊</button></div>
       <div class="small muted">${esc(v.why.slice(0, 200))}</div>${v.lines.map((l) => `<p><b>${esc(nameOf(w, l.who).split(' ')[0])}</b>: ${esc(l.txt)}</p>`).join('')}</div>`;
   };
   return `${live.length ? `<h4>Under way</h4>${live.map(one).join('')}` : '<p class="muted small">No one is talking just now.</p>'}<h4>Lately</h4>${done.map(one).join('') || '<p class="muted">None yet.</p>'}`;
@@ -119,7 +120,7 @@ function speak(w: World, v: Conversation) {
   S.cancel();
   const voices = S.getVoices().filter((x) => /^en/i.test(x.lang));
   const pick = new Map<number, SpeechSynthesisVoice | undefined>();
-  [v.a, v.b, v.c].forEach((id, i) => { if (id !== undefined) pick.set(id, voices[(i * 3 + Math.abs(id)) % Math.max(1, voices.length)]); });
+  talkers(v).forEach((id, i) => { pick.set(id, voices[(i * 3 + Math.abs(id)) % Math.max(1, voices.length)]); });
   for (const l of v.lines) {
     const u = new SpeechSynthesisUtterance(l.txt);
     const vc = pick.get(l.who); if (vc) u.voice = vc;

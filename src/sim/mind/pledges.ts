@@ -11,6 +11,7 @@
 // love not spoken, doubts, a hidden store. Only its owner's prompts ever carry it. It is
 // passed on only by being said aloud, and who heard it is recorded.
 
+import { talkers } from './types';
 import { clamp } from '../../core/util';
 import type { World } from '../world';
 import type { Citizen } from '../types';
@@ -213,7 +214,7 @@ export function secretText(M: MindState, who: number): string | undefined {
 export function secretSaid(w: World, M: MindState, v: Conversation, who: number, txt: string) {
   const A = stems(txt);
   if (A.size < 3) return;
-  const hearers = [v.a, v.b, v.c].filter((x): x is number => x !== undefined && x > 0 && x !== who);
+  const hearers = talkers(v).filter((x) => x > 0 && x !== who);
   for (const s of M.secrets ?? []) {
     const own = s.by === who;
     if (!own && !s.knows.includes(who)) continue;

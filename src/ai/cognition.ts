@@ -5,6 +5,7 @@
 // other's thoughts, the state of the world and the hidden rules are never in it. What
 // comes back is an offer. The engine (sim/mind/own.ts) decides what stands.
 
+import { talkers } from '../sim/mind/types';
 import { PROF_SKILL } from '../sim/persona';
 import type { World } from '../sim/world';
 import type { Citizen } from '../sim/types';
@@ -21,7 +22,8 @@ import { psyText, voice } from '../sim/mind/psyche';
 import { aimsText } from '../sim/mind/ambitions';
 import { sayingOf } from '../sim/mind/sayings';
 import { ACT_TEXT, GAUGE_TEXT, SIGHTS, SIGHT_TEXT, barTrial, fits, gauge } from '../sim/mind/life';
-import { BENT, bentOf, bentsText } from '../sim/mind/awaken';
+import { BENT, bentIn, bentOf, bentsText, heldBents } from '../sim/mind/awaken';
+import { PROPOSAL_TEXT, groupsToday } from '../sim/mind/gather';
 import { WORK_TEXT, type Work } from '../sim/mind/works';
 import { LINES, alike, liveTalk, ownOf, surround, type Act, type Offered, type Stance } from '../sim/mind/own';
 import { submit, type Applied, type Incoming } from '../sim/mind/record';
@@ -247,15 +249,17 @@ export function turnTask(w: World, v: Conversation, who: number, rnd: () => numb
   const M = w.ext.mind!, c = w.cById.get(who), m = mindOf(w, who);
   if (!c || !m) return undefined;
   let it: Item[] = [], n = 0, offers: string[] = [];
-  const others = [v.a, v.b, v.c].filter((x): x is number => x !== undefined && x !== who);
+  const others = talkers(v).filter((x) => x !== who);
   return {
     build: () => {
       if (!v.live || !w.cById.has(who)) return undefined;
       n = v.lines.length;
-      const last = v.lines[n - 1], first = n === 0, joins = !([v.a, v.b, v.c] as (number | undefined)[]).includes(who);
+      const last = v.lines[n - 1], first = n === 0, joins = !talkers(v).includes(who);
       it = items(w, M, m, c, rnd, { who: last?.who ?? others[0], txt: `${v.subj} ${last?.txt ?? v.why}` }, 6);
-      const open = first && v.a === who;
-      const scene = open ? `You have gone to ${person(w, v.b)} (${feelFor(w, m, c, v.b)}) because of this thought of yours: “${v.why}” You want to talk about: ${v.subj}. ${opener(w, m, c, v.b, rnd)}`
+      const open = first && v.a === who, group = !!v.more?.length;
+      const g = v.gather !== undefined ? (M.gatherings ?? []).find((x) => x.id === v.gather) : undefined, mine = g?.votes?.find((x) => x.by === who)?.for;
+      const scene = group ? `${v.scene ?? ''} Here with you: ${others.filter((o) => !v.gone?.includes(o)).map((o) => `${person(w, o)} (${feelFor(w, m, c, o)})`).join(', ')}.${mine ? ` At the meeting you wanted that ${PROPOSAL_TEXT[mine]}.` : ''}\n\n${first ? `You speak first. What is on your mind: “${v.why}”` : `Said so far:\n${heard(w, v, who)}\n\nSpeak to whoever you like here, by name, or to all of them. You might take up what someone said, disagree, make light of it, say what it brings back from your own life, or say very little.`}`
+        : open ? `You have gone to ${person(w, v.b)} (${feelFor(w, m, c, v.b)}) because of this thought of yours: “${v.why}” You want to talk about: ${v.subj}. ${opener(w, m, c, v.b, rnd)}`
         : `${joins ? `You are close by and overhear ${others.map((o) => person(w, o)).join(' and ')} talking. You break in.` : `You are talking with ${others.map((o) => `${person(w, o)} (${o > 0 ? feelFor(w, m, c, o) : 'a stranger'})`).join(' and ')}.`}\n\nSaid so far:\n${heard(w, v, who)}\n\nAnswer ${person(w, last.who)}.`;
       // what is between them, what they keep to themselves, and what they could give their word to
       const to = others.length === 1 && others[0] > 0 ? others[0] : undefined;
@@ -408,7 +412,7 @@ export class Cognition {
     // while days run too fast for it, only someone the player is speaking with still thinks
     for (const t of this.talks) if (this.on || outside(t.v)) this.follow(t);
     this.talks = this.talks.filter((t) => t.v.live || t.due.length || t.busy);
-    if (this.on && this.service.idle && !this.invite() && !this.giveWords()) this.think();
+    if (this.on && this.service.idle && !this.assemble() && !this.invite() && !this.giveWords()) this.think();
   }
   /** Something someone made lately, still in its rough form: the model gives it words, now and then, when nothing else waits. */
   private worded = new Set<number>();
@@ -422,6 +426,19 @@ export class Cognition {
     if (!t) return false;
     this.service.ask({ kind: 'after', fresh: true, ...t, patience: 60_000, done: (r) => this.ready.push(() => void this.put(r, 'work', x.by)), lapse: (why) => this.ready.push(() => this.fail('work', x.by, why)) });
     return true;
+  }
+  /** People gathered today talk among themselves, several at once: one such talk at a time. */
+  private assembled = new Set<string>();
+  private assemble(): boolean {
+    const w = this.w, M = w.ext.mind!, h = this.hour();
+    if (h < 7 || h >= 22 || this.talking.length >= this.talksAtOnce || this.talking.some((v) => v.more?.length)) return false;
+    for (const x of groupsToday(w, M)) {
+      if (this.assembled.has(x.key) || [x.a, x.b, ...x.more].some((id) => this.pending.has(id) || liveTalk(M, id) || isPlayer(w, w.cById.get(id)!))) continue;
+      this.assembled.add(x.key);
+      if (this.assembled.size > 300) this.assembled = new Set([...this.assembled].slice(-100));
+      if (this.put({ k: 'open', a: x.a, b: x.b, more: x.more, gather: x.gather, scene: x.scene, why: x.why, subj: x.subj, refs: x.refs, h }, 'open', x.a).ok) return true;
+    }
+    return false;
   }
   /** A reason from their lives to seek someone out today: a talk begins with no thought asked for. One a day each. */
   private invited = new Set<string>();
@@ -458,6 +475,7 @@ export class Cognition {
       const outside = v.a <= 0 || w.ext.player?.cit === v.a;
       let who = lastWho === undefined ? v.a : lastWho === v.b ? v.a : v.b;
       if (v.c !== undefined && lastWho !== v.c && v.lines[v.lines.length - 2]?.who !== v.c && this.rnd() < 0.5) who = v.c;
+      if (v.more?.length && lastWho !== undefined) who = this.next(v, lastWho) ?? who;
       if (outside && who === v.a) return; // it is the player's turn
       const j = !outside ? this.intruder(t) : undefined;
       if (j !== undefined) who = j;
@@ -480,7 +498,7 @@ export class Cognition {
       });
       return;
     }
-    if (!t.asked) { t.asked = true; t.due = v.lines.length > 1 ? [v.a, v.b, v.c].filter((x): x is number => x !== undefined && x > 0 && x !== w.ext.player?.cit && !v.after?.includes(x)) : []; }
+    if (!t.asked) { t.asked = true; t.due = v.lines.length > 1 ? talkers(v).filter((x) => x > 0 && x !== w.ext.player?.cit && !v.after?.includes(x)) : []; }
     const who = t.due.shift();
     if (who === undefined) return;
     const task = afterTask(w, v, who, this.rnd);
@@ -495,10 +513,23 @@ export class Cognition {
   }
   private end(t: Talk, why: string) { if (t.v.live) this.put({ k: 'close', conv: t.v.id, why }, 'close', t.v.a, t.v.id); }
 
+  /** In a group, who speaks next: one named, one answered back, one who has said little, one it touches. */
+  private next(v: Conversation, lastWho: number): number | undefined {
+    const w = this.w, last = v.lines[v.lines.length - 1]?.txt ?? '', about = bentIn(`${v.subj ?? ''} ${last}`, 1);
+    const L = talkers(v).filter((x) => x !== lastWho && x > 0 && !v.gone?.includes(x) && w.cById.has(x) && !isPlayer(w, w.cById.get(x)!));
+    if (!L.length) return undefined;
+    const wt = L.map((x) => {
+      const nm = w.cById.get(x)!.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), m = mindOf(w, x);
+      return (new RegExp(`\\b${nm}\\b`).test(last) ? 5 : 1) * (v.lines[v.lines.length - 2]?.who === x ? 1.5 : 1) / (1 + v.lines.filter((l) => l.who === x).length) * (about && m && heldBents(m).some((b) => b.k === about) ? 2 : 1);
+    });
+    let r = this.rnd() * wt.reduce((a, b) => a + b, 0);
+    for (let i = 0; i < L.length; i++) if ((r -= wt[i]) <= 0) return L[i];
+    return L[L.length - 1];
+  }
   /** Now and then someone standing close cannot help but join in. */
   private intruder(t: Talk): number | undefined {
     const w = this.w, M = w.ext.mind!, v = t.v;
-    if (v.c !== undefined || v.lines.length < 2 || v.lines.length > LINES - 4 || t.misses || this.rnd() > 0.12) return undefined;
+    if (v.c !== undefined || v.more?.length || v.lines.length < 2 || v.lines.length > LINES - 4 || t.misses || this.rnd() > 0.12) return undefined;
     const s = w.sById.get(v.set), b = w.cById.get(v.b);
     if (!s || !b) return undefined;
     return M.minds.find((x) => { const o = w.cById.get(x.id); return x.awake && x.id !== v.a && x.id !== v.b && o && o.home === v.set && !isPlayer(w, o) && present(w, o, s) && near(o, b, 2.2) && o.traits.soc + o.traits.cur > 1 && !liveTalk(M, x.id); })?.id;

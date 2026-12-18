@@ -107,3 +107,34 @@ test('a circle forms from people who keep pursuing a bent together, and loses th
   w.tick++; circlesDay(w, M);
   assert.ok(!x.members.includes(gone.id) && x.left.some(([id, , why]) => id === gone.id && /no longer cares/.test(why)));
 });
+
+test('people gathered together talk as a group: each with their own reason, one may leave, and the talk goes on', async () => {
+  const { groupsToday } = await import('../src/sim/mind/gather');
+  const { submit } = await import('../src/sim/mind/record');
+  const { talkers } = await import('../src/sim/mind/types');
+  const w = run(town(), 720), M = w.ext.mind!;
+  // find a day on which people gathered: a circle meeting, a meal, a meeting
+  let G = groupsToday(w, M);
+  for (let i = 0; i < 200 && !G.length; i++) { w.step(); G = groupsToday(w, M); }
+  assert.ok(G.length, 'some group gathered');
+  const g = G[0];
+  assert.ok(g.more.length >= 1 && g.scene && g.refs.length, JSON.stringify(g));
+  const o = submit(w, { k: 'open', a: g.a, b: g.b, more: g.more, gather: g.gather, scene: g.scene, why: g.why, subj: g.subj, refs: g.refs });
+  assert.ok(o.ok, o.why);
+  const v = o.conv!, all = talkers(v);
+  assert.equal(all.length, 2 + v.more!.length);
+  assert.ok(v.more!.length >= 1 && v.scene);
+  const words = ['I keep thinking of what we saw.', 'You always say that, and I never see it.', 'Let us leave it there, then.', 'My mother said the same, long ago.'];
+  for (const [i, who] of [g.a, g.b, all[2], g.a].entries()) assert.ok(submit(w, { k: 'turn', conv: v.id, who, txt: words[i], refs: [] }).ok, `turn ${i}`);
+  // the third falls quiet and goes: with two or more left, the others talk on
+  const leaver = all[2];
+  assert.ok(submit(w, { k: 'turn', conv: v.id, who: leaver, txt: 'I have said all I will say tonight.', refs: [], end: true }).ok);
+  assert.ok(v.live, 'the talk goes on'); assert.ok(v.gone?.includes(leaver));
+  // when only two would be left behind by another leaving, that leaving ends it
+  while (talkers(v).filter((x) => !v.gone?.includes(x)).length > 2) { const x = talkers(v).find((y) => !v.gone?.includes(y) && y !== g.a)!; submit(w, { k: 'turn', conv: v.id, who: x, txt: `I must go now, ${v.lines.length}.`, refs: [], end: true }); if (!v.live) break; }
+  assert.ok(v.live || v.lines.length >= 10);
+  assert.ok(submit(w, { k: 'turn', conv: v.id, who: g.a, txt: 'Then that is the end of it.', refs: [], end: true }).ok);
+  assert.ok(!v.live, 'two left, and one goes: it is over');
+  // it is recorded, and replays the same
+  assert.ok(M.log.some((r) => r.k === 'open' && 'more' in r && Array.isArray(r.more)));
+});

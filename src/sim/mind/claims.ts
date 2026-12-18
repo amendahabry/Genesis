@@ -16,6 +16,7 @@
 // the person's memories, beliefs, surroundings and what was said to them. It is cheap
 // and deterministic, and errs both ways; tools/claim-audit.ts measures how often.
 
+import { talkers } from './types';
 import type { World } from '../world';
 import type { Citizen } from '../types';
 import { loreOf, nameOf } from './mind';
@@ -184,7 +185,7 @@ export function namesFor(w: World, M: MindState, m: Mind, c: Citizen, conv?: Con
   const out = new Map<string, number>();
   for (const s of w.settlements) out.set(s.name, 0);
   for (const f of w.factions) for (const x of f.name.split(' ')) out.set(x, 0);
-  const ids = [...c.rel.keys(), ...Object.keys(m.soc).map(Number), c.spouse, ...c.parents, ...c.children, ...(conv ? [conv.a, conv.b, conv.c ?? 0] : [])];
+  const ids = [...c.rel.keys(), ...Object.keys(m.soc).map(Number), c.spouse, ...c.parents, ...c.children, ...(conv ? talkers(conv) : [])];
   for (const o of w.sById.get(c.home)?._res ?? []) ids.push(o.id);
   for (const id of ids) { const o = id > 0 ? w.cById.get(id) ?? w.archive.get(id) : undefined; if (o) { out.set(o.surname, 0); out.set(o.name, o.id); } }
   void M;

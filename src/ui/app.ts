@@ -1,3 +1,4 @@
+import { talkers } from '../sim/mind/types';
 import { archiveDialog, type ArchiveTab } from './archive';
 import { World, createWorld } from '../sim/world';
 import { stories } from '../sim/mind/society';
@@ -268,7 +269,7 @@ export class App {
         const v = n.conv === undefined ? undefined : this.w.ext.mind?.convs.find((x) => x.id === n.conv);
         if (!v) return;
         refreshTurn(this.w, v);
-        const watched = !!document.querySelector(`[data-turn="${v.id}"]`) || [v.a, v.b, v.c].some((x) => x !== undefined && this.cog?.watch.has(x));
+        const watched = !!document.querySelector(`[data-turn="${v.id}"]`) || talkers(v).some((x) => this.cog?.watch.has(x));
         if (n.what === 'turn' && n.ok && watched) this.aloud.follow(this.w, v);
         if (this.free?.id === v.id && ((n.what === 'turn' && n.ok) || n.what === 'close')) document.dispatchEvent(new CustomEvent('mind-turn', { detail: { conv: v, failed: n.what === 'close' } }));
       });

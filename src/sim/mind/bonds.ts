@@ -8,6 +8,7 @@
 // The simulation's own opinion of one person for another (citizen.rel) follows
 // affection, so the rest of the world sees the same people liking each other.
 
+import { talkers } from './types';
 import { clamp } from '../../core/util';
 import type { World } from '../world';
 import type { Citizen } from '../types';
@@ -145,7 +146,7 @@ const SORRY = /\b(sorry|forgive me|i was wrong|my fault|i should not have|i spok
 /** After a talk: a quarrel, an apology, or making up. */
 export function talkBonds(w: World, M: MindState, v: Conversation) {
   if (!M.life || v.lines.length < 2) return;
-  const ids = [v.a, v.b, v.c].filter((x): x is number => x !== undefined && x > 0);
+  const ids = talkers(v).filter((x) => x > 0);
   for (const a of ids) for (const b of ids) {
     if (a === b) continue;
     const m = mindOf(w, a), c = w.cById.get(a);
