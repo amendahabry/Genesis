@@ -412,7 +412,9 @@ export class Cognition {
     // while days run too fast for it, only someone the player is speaking with still thinks
     for (const t of this.talks) if (this.on || outside(t.v)) this.follow(t);
     this.talks = this.talks.filter((t) => t.v.live || t.due.length || t.busy);
-    if (this.on && this.service.idle && !this.assemble() && !this.invite() && !this.giveWords()) this.think();
+    // opening a gathering's talk asks nothing of the model, so it need not wait for it to be idle
+    if (this.on && this.assemble()) { /* a gathering's talk begun */ }
+    else if (this.on && this.service.idle && !this.invite() && !this.giveWords()) this.think();
   }
   /** Something someone made lately, still in its rough form: the model gives it words, now and then, when nothing else waits. */
   private worded = new Set<number>();
@@ -429,10 +431,14 @@ export class Cognition {
   }
   /** People gathered today talk among themselves, several at once: one such talk at a time. */
   private assembled = new Set<string>();
+  private groupsAt = -1;
+  private groups: ReturnType<typeof groupsToday> = [];
   private assemble(): boolean {
     const w = this.w, M = w.ext.mind!, h = this.hour();
-    if (h < 7 || h >= 22 || this.talking.length >= this.talksAtOnce || this.talking.some((v) => v.more?.length)) return false;
-    for (const x of groupsToday(w, M)) {
+    // a gathering lasts its day: its talk may begin beside one other already under way, not wait for it
+    if (h < 7 || h >= 22 || this.talking.length > this.talksAtOnce || this.talking.some((v) => v.more?.length)) return false;
+    if (this.groupsAt !== w.tick) { this.groupsAt = w.tick; this.groups = groupsToday(w, M); }
+    for (const x of this.groups) {
       if (this.assembled.has(x.key) || [x.a, x.b, ...x.more].some((id) => this.pending.has(id) || liveTalk(M, id) || isPlayer(w, w.cById.get(id)!))) continue;
       this.assembled.add(x.key);
       if (this.assembled.size > 300) this.assembled = new Set([...this.assembled].slice(-100));
