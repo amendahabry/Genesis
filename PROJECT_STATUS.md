@@ -1097,7 +1097,46 @@ Design and measurements: `docs/HUMAN_CONDITION.md`.
 Open: the 24-hour soak itself (`bash tools/soak.sh soak 24`, overnight); voicing
 meetings with the model; more kinds of cultural work.
 
+## The Awakening (done; long run pending)
+
+Design and measurements: `docs/THE_AWAKENING.md`.
+
+- **A1 (e805f7a)**: people notice the world beyond their needs from where they stand (one sky for the whole
+  world, the land about them, creatures by season, birth, age and death, how people differ, building, music,
+  injustice, the gods, their own body, the town's change, old stories), and come to care about parts of it:
+  14 bents, grown from their own sightings as far as their nature leans, held or let fade; held bents claim
+  free hours and are told to the model; striking sights become talk. `tools/diversity.ts` measures what
+  talk, questions and ideas are about.
+- **A2 (5668528)**: questions from what was seen and answers that differ by nature, sorted as fact, faith, a
+  view of life, a liking or a guess; works made from memories (poems, songs, stories, myths, teachings,
+  carvings, letters and journals with writing), learned by those who hear them, lost with the last who knew
+  them, put into words by the model when it has time; circles from people who keep pursuing a bent together,
+  who leave, end and split over rival answers.
+- **A3 (12046e3)**: the archive of minds (thoughts and what set them off, talks read aloud by the browser,
+  searchable questions, ideas and how they travelled, works, circles, each person's life of the mind, and
+  speaking to them); the life card says what draws a person.
+- **A4 (3ec1b0a)**: gatherings become live talks among several, voiced by the model; the simulation has
+  already decided what was done; who speaks next by who was named, answered, quiet or touched; one may leave.
+- **A5 (99b84e3)**: signs in the town view for watching the sky, following a bent, teaching, talking; groups
+  stand together.
+- **A6 (15fd6c5)**: what a child is taught waits until they think for themselves.
+- **A7 (70f9193)**: answers people came to meet in rules talk, are argued and weighed; two answers that pull
+  different ways are settled by nature (keep one, let both go, or room for both).
+
+Measured before: the last Human Condition hour (`a0`): wrongful doubt of testimony fell from 40% to 12% after
+the earlier fixes; 80% of talks, 74% of questions and 81% of ideas were mainly about getting by.
+- **Fixes from the real-model hours**: the sky people see includes the wandering and falling stars (e6f05ea); no
+  loop of plans to meet only to plan the next meeting, and three echoing agreements end a talk (9e4500e); a
+  day's weather per town that people can see and speak of (80b96cf); a gathering's talk begins beside another
+  under way (8be4990).
+
+Measured with the model (Qwen3.5-4B on a GTX 1050, the same town and seed each hour): talks mainly about
+getting by 80% → 43%, questions 74% → 27%, ideas 81% → 37%; spread of subjects 0.9 → 2.3–2.6 bits; lines adding
+nothing 13% → 6%; testimony wrongly doubted 12% → 1%; replay exact. A star-watchers' circle talked as a group
+under the sky. Open: gatherings voiced over a long run (the 24-hour soak), plans as the commonest ending.
+
 ## Continuation point
+The Awakening: A1–A7 and four fixes from three real-model runs (docs/THE_AWAKENING.md §10–11). Next: the 24-hour soak, `bash tools/soak.sh soak 24`, overnight, which now also exercises circles, works and group talks; then offering promises less often in talk.
 The Human Condition: two real-model hours done (docs/HUMAN_CONDITION.md); the fixes after the second (fa0e893) are tested but not yet measured with the model. Next: the 24-hour soak, `bash tools/soak.sh soak 24` (checked end to end with `LEG=3 bash tools/soak.sh trial 1 1`), then read its transcripts and life stories (`tools/life-stories.ts`).
 Project Ultra milestones 0 to 7 and the visual-quality slice V1 are done. Visual quality next, after V1's pictures are reviewed (docs/GRAPHICS.md §13.8): far-tree impostors are done (§13.9); next screen-space AO, KTX2 textures, then the village builder for eras 2 and above. Remaining performance work is listed under open issues in `docs/PERFORMANCE.md`: single simulation steps of 90 to 140 ms in the largest worlds, and the GPU-bound world view at 25,000 people. GENESIS 3.0: Phases 0 to 6, Ruler Mode depth, the founding-line wording, town view depth, the first steps of each mode, Ruler Mode generals, the spymaster abroad, the director-test failure, the ruler-test spymaster and war sections, the cause of the war-time falls, the self-declared war check and surviving the end of a reign in the ruler test are done. Next, in order:
 1. `tools/ruler-test.mjs`: split and join still miss about 1 run in 3, when no army of six takes the field (a small realm, or a war that ends first).
