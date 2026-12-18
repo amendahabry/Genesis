@@ -23,9 +23,9 @@ const EMO_LABEL: Record<Emotion, string> = { joy: 'Joy', sorrow: 'Sorrow', fear:
 const VAL_LABEL: Record<ValueKey, string> = { family: 'Family', freedom: 'Freedom', order: 'Order', faith: 'Faith', knowledge: 'Knowledge', wealth: 'Wealth', honour: 'Honour', fairness: 'Fairness' };
 const KIND: Record<Conversation['kind'], [string, string]> = {
   question: ['❓', 'A question'], news: ['📣', 'News'], gossip: ['🤫', 'Gossip'], idea: ['💡', 'An idea'], dispute: ['⚡', 'A disagreement'], teaching: ['🛠️', 'A lesson'], worry: ['🌧️', 'A worry shared'],
-  dream: ['🌠', 'A hope shared'], deal: ['🤝', 'Something asked'], report: ['🔎', 'What they found'], mending: ['🕊️', 'Making peace'], tale: ['🔥', 'An old story'], smalltalk: ['💬', 'Passing the time'], player: ['🗣️', 'Talk with you'], own: ['🌱', 'A talk of their own'],
+  dream: ['🌠', 'A hope shared'], deal: ['🤝', 'Something asked'], report: ['🔎', 'What they found'], mending: ['🕊️', 'Making peace'], tale: ['🔥', 'An old story'], marvel: ['✨', 'Something seen'], smalltalk: ['💬', 'Passing the time'], player: ['🗣️', 'Talk with you'], own: ['🌱', 'A talk of their own'],
 };
-const THOUGHT: Record<Thought['k'], string> = { thought: '💭', question: '❓', reflection: '🌙', intent: '🎯', result: '🔎', idea: '💡' };
+const THOUGHT: Record<Thought['k'], string> = { thought: '💭', question: '❓', reflection: '🌙', intent: '🎯', result: '🔎', idea: '💡', interest: '🌱' };
 
 const when = (w: World, t: number) => { const d = w.tick - t; return d < 1 ? 'today' : d < 2 ? 'yesterday' : d < 45 ? `${d} days ago` : d < DAYS_PER_YEAR ? `${Math.round(d / 30)} seasons ago`.replace(/^1 seasons/, 'a season') : `${Math.floor(d / DAYS_PER_YEAR)} years ago`.replace(/^1 years/, 'a year'); };
 const who = (w: World, id: number) => (id === VOICE ? '<b>the Voice</b>' : id === TRAVELLER ? '<b>the traveller</b>' : id === ELDERS ? 'the old people' : id > 0 && (w.cById.has(id) || w.archive.has(id)) ? citLink(w, id, nameOf(w, id)) : esc(nameOf(w, id)));
@@ -140,7 +140,7 @@ export function mindTown(w: World, s: Settlement): string {
 export interface MindFilter { kind: 'all' | 'talk' | 'thought' | 'question' | 'intent' | 'idea'; who: string; house: string; topic: string; place: string; q: string }
 export const noFilter = (): MindFilter => ({ kind: 'all', who: '', house: '', topic: '', place: '', q: '' });
 const KINDS: [MindFilter['kind'], string][] = [['all', 'All'], ['talk', '💬 Talk'], ['thought', '💭 Thoughts'], ['question', '❓ Questions'], ['intent', '🎯 Intentions'], ['idea', '💡 Ideas']];
-const KIND_OF: Record<Thought['k'], MindFilter['kind']> = { thought: 'thought', reflection: 'thought', question: 'question', intent: 'intent', result: 'intent', idea: 'idea' };
+const KIND_OF: Record<Thought['k'], MindFilter['kind']> = { thought: 'thought', reflection: 'thought', question: 'question', intent: 'intent', result: 'intent', idea: 'idea', interest: 'thought' };
 const person = (w: World, id: number) => w.cById.get(id) ?? w.archive.get(id);
 
 export function mindFilters(w: World, f: MindFilter): string {

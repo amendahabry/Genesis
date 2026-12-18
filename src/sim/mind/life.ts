@@ -17,15 +17,17 @@ import { setWorkTile } from '../economy';
 import { dice, feel, loreOf, mindOf, nameOf, remember, think, trustMove } from './mind';
 import { bestOther, isPlayer } from './intent';
 import { landAt, present } from './perceive';
+import { BENT, bentOf, heldBents, sharesBent, type Interest } from './awaken';
+import { DAYS_PER_YEAR } from '../types';
 import { ACTIVITIES, type Activity, type Gauge, type Life, type Mind, type MindState, type Slot, type Trial } from './types';
 
-export const ACT_TEXT: Record<Activity, string> = { family: 'time with my family', visit: 'visiting others', practice: 'practising my trade', wander: 'walking out and looking at things', pray: 'praying', rest: 'resting', reflect: 'sitting and thinking', work: 'working late' };
+export const ACT_TEXT: Record<Activity, string> = { family: 'time with my family', visit: 'visiting others', practice: 'practising my trade', wander: 'walking out and looking at things', pray: 'praying', rest: 'resting', reflect: 'sitting and thinking', work: 'working late' , gaze: 'watching the sky', pursue: 'what draws me', teach: 'teaching the young ones' };
 
 export function lifeOf(c: Citizen, m: Mind): Life {
   if (m.life) return m.life;
   const t = c.traits;
   m.life = {
-    hab: { family: 0.5 + t.kind * 0.8 + (c.likes === 'family' ? 0.5 : 0), visit: 0.2 + t.soc, practice: 0.1 + t.amb * 0.6, wander: 0.1 + t.cur * 0.7, pray: 0.05 + t.pie * 0.6, rest: 0.4 + (1 - t.amb) * 0.3, reflect: 0.1 + t.int * 0.5, work: 0.1 + t.amb * 0.4 },
+    hab: { family: 0.5 + t.kind * 0.8 + (c.likes === 'family' ? 0.5 : 0), visit: 0.2 + t.soc, practice: 0.1 + t.amb * 0.6, wander: 0.1 + t.cur * 0.7, pray: 0.05 + t.pie * 0.6, rest: 0.4 + (1 - t.amb) * 0.3, reflect: 0.1 + t.int * 0.5, work: 0.1 + t.amb * 0.4, gaze: 0.04 + t.cur * 0.15, pursue: 0.05, teach: 0.1 + t.kind * 0.2 },
     day: { t: -1, slots: [] }, turns: [],
   };
   return m.life;
@@ -34,8 +36,17 @@ export function lifeOf(c: Citizen, m: Mind): Life {
 const kinHere = (w: World, c: Citizen) => [c.spouse, ...c.children, ...c.parents].filter((id) => id >= 0 && w.cById.get(id)?.home === c.home);
 
 /** Lay out today. Free hours go to what the person leans to, what they need, and what they have resolved. */
+/** Someone in town who shares a bent and is known to: they pursue it together, sometimes. */
+function kindred(w: World, m: Mind, c: Citizen, k: Interest): number | undefined {
+  const s = w.sById.get(c.home);
+  const o = (s?._res ?? []).filter((o) => o.id !== c.id && sharesBent(w, m, o.id, k) && m.soc[String(o.id)]?.st !== 'estranged').sort((a, b) => (c.rel.get(b.id) ?? 0) - (c.rel.get(a.id) ?? 0))[0];
+  return o && (w.tick + c.id) % 3 !== 0 ? o.id : undefined;
+}
+
 export function layDay(w: World, M: MindState, m: Mind, c: Citizen): Slot[] {
   const L = lifeOf(c, m), s = w.sById.get(c.home), out: Slot[] = [];
+  for (const a of ACTIVITIES) L.hab[a] ??= a === 'gaze' ? 0.04 + c.traits.cur * 0.15 : a === 'teach' ? 0.1 + c.traits.kind * 0.2 : 0.05; // lives from before these were ways to spend an evening
+  const held = heldBents(m), young = [...c.children].filter((id) => { const k = w.cById.get(id); return k && k.home === c.home && w.tick - k.born < DAYS_PER_YEAR * 14 && w.tick - k.born > DAYS_PER_YEAR * 4; });
   const ill = c.disease > 0 || c.health < 0.35, late = dice(M, (r) => r.next());
   const up = 5.5 + (1 - c.traits.amb) * 1.5 + late * 0.5 + (ill ? 1.5 : 0);
   const kin = kinHere(w, c), works = c.prof !== 'child' && c.prof !== 'idle' && c.prof !== 'elder';
@@ -52,6 +63,10 @@ export function layDay(w: World, M: MindState, m: Mind, c: Citizen): Slot[] {
       if (a === 'pray') v *= 1 + m.emo.fear * 1.5;
       if (a === 'wander') v *= ill || w.seasonIdx === 3 ? 0.4 : 1;
       if ((a === 'work' || a === 'practice') && !works) v = 0;
+      // what draws them claims their free hours, more the stronger it is
+      if (a === 'pursue') v = held.length ? v + held[0].v * 1.6 + (held[1]?.v ?? 0) * 0.6 : 0;
+      if (a === 'gaze') v *= 1 + (bentOf(m, 'sky')?.v ?? 0) * 4 + (w.seasonIdx === 3 ? -0.5 : 0);
+      if (a === 'teach') v = young.length && c.prof !== 'child' ? v * (1 + (m.psy?.p.empathy ?? 0.4)) : 0;
       return [a, v] as const;
     });
     return dice(M, (r) => r.weighted(ws, (x) => Math.max(0.0001, x[1])))![0];
@@ -65,9 +80,13 @@ export function layDay(w: World, M: MindState, m: Mind, c: Citizen): Slot[] {
     return opts.length ? dice(M, (r) => r.weighted(opts, (o) => 5 + (c.rel.get(o.id) ?? 0) + near(o.id)))?.id : undefined;
   };
   const put = (h: number, a: Activity) => {
-    const who = a === 'visit' ? visitee() : undefined;
+    let who = a === 'visit' ? visitee() : a === 'teach' ? dice(M, (r) => r.pick(young)) : undefined;
     if (a === 'visit' && who === undefined) a = 'wander';
-    out.push({ h, k: a, who, txt: doing(w, c, a, who) });
+    // a bent is pursued, if they have one; with someone who shares it, if they know of one nearby
+    const bent = a === 'pursue' ? dice(M, (r) => r.weighted(held.slice(0, 2), (b) => b.v))?.k : undefined;
+    if (a === 'pursue' && !bent) a = 'reflect';
+    if (bent) who = kindred(w, m, c, bent);
+    out.push({ h, k: a, who, bent, txt: bent ? `${BENT[bent].doing}${who !== undefined ? ` with ${nameOf(w, who)}` : ''}` : doing(w, c, a, who) });
   };
   const used = new Set<Activity>();
   if (works && !ill) {
@@ -97,6 +116,9 @@ function doing(w: World, c: Citizen, a: Activity, who?: number): string {
     case 'rest': return 'rests';
     case 'reflect': return 'sits and thinks';
     case 'work': return c.prof === 'farmer' ? 'goes back to the field until dark' : 'works on until dark';
+    case 'gaze': return 'sits out watching the sky';
+    case 'pursue': return 'goes off on their own';
+    case 'teach': return `teaches ${who !== undefined ? nameOf(w, who) : 'the young ones'}`;
   }
 }
 
@@ -119,6 +141,9 @@ export function spend(w: World, m: Mind, c: Citizen) {
       case 'pray': if (c.religion >= 0) c.faith = Math.min(1, c.faith + 0.001 * hrs); m.emo.fear *= 1 - 0.02 * hrs; break;
       case 'rest': c.health = Math.min(1, c.health + 0.0012 * hrs); break;
       case 'reflect': m.emo.anger *= 1 - 0.015 * hrs; m.emo.shame *= 1 - 0.015 * hrs; break;
+      case 'gaze': feel(m, 'wonder', 0.025 * hrs); m.emo.fear *= 1 - 0.01 * hrs; break;
+      case 'pursue': feel(m, 'wonder', 0.02 * hrs); feel(m, 'joy', 0.01 * hrs); c.happy = clamp(c.happy + 0.001 * hrs, 0, 1); if (x.bent === 'making' && c.skills.craft !== undefined) c.skills.craft = Math.min(100, c.skills.craft + 0.02 * hrs); if (x.bent === 'healing' || x.bent === 'stories' || x.bent === 'past' || x.bent === 'numbers') c.skills.lore = Math.min(100, c.skills.lore + 0.015 * hrs); if (x.who !== undefined) { adjustRel(c, x.who, 0.25 * hrs); const o = w.cById.get(x.who); if (o) adjustRel(o, c.id, 0.25 * hrs); } break;
+      case 'teach': { const k = x.who !== undefined ? w.cById.get(x.who) : undefined; if (k && k.home === c.home) { const sk = PROF_SKILL[c.prof]; if (sk) k.skills[sk] = Math.min(100, k.skills[sk] + 0.03 * hrs * (c.skills[sk] / 100)); k.skills.lore = Math.min(100, k.skills.lore + 0.01 * hrs); adjustRel(c, k.id, 0.2 * hrs); adjustRel(k, c.id, 0.2 * hrs); } feel(m, 'joy', 0.01 * hrs); break; }
     }
   }
 }
@@ -192,9 +217,9 @@ export function barTrial(w: World, m: Mind, c: Citizen, x: Pick<Trial, 'did' | '
 const mean = (a: number[]) => a.reduce((x, y) => x + y, 0) / Math.max(1, a.length);
 const GOT: Record<Gauge, [string, string]> = { land: ['the land grew richer', 'the land grew poorer'], price: ['food grew dearer', 'food grew cheaper'], stores: ['the stores filled', 'the stores sank'], sick: ['more lay sick', 'fewer lay sick'], belly: ['I ate better', 'I ate worse'], body: ['I felt stronger', 'I felt weaker'], spirits: ['my spirits rose', 'my spirits sank'], skill: ['my hands learned', 'my hands lost something'], warmth: ['they grew warmer to me', 'they grew colder to me'] };
 const SAME: Record<Gauge, string> = { land: 'the land stayed as it was', price: 'food cost what it did before', stores: 'the stores stayed as they were', sick: 'as many lay sick as before', belly: 'I ate as I always do', body: 'I felt no different', spirits: 'my spirits were the same', skill: 'my hands were no better', warmth: 'they were no different to me' };
-const DID: Record<Trial['did'], string> = { family: 'I sat with my family every evening', visit: 'I went to see {} every day', practice: 'I practised my trade every evening', wander: 'I walked out every evening', pray: 'I prayed every day', rest: 'I rested every evening', reflect: 'I sat and thought every evening', work: 'I worked until dark every day', watch: 'I only watched', fallow: 'I left my field alone' };
+const DID: Record<Trial['did'], string> = { family: 'I sat with my family every evening', visit: 'I went to see {} every day', practice: 'I practised my trade every evening', wander: 'I walked out every evening', pray: 'I prayed every day', rest: 'I rested every evening', reflect: 'I sat and thought every evening', work: 'I worked until dark every day', watch: 'I only watched', fallow: 'I left my field alone' , gaze: 'I sat out watching the sky every evening', pursue: 'I gave my evenings to what draws me', teach: 'I taught the young ones every evening' };
 
-const WILL: Record<Trial['did'], string> = { family: 'I will sit with my family every evening', visit: 'I will go to see {} every day', practice: 'I will practise my trade every evening', wander: 'I will walk out every evening', pray: 'I will pray every day', rest: 'I will rest every evening', reflect: 'I will sit and think every evening', work: 'I will work until dark every day', watch: 'I will only watch', fallow: 'I will leave my field alone' };
+const WILL: Record<Trial['did'], string> = { family: 'I will sit with my family every evening', visit: 'I will go to see {} every day', practice: 'I will practise my trade every evening', wander: 'I will walk out every evening', pray: 'I will pray every day', rest: 'I will rest every evening', reflect: 'I will sit and think every evening', work: 'I will work until dark every day', watch: 'I will only watch', fallow: 'I will leave my field alone' , gaze: 'I will sit out watching the sky every evening', pursue: 'I will give my evenings to what draws me', teach: 'I will teach the young ones every evening' };
 /** What someone has set themselves to find out, in their own words. */
 export const trialText = (w: World, x: Trial) => `For ${x.days} days ${WILL[x.did].replace('{}', x.who !== undefined ? nameOf(w, x.who) : '')} and keep an eye on ${GAUGE_TEXT[x.gauge].replace('they treat', x.who !== undefined ? `${nameOf(w, x.who)} treats` : 'they treat')}`;
 

@@ -25,7 +25,7 @@ import { network, stories } from '../sim/mind/society';
 export const hourOf = (part: number): number => { const p = Math.max(0, Math.min(1, part)); return p < 0.9 ? 5 + (p / 0.9) * 17.5 : (22.5 + ((p - 0.9) / 0.1) * 6.5) % 24; };
 export const clockText = (h: number) => { const m = Math.floor((h % 1) * 6) * 10; return `${String(Math.floor(h)).padStart(2, '0')}:${String(m).padStart(2, '0')}`; };
 
-const ICON: Record<Slot['k'], string> = { wake: '🌅', eat: '🍲', sleep: '🌙', work: '🛠️', family: '🏠', visit: '🚪', practice: '🎯', wander: '🥾', pray: '🙏', rest: '🪵', reflect: '💭' };
+const ICON: Record<Slot['k'], string> = { wake: '🌅', eat: '🍲', sleep: '🌙', work: '🛠️', family: '🏠', visit: '🚪', practice: '🎯', wander: '🥾', pray: '🙏', rest: '🪵', reflect: '💭', gaze: '✨', pursue: '🧭', teach: '🧒' };
 const sec = (title: string, body: string) => `<section class="sec"><h3>${title}</h3>${body}</section>`;
 const name = (w: World, id: number) => (w.cById.has(id) || w.archive.has(id) ? citLink(w, id, nameOf(w, id)) : esc(nameOf(w, id)));
 const ago = (w: World, t: number) => { const d = w.tick - t; return d < 1 ? 'today' : d < 2 ? 'yesterday' : d < 60 ? `${d} days ago` : `${Math.round(d / 30)} seasons ago`; };

@@ -21,6 +21,7 @@ import { psyText, voice } from '../sim/mind/psyche';
 import { aimsText } from '../sim/mind/ambitions';
 import { sayingOf } from '../sim/mind/sayings';
 import { ACT_TEXT, GAUGE_TEXT, SIGHTS, SIGHT_TEXT, barTrial, fits, gauge } from '../sim/mind/life';
+import { bentOf, bentsText } from '../sim/mind/awaken';
 import { LINES, alike, liveTalk, ownOf, surround, type Act, type Offered, type Stance } from '../sim/mind/own';
 import { submit, type Applied, type Incoming } from '../sim/mind/record';
 import { ACTIVITIES, GAUGES, TOPICS, TRAVELLER, VOICE, type Conversation, type Emotion, type Gauge, type Mind, type MindState, type Trial } from '../sim/mind/types';
@@ -53,7 +54,7 @@ Look for what is particular: one thing this person has seen, and something about
 "from": the numbers of the one to three things your thought comes from.
 "thought": what goes through your mind, one or two sentences.
 "question": something about it you want to know and have never asked; or "none".
-"idea": your own guess at how it is or why, in one plain sentence that could turn out true or false; or "none".
+"idea": your own guess at how it is or why, or what you have come to believe about it, in one plain sentence; or "none".
 "subject": what it is about, in two to four words.
 "do": what you now resolve to do, if the thought calls for something; otherwise "nothing". Choose "test my idea" only if days of doing or watching something could show whether it is so.
 "go_to": whom you want to talk with about it, or "no one".`;
@@ -95,7 +96,7 @@ function self(w: World, m: Mind, c: Citizen): string {
   const tech = (f?.techs ?? []).slice(-3).map((id) => TECHS.find((t) => t.id === id)?.name.toLowerCase()).filter(Boolean);
   return `You are ${c.name}, ${c.sex ? 'man' : 'woman'} of ${Math.floor(w.ageOf(c))}, ${trade(c)} in ${w.sById.get(c.home)?.name ?? 'the town'}. ${temperament(c)}. You feel ${FEELING[s.x > 0.12 ? s.e : moodOf(m)]}.`
     + (m.psy ? ` ${psyText(m.psy)}` : '') + (m.aims ? ` ${aimsText(m)}` : '') + (m.mourn ? ` You are grieving for ${nameOf(w, m.mourn.who)}.` : '')
-    + ` ${voice(w, c, m)}` + (w.ext.mind?.life && sayingOf(w.ext.mind, c.id) ? ` A saying you hold to: “${sayingOf(w.ext.mind, c.id)}”` : '')
+    + (w.ext.mind?.life && m.bents ? ` ${bentsText(w, m)}` : '') + ` ${voice(w, c, m)}` + (w.ext.mind?.life && sayingOf(w.ext.mind, c.id) ? ` A saying you hold to: “${sayingOf(w.ext.mind, c.id)}”` : '')
     + ` Family here: ${kin.join(', ') || 'none'}.${c.ambition && !c.ambition.done && !m.aims ? ` You want ${AMBITION_TEXT[c.ambition.k as AmbitionKind]}.` : ''}${loves.length ? ` Your thoughts often go to ${loves.join(' and ')}.` : ''}${tech.length ? ` Your people know ${tech.join(', ')}.` : ''}`;
 }
 
@@ -103,10 +104,13 @@ function self(w: World, m: Mind, c: Citizen): string {
 export function items(w: World, M: MindState, m: Mind, c: Citizen, rnd: () => number, about?: { who?: number; txt?: string }, n = 8): Item[] {
   const out: Item[] = [], put = (ref: string, txt: string) => { if (txt && out.length < n && !out.some((x) => x.ref === ref || alike(x.txt, txt) > 0.7)) out.push({ ref, txt: clip(txt, 170) }); };
   const rel = (txt: string, who: number[] = []) => (about?.txt ? alike(txt, about.txt) * 6 : 0) + (about?.who !== undefined && who.includes(about.who) ? 1 : 0);
-  const eps = m.ep.map((e) => ({ e, v: e.w * Math.pow(0.5, (w.tick - e.t) / 25) * 2 + rel(e.txt, e.who) + rnd() * 0.35 })).sort((a, b) => b.v - a.v);
+  // what they noticed beyond their needs counts for more if it is the kind of thing that draws them
+  const eps = m.ep.map((e) => ({ e, v: e.w * Math.pow(0.5, (w.tick - e.t) / 25) * 2 + rel(e.txt, e.who) + rnd() * 0.35 + (e.wonder ? 0.2 + (bentOf(m, e.wonder)?.v ?? 0) * 0.8 : 0) })).sort((a, b) => b.v - a.v);
   for (const x of eps.slice(0, 3)) put(`e${x.e.id}`, `${ago(w.tick - x.e.t)}: ${x.e.txt}`);
-  const here = surround(w, M, m, c).map((x) => ({ x, v: rnd() + rel(x.txt) + (/:(sick|site|by|land)$/.test(x.ref) ? 0.3 : 0) })).sort((a, b) => b.v - a.v);
-  for (const { x } of here.slice(0, about ? 1 : 3)) put(x.ref, `Now: ${x.txt}`);
+  // purse, larder and market come to mind when they press: a hungry or penniless person thinks of little else
+  const pressed = c.hunger > 0.3 || c.food < 3 || c.wealth < 5;
+  const here = surround(w, M, m, c).map((x) => ({ x, v: rnd() + rel(x.txt) + (/:(sick|site|by|land)$/.test(x.ref) ? 0.3 : 0) - (!pressed && M.life && /:(larder|purse|market)$/.test(x.ref) ? 0.6 : 0) })).sort((a, b) => b.v - a.v);
+  for (const { x } of here.slice(0, about ? 1 : M.life ? 2 : 3)) put(x.ref, `Now: ${x.txt}`);
   const mine = [...(m.views ?? []).map((v) => ({ id: v.i, v: rel(ownOf(M, v.i)?.txt ?? '') + Math.pow(0.5, (w.tick - v.t) / 30), pre: v.c > 0.6 ? 'I believe' : v.c > 0.35 ? 'I half believe' : 'I doubt' })), ...(m.asks ?? []).map((id) => ({ id, v: rel(ownOf(M, id)?.txt ?? '') + 0.3 + rnd() * 0.4, pre: 'I have wondered' }))].sort((a, b) => b.v - a.v);
   for (const x of mine.slice(0, 2)) { const o = ownOf(M, x.id); if (o) put(`v${o.id}`, `${x.pre}: ${o.txt}`); }
   const know = m.know.map((b) => ({ b, l: loreOf(M, b.i) })).filter((x) => x.l && x.b.c > 0.3).map((x) => ({ ...x, txt: x.l!.k === 'idea' ? x.l!.txt : tell(x.l!, c.id) })).map((x) => ({ ...x, v: rel(x.txt) + rnd() * 0.5 + x.b.c * 0.2 })).sort((a, b) => b.v - a.v);

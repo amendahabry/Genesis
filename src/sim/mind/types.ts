@@ -69,6 +69,7 @@ export interface Episode {
   k: 'event' | 'talk' | 'trial' | 'deed' | 'thought';
   txt: string; v: number; w: number; // valence, weight (fades)
   who: number[]; topic?: Topic; lore?: number; conv?: number;
+  wonder?: import('./awaken').Interest; // noticed beyond their needs: what kind of thing it was
 }
 
 export interface Question {
@@ -96,6 +97,7 @@ export interface Intention {
 
 export interface Social {
   trust: number; n: number; last: number; conv?: number; said: string[];
+  ints?: import('./awaken').Interest[]; // what they know draws the other
   // how one person feels about another, in a world lived day by day (bonds.ts); each 0..1 but affection, -1..1
   aff?: number; resp?: number; attr?: number; loyal?: number; fear?: number; resent?: number; jeal?: number; dep?: number;
   met?: number; // when they first came to know each other
@@ -141,6 +143,7 @@ export interface Mind {
   heard?: Heard[]; // what others have told them happened or is so, and how far they believe it
   psy?: import('./psyche').Psyche; // who they are, and how that has changed
   mourn?: { who: number; t: number; until: number }; // grieving someone
+  bents?: import('./awaken').Bent[]; // what draws them, beyond their needs (awaken.ts)
   aims?: import('./ambitions').Aim[]; // what they want from life, and what became of it
 }
 
@@ -162,7 +165,7 @@ export interface Own { id: number; k: 'view' | 'ask'; by: number; t: number; txt
 /** How far one person holds an Own view, and every turn it has taken in them. */
 export interface Stand { i: number; c: number; t: number; how: How; from?: number; log: { t: number; c: number; why: string; conv?: number }[] }
 
-export const ACTIVITIES = ['family', 'visit', 'practice', 'wander', 'pray', 'rest', 'reflect', 'work'] as const;
+export const ACTIVITIES = ['family', 'visit', 'practice', 'wander', 'pray', 'rest', 'reflect', 'work', 'gaze', 'pursue', 'teach'] as const;
 export type Activity = (typeof ACTIVITIES)[number];
 /** What a person can gauge for themselves, day by day, without knowing anything hidden. */
 export const GAUGES = ['land', 'price', 'stores', 'sick', 'belly', 'body', 'spirits', 'skill', 'warmth'] as const;
@@ -174,7 +177,7 @@ export interface Trial {
   town: number[]; // the same for the neighbours, where that means anything: to tell a change of one's own from everyone's
   got?: 'more' | 'less' | 'same'; out?: string; end?: number;
 }
-export interface Slot { h: number; k: 'wake' | 'eat' | 'sleep' | Activity; who?: number; txt: string }
+export interface Slot { h: number; k: 'wake' | 'eat' | 'sleep' | Activity; who?: number; txt: string; bent?: import('./awaken').Interest }
 export interface Life {
   hab: Record<Activity, number>; // what this person gives their free hours to
   to?: number; toUntil?: number; // someone they have resolved to see often
@@ -182,7 +185,7 @@ export interface Life {
   turns: { t: number; k: Activity; more: boolean; why: string; conv?: number; who?: number }[]; // how their days have changed, and why
 }
 
-export const CONV_KINDS = ['question', 'news', 'gossip', 'idea', 'dispute', 'teaching', 'worry', 'dream', 'deal', 'report', 'mending', 'tale', 'smalltalk', 'player', 'own'] as const;
+export const CONV_KINDS = ['question', 'news', 'gossip', 'idea', 'dispute', 'teaching', 'worry', 'dream', 'deal', 'report', 'mending', 'tale', 'smalltalk', 'player', 'own', 'marvel'] as const;
 export type ConvKind = (typeof CONV_KINDS)[number];
 /** `cl`: each sentence and what kind of claim it was (claims.ts), for lines that were checked. `nov`: the share of its words new to the talk. */
 export interface Line { who: number; act: string; txt: string; basis?: Basis[]; h?: number; cl?: [string, import('./claims').ClaimKind][]; nov?: number }
@@ -198,7 +201,7 @@ export interface Conversation {
   subj?: string; live?: boolean; last?: number; c?: number; basis?: Basis[]; fin?: string; after?: number[];
 }
 
-export interface Thought { id: number; t: number; who: number; k: 'thought' | 'question' | 'reflection' | 'intent' | 'result' | 'idea'; topic?: Topic; txt: string; by: 'rules' | 'model'; basis?: Basis[] }
+export interface Thought { id: number; t: number; who: number; k: 'thought' | 'question' | 'reflection' | 'intent' | 'result' | 'idea' | 'interest'; topic?: Topic; txt: string; by: 'rules' | 'model'; basis?: Basis[] }
 
 export interface Doc { id: number; by: number; nm: string; t: number; set: number; k: 'journal' | 'treatise'; title: string; txt: string; lore: number[]; read: number[]; voice: 'rules' | 'model' }
 
@@ -243,6 +246,7 @@ export interface MindState {
   secrets?: import('./pledges').Secret[]; // what people keep to themselves, and who else knows
   meets?: { a: number; b: number; t: number; at: string }[]; // arranged meetings that took place
   gatherings?: import('./gather').Gathering[]; // meals, meetings, funerals and weddings
+  towns?: Record<number, { t: number; n: number }>; // how many lived in each town a year ago, as its people remember
   invites?: import('./gather').Invite[]; // today's reasons for someone to seek someone out
   sayings?: import('./sayings').Saying[]; // what experience taught someone, in words that pass between people
   n: { convs: number; changed: number; learned: number; asked: number; plans: number; kept: number; trials: number; insights: number };

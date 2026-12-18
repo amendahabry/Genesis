@@ -6,6 +6,7 @@
 // refused; opinions are not, however wrong. Nothing here alters the world except by way
 // of an intention, a habit or a trial that the engine itself allows and carries out.
 
+import { skyOf, talkBents } from './awaken';
 import { clamp } from '../../core/util';
 import type { World } from '../world';
 import type { Citizen } from '../types';
@@ -92,6 +93,7 @@ export function surround(w: World, M: MindState, m: Mind, c: Citizen): Basis[] {
   const add = (k: string, txt: string) => out.push({ ref: `n:${k}`, txt });
   if (!s) return out;
   const rain = w.rainAt(c.x, c.y);
+  if (M.life) { const S = skyOf(w); add('sky', `The moon is ${S.moon === 'new' ? 'dark' : S.moon === 'full' ? 'full' : S.moon}; ${S.long}${S.comet ? '; a star with a tail hangs in the evening sky' : ''}${S.eclipse ? '; the moon went red and dark tonight' : ''}`); }
   add('season', `It is ${w.season.toLowerCase()}, ${w.tick % 30 < 8 ? 'the start of it' : w.tick % 30 > 22 ? 'nearly over' : 'the middle of it'}${rain < 0.6 ? ', and dry' : rain > 1.2 ? ', and wet' : ''}`);
   add('body', c.disease ? 'I am sick' : c.hunger > 0.35 ? 'I am hungry' : c.health < 0.45 ? 'I am weak and tired' : c.hunger < 0.05 ? 'I have eaten well' : 'I am well enough');
   add('larder', c.food < 2 ? 'There is almost no food in my house' : c.food > 15 ? 'My house has plenty of food put by' : 'My house has some food put by');
@@ -441,6 +443,8 @@ function hear(w: World, M: MindState, v: Conversation, line: Conversation['lines
 export function shut(w: World, _M: MindState, v: Conversation, why: string) {
   v.live = false; v.fin = why;
   talkBonds(w, _M, v);
+  // what the talk was about shows what draws them, and may draw the other a little
+  if (_M.life && v.lines.length > 1 && v.b > 0 && v.a > 0) talkBents(w, _M, v.a, v.b, `${v.subj ?? ''} ${v.lines.map((l) => l.txt).join(' ')}`);
   const P = inTalk(v);
   for (const id of P) {
     const m = mindOf(w, id), c = w.cById.get(id);

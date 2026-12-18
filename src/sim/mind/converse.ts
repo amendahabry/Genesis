@@ -4,6 +4,7 @@
 // both are changed: in what they know and believe, how they feel, how far they
 // trust, and what they mean to do next.
 
+import { bentOf, talkBents } from './awaken';
 import { clamp } from '../../core/util';
 import type { World } from '../world';
 import { DAYS_PER_YEAR, type Citizen } from '../types';
@@ -344,13 +345,41 @@ const smalltalk: Scene = (T) => {
   T.sum = [`${B.name} and I passed the time of day`, `${A.name} and I passed the time of day`];
 };
 
-const SCENES: Partial<Record<Concern['kind'], Scene>> = { question, news, gossip: news, tale: news, idea, dispute: idea, report, worry, dream, teaching, deal, mending, smalltalk };
+// ─── something seen ──────────────────────────────────────────────────────────
+// One tells what they noticed; the other has seen it too, or not, and makes of it what their own nature
+// and bents make of it: a sign, a thing that comes round, a thing to be counted, a beauty, nothing at all.
+const marvel: Scene = (T, x) => {
+  const { w, M, a, b } = T, A = a.c, B = b.c, e = x.e!, k = e.wonder!;
+  saidTo(w, a.m, B.id, `marvel:${e.id}`);
+  const saw = b.m.ep.some((y) => y.wonder === k && w.tick - y.t < 8 && alikeWords(y.txt, e.txt));
+  T.say(a, 'tell', `${phrase(M, 'marvel.o', ['Did you see it?', `${B.name}, listen.`, 'I have to tell someone.', 'You will think me foolish.'])} ${e.txt}.`);
+  const theirs = bentOf(b.m, k)?.v ?? 0, gods = (bentOf(b.m, 'gods')?.v ?? 0) + B.traits.pie * 0.5, count = (bentOf(b.m, 'numbers')?.v ?? 0) + B.traits.int * 0.4, deep = (bentOf(b.m, 'meaning')?.v ?? 0) + B.traits.int * 0.3;
+  const care = theirs + B.traits.cur * 0.6 + (saw ? 0.3 : 0);
+  if (care < 0.35) {
+    T.say(b, 'shrug', phrase(M, 'marvel.n', ['I had work to do. I did not look.', 'Hm. And the goats still need milking.', 'If you say so.']));
+    T.warm(-1); T.sig = 0.1;
+    T.sum = [`I told ${B.name} about it; ${B.name} did not care`, `${A.name} told me about something they had seen; I had other things to do`];
+    return;
+  }
+  const way = gods > count && gods > deep ? 'sign' : count > deep ? 'count' : 'deep';
+  T.say(b, saw ? 'agree' : 'wonder', `${saw ? phrase(M, 'marvel.s', ['I saw it too.', 'Yes. I was out, I saw.']) : phrase(M, 'marvel.u', ['I did not see it.', 'I missed it.'])} ${way === 'sign' ? phrase(M, 'marvel.g', ['That is no common thing. It means something.', 'The gods do not do such things for nothing.']) : way === 'count' ? phrase(M, 'marvel.c', ['Things like that come round again. Someone should count the days.', 'I wonder if it happened before, in the old ones\' time.']) : phrase(M, 'marvel.d', ['Maybe it means nothing, and is only there.', 'It makes you feel small, does it not?'])}`);
+  const A_way = (bentOf(a.m, 'gods')?.v ?? 0) + A.traits.pie * 0.5 > (bentOf(a.m, 'numbers')?.v ?? 0) + A.traits.int * 0.4 ? 'sign' : 'count';
+  if (A_way !== way && way !== 'deep') { T.say(a, 'disagree', A_way === 'sign' ? 'Counting it will not tell you what it is for.' : 'A sign of what? It is the same sky as always, only we were looking.'); T.warm(-1); }
+  else { T.say(a, 'agree', phrase(M, 'marvel.a', ['That is what I thought.', 'Yes. Yes, that is it.', 'I will look again tonight.'])); T.warm(4); }
+  T.sig = 0.3 + care * 0.3;
+  T.sum = [`I told ${B.name} what I had seen. ${B.name} ${way === 'sign' ? 'took it for a sign' : way === 'count' ? 'wanted it counted' : 'was quiet about it'}`, `${A.name} told me: ${e.txt.slice(0, 90)}`];
+};
+const alikeWords = (p: string, q: string) => { const A = new Set(p.toLowerCase().match(/\p{L}{5,}/gu) ?? []); return (q.toLowerCase().match(/\p{L}{5,}/gu) ?? []).filter((x) => A.has(x)).length >= 2; };
+
+const SCENES: Partial<Record<Concern['kind'], Scene>> = { question, news, gossip: news, tale: news, idea, dispute: idea, report, worry, dream, teaching, deal, mending, smalltalk, marvel };
 
 /** Hold one conversation between two people, start to finish. */
 export function converse(w: World, M: MindState, a: Side, b: Side, x: Concern): Conversation {
   const T = new Talk(w, M, a, b, x.kind, x.topic, x.why);
   (SCENES[x.kind] ?? smalltalk)(T, x);
-  return T.close();
+  const v = T.close();
+  if (M.life && v.lines.length > 1) talkBents(w, M, a.c.id, b.c.id, v.lines.map((l) => l.txt).join(' '));
+  return v;
 }
 
 // ─── who talks today ─────────────────────────────────────────────────────────

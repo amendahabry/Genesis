@@ -5,6 +5,7 @@
 // the listener's. The words can be rephrased later by a language model; what happened
 // cannot.
 
+import { bentOf, sharesBent } from './awaken';
 import { clamp } from '../../core/util';
 import type { World } from '../world';
 import { DAYS_PER_YEAR, type Citizen } from '../types';
@@ -18,7 +19,7 @@ import { agreeLine, capital, claim, doubtLine, ground, stop } from './words';
 import type { Belief, ConvKind, Conversation, Intention, Line, Lore, Mind, MindState, Outcome, Question, Topic } from './types';
 
 export interface Side { c: Citizen; m: Mind }
-export interface Concern { kind: ConvKind; w: number; topic: Topic; why: string; l?: Lore; b?: Belief; q?: Question; p?: Intention }
+export interface Concern { kind: ConvKind; w: number; topic: Topic; why: string; l?: Lore; b?: Belief; q?: Question; p?: Intention; e?: import('./types').Episode }
 
 /** The first telling that a version of some news goes back to. */
 export function root(M: MindState, l: Lore): Lore {
@@ -114,6 +115,12 @@ export function concerns(w: World, M: MindState, a: Side, b: Side): Concern[] {
     push({ kind: 'teaching', w: 0.5 + t.kind * 0.6 + (kinWord(c, o) ? 0.4 : 0), topic: 'craft', why: `${o.name} could do with some showing` }, 'teach');
   }
   if (rel < -25 && t.kind > 0.5 && t.agg < 0.6) push({ kind: 'mending', w: (t.kind - 0.4) * 1.4, topic: 'justice', why: `it had gone on long enough between ${o.name} and me` }, `mend:${Math.floor(w.tick / 200)}`);
+  // something they noticed lately, beyond their needs: told to someone who might care, above all to one who shares the bent
+  if (M.life) for (const e of m.ep.slice(-12)) {
+    if (!e.wonder || w.tick - e.t > 6 || e.w < 0.3) continue;
+    const mine = bentOf(m, e.wonder)?.v ?? 0, theirs = sharesBent(w, m, o.id, e.wonder) ? 1.8 : 1;
+    push({ kind: 'marvel', w: e.w * (0.5 + mine * 1.5 + t.soc * 0.4) * theirs * (0.6 + S.trust), topic: 'seasons', why: e.txt, e }, `marvel:${e.id}`);
+  }
   push({ kind: 'smalltalk', w: 0.12 + t.soc * 0.12, topic: 'kin', why: 'we met in the lane' }, `small:${Math.floor(w.tick / 60)}`);
   // no one harps on the same sort of thing day after day
   const lately: Partial<Record<ConvKind, number>> = {};
