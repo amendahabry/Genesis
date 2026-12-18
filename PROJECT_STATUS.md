@@ -1098,7 +1098,7 @@ Open: the 24-hour soak itself (`bash tools/soak.sh soak 24`, overnight); voicing
 meetings with the model; more kinds of cultural work.
 
 ## Continuation point
-The Human Condition: a second real-model hour on H2, then the 24-hour soak (above).
+The Human Condition: two real-model hours done (docs/HUMAN_CONDITION.md); the fixes after the second (fa0e893) are tested but not yet measured with the model. Next: the 24-hour soak, `bash tools/soak.sh soak 24` (checked end to end with `LEG=3 bash tools/soak.sh trial 1 1`), then read its transcripts and life stories (`tools/life-stories.ts`).
 Project Ultra milestones 0 to 7 and the visual-quality slice V1 are done. Visual quality next, after V1's pictures are reviewed (docs/GRAPHICS.md §13.8): far-tree impostors are done (§13.9); next screen-space AO, KTX2 textures, then the village builder for eras 2 and above. Remaining performance work is listed under open issues in `docs/PERFORMANCE.md`: single simulation steps of 90 to 140 ms in the largest worlds, and the GPU-bound world view at 25,000 people. GENESIS 3.0: Phases 0 to 6, Ruler Mode depth, the founding-line wording, town view depth, the first steps of each mode, Ruler Mode generals, the spymaster abroad, the director-test failure, the ruler-test spymaster and war sections, the cause of the war-time falls, the self-declared war check and surviving the end of a reign in the ruler test are done. Next, in order:
 1. `tools/ruler-test.mjs`: split and join still miss about 1 run in 3, when no army of six takes the field (a small realm, or a war that ends first).
 2. The old continuation items: diff-based undo; the Web Worker, following the protocol above; removing the unused `chronicleDialog`.
