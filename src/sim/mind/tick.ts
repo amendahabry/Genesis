@@ -3,6 +3,7 @@
 // return at once and draw nothing from any random stream, so their histories are
 // exactly what they were before minds existed.
 
+import { weighUp } from './ponder';
 import type { World } from '../world';
 import { awaken, fade, fill, mindOf, openPlans } from './mind';
 import { live, sense, surroundings, witness } from './perceive';
@@ -54,7 +55,7 @@ export function mindTick(w: World) {
     letters(w, M, m, c);
     if (M.life) { liveDay(w, M, m, c); bondsDay(w, M, m, c); aimsDay(w, M, m, c); if ((w.tick + m.id) % 30 === 0) findSecrets(w, M, m, c); }
   }
-  if (M.life) { tidy(w, M); pledgeDay(w, M); gatherDay(w, M); sayingsDay(w, M); awakenDay(w, M); circlesDay(w, M); makeDay(w, M); worksDay(w, M); invitesDay(w, M); }
+  if (M.life) { tidy(w, M); pledgeDay(w, M); gatherDay(w, M); sayingsDay(w, M); awakenDay(w, M); circlesDay(w, M); weighUp(w, M); makeDay(w, M); worksDay(w, M); invitesDay(w, M); }
   talkDay(w, M);
   if (w.tick % 10 === 0) culture(w, M);
   if (w.tick % 15 === 0) { fill(w, M); bury(w, M); }

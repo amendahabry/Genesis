@@ -13,7 +13,8 @@
 
 import type { World } from '../world';
 import type { Citizen } from '../types';
-import { dice } from './mind';
+import { dice, think } from './mind';
+import { sway } from './life';
 import { offer, ownOf } from './own';
 import { bentOf, leaning, type Interest } from './awaken';
 import type { Episode, Mind, MindState } from './types';
@@ -100,6 +101,39 @@ function answerIt(w: World, M: MindState, m: Mind, c: Citizen, p: Puzzle, e: Epi
   const way = dice(M, (r) => r.weighted(opts, (x) => Math.max(0.05, x[1]) ** 2))![0];
   offer(w, M, m, 'view', { txt: p.answers[way]!, subj: p.subj }, [{ ref: `e${e.id}`, txt: e.txt }], undefined, 'rules');
 }
+
+/** Now and then a person finds they hold two answers to one question that do not sit together: talk
+ *  persuaded them of one after they had come to the other. A thoughtful person notices; then they
+ *  keep the one their nature leans to, or, if doubt is their way, let go of both. */
+const ANSWERED = new Set(Object.values(PUZZLES).flatMap((L) => (L ?? []).map((p) => p.subj)));
+const WAY_OF = new Map(Object.values(PUZZLES).flatMap((L) => (L ?? []).flatMap((p) => (Object.entries(p.answers) as [Way, string][]).map(([k, t]) => [t, k] as const))));
+export function weighUp(w: World, M: MindState) {
+  for (const m of M.minds) {
+    const c = w.cById.get(m.id);
+    if (!c || !m.awake || (w.tick + m.id) % 10 !== 0 || !m.views || m.views.length < 2) continue;
+    const by = new Map<string, { v: NonNullable<Mind['views']>[number]; txt: string }[]>();
+    for (const v of m.views) { const o = ownOf(M, v.i); if (o?.k === 'view' && v.c >= 0.38 && ANSWERED.has(o.subj)) { const L = by.get(o.subj) ?? []; L.push({ v, txt: o.txt }); by.set(o.subj, L); } }
+    for (const [subj, L] of by) {
+      if (L.length < 2 || !L.some((x) => x.v.c >= 0.5) || !dice(M, (r) => r.chance(0.25 + c.traits.int * 0.5))) continue;
+      const W = wayOf(m, c), fit = (t: string) => W[WAY_OF.get(t) ?? 'heart'];
+      const [a, b] = L.sort((x, y) => y.v.c + fit(y.txt) * 0.3 - (x.v.c + fit(x.txt) * 0.3)).slice(0, 2);
+      const pair = `About ${subj}, I find I half believe both that ${low(a.txt)} and that ${low(b.txt)}`;
+      if (W.doubt > 0.75 && W.doubt >= Math.max(W.gods, W.heart) && dice(M, (r) => r.chance(0.5))) {
+        // doubt as a way: neither, then
+        sway(w, M, m, a.v.i, -0.3, 'I could not settle between them, and now I am not sure of either'); sway(w, M, m, b.v.i, -0.4, 'I could not settle between them, and now I am not sure of either');
+        think(w, M, m, 'reflection', `${pair}. They pull different ways. Maybe no one can know.`);
+      } else if (W.heart > Math.max(W.gods, W.count) && (c.traits.cur + (m.psy?.p.empathy ?? 0.5)) / 2 > 0.55 && dice(M, (r) => r.chance(0.5))) {
+        // the open-hearted may find room for both
+        sway(w, M, m, b.v.i, 0.15, 'there is room for both');
+        think(w, M, m, 'reflection', `${pair}. Perhaps both are so, each in its way.`);
+      } else {
+        sway(w, M, m, b.v.i, -0.45, `it does not sit with what I hold, that ${low(a.txt)}`);
+        think(w, M, m, 'reflection', `${pair}. They pull different ways, and I think it is the first.`);
+      }
+    }
+  }
+}
+const low = (t: string) => t.replace(/^[A-Z]/, (x) => x.toLowerCase()).replace(/[.;,]+$/, '');
 
 export type IdeaSort = 'fact' | 'faith' | 'philosophy' | 'taste' | 'guess';
 export const SORT_TEXT: Record<IdeaSort, string> = { fact: 'a matter of fact', faith: 'a matter of faith', philosophy: 'a view of life', taste: 'a liking', guess: 'a guess past checking' };

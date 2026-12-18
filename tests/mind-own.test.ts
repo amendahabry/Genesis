@@ -120,6 +120,7 @@ test('a trial of their own is run by the world, judged fairly, and moves the vie
   let seen = 0;
   for (const m of here(w).slice(0, 8)) {
     const c = w.cById.get(m.id)!;
+    m.views = []; // one with no idea of their own yet (talk may already have given them someone else's)
     const bad = submit(w, { k: 'muse', who: c.id, thought: 'I could try it.', refs: [ep(m)], act: { k: 'trial', did: 'wander', gauge: 'spirits', expect: 'more', days: 12 } });
     assert.ok(bad.ok); assert.match(bad.barred!, /no idea of their own/);
     const r = submit(w, { k: 'muse', who: c.id, thought: 'I could find out whether walking lifts me.', refs: [ep(m)], view: { txt: `A walk at dusk lifts whoever takes it, and ${c.name} most of all.`, subj: 'walking at dusk' }, act: { k: 'trial', did: 'wander', gauge: 'spirits', expect: 'more', days: 12 } });

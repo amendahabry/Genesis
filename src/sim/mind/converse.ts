@@ -5,6 +5,8 @@
 // trust, and what they mean to do next.
 
 import { talkers } from './types';
+import { ownOf } from './own';
+import { sway } from './life';
 import { bentOf, talkBents } from './awaken';
 import { clamp } from '../../core/util';
 import type { World } from '../world';
@@ -372,12 +374,50 @@ const marvel: Scene = (T, x) => {
 };
 const alikeWords = (p: string, q: string) => { const A = new Set(p.toLowerCase().match(/\p{L}{5,}/gu) ?? []); return (q.toLowerCase().match(/\p{L}{5,}/gu) ?? []).filter((x) => A.has(x)).length >= 2; };
 
+/** Answers people came to themselves meet in talk: one offers what they hold to one who has wondered
+ *  the same thing, or two who hold otherwise have it out. Trust and how firmly each holds decide who
+ *  is moved; most are not, but each now knows the other's answer. */
+function ideasMeet(T: Talk, w: World, M: MindState, a: Side, b: Side) {
+  if (!dice(M, (r) => r.chance(0.4))) return;
+  const held = (s: Side) => (s.m.views ?? []).filter((v) => v.c >= 0.5).map((v) => ({ v, o: ownOf(M, v.i) })).filter((x) => x.o?.k === 'view') as { v: { i: number; c: number }; o: NonNullable<ReturnType<typeof ownOf>> }[];
+  for (const [p, q] of [[a, b], [b, a]] as const) for (const x of held(p)) {
+    if (q.m.views?.some((z) => z.i === x.o.id)) continue;
+    const rival = held(q).find((y) => y.o.subj === x.o.subj), ask = (q.m.asks ?? []).map((i) => ownOf(M, i)).find((o) => o?.subj === x.o.subj);
+    if (!rival && !ask) continue;
+    const t = social(w, q.m, p.c.id).trust;
+    x.o.pass.push({ t: w.tick, from: p.c.id, to: q.c.id, how: 'told' });
+    if (ask) {
+      T.say(q, 'ask', `${T.lines.length ? phrase(M, 'own.lead', ['Something else I keep wondering.', 'Can I ask you something?', 'While we are talking:', 'You think about things.']) : ''} ${ask.txt}`);
+      T.say(p, 'say', `${phrase(M, 'own.tell', ['I have thought about that.', 'I will tell you what I think.', 'I know what I think.'])} ${x.o.txt}`);
+      const d = (t - 0.35) * 0.7;
+      sway(w, M, q.m, x.o.id, d, d > 0 ? `${p.c.name} told me so` : `${p.c.name} said so, but I do not trust it`, 'told', p.c.id);
+      T.say(q, d > 0.1 ? 'agree' : 'doubt', d > 0.1 ? phrase(M, 'own.yes', ['That could be it.', 'I had not thought of it like that.', 'Yes. I think that is right.']) : phrase(M, 'own.hm', ['Maybe. I do not know.', 'That is what you think.', 'Hm. I will think about it.']));
+      const ps = `I told ${q.c.name} what I think about ${x.o.subj}`, qs = `I asked ${p.c.name} about ${x.o.subj}; they think that ${x.o.txt.replace(/^[A-Z]/, (k) => k.toLowerCase())}`;
+      T.sum = p === a ? [ps, qs] : [qs, ps];
+    } else if (rival) {
+      T.say(p, 'say', x.o.txt);
+      T.say(q, 'disagree', `${phrase(M, 'own.no', ['I do not hold with that.', 'No.', 'That is not how I see it.', 'You have it wrong, I think.'])} ${rival.o.txt}`);
+      rival.o.pass.push({ t: w.tick, from: q.c.id, to: p.c.id, how: 'told' });
+      const moved = dice(M, (r) => r.chance(clamp(0.12 + (t - 0.5) * 0.5 - (rival.v.c - 0.5) * 0.4, 0.02, 0.45)));
+      sway(w, M, q.m, x.o.id, moved ? 0.35 : -0.25, moved ? `${p.c.name} put it better than I could answer` : `${p.c.name} said so; I hold otherwise`, 'told', p.c.id);
+      if (!p.m.views?.some((z) => z.i === rival.o.id)) sway(w, M, p.m, rival.o.id, -0.25, `${q.c.name} said so; I hold otherwise`, 'told', q.c.id);
+      if (moved) T.say(q, 'agree', phrase(M, 'own.moved', ['Maybe you are right. I will have to think again.', 'I had not seen it like that.']));
+      else { T.say(p, 'disagree', phrase(M, 'own.held', ['Then we see it differently.', 'We will not agree on this.', 'Think what you like.'])); T.warm(-1); bond(w, M, q.m, q.c, p.c.id, 'disagreed', `${p.c.name} and I do not see ${x.o.subj} the same way`); }
+      T.sig = Math.max(T.sig, 0.45);
+      const ps = `${q.c.name} and I argued about ${x.o.subj}`, qs = `${p.c.name} and I argued about ${x.o.subj}${moved ? '; they may be right' : ''}`;
+      T.sum = p === a ? [ps, qs] : [qs, ps];
+    }
+    return;
+  }
+}
+
 const SCENES: Partial<Record<Concern['kind'], Scene>> = { question, news, gossip: news, tale: news, idea, dispute: idea, report, worry, dream, teaching, deal, mending, smalltalk, marvel };
 
 /** Hold one conversation between two people, start to finish. */
 export function converse(w: World, M: MindState, a: Side, b: Side, x: Concern): Conversation {
   const T = new Talk(w, M, a, b, x.kind, x.topic, x.why);
   (SCENES[x.kind] ?? smalltalk)(T, x);
+  if (M.life && x.kind !== 'deal') ideasMeet(T, w, M, a, b);
   const v = T.close();
   if (M.life && v.lines.length > 1) talkBents(w, M, a.c.id, b.c.id, v.lines.map((l) => l.txt).join(' '));
   return v;

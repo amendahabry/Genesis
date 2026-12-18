@@ -131,7 +131,10 @@ test('people gathered together talk as a group: each with their own reason, one 
   assert.ok(submit(w, { k: 'turn', conv: v.id, who: leaver, txt: 'I have said all I will say tonight.', refs: [], end: true }).ok);
   assert.ok(v.live, 'the talk goes on'); assert.ok(v.gone?.includes(leaver));
   // when only two would be left behind by another leaving, that leaving ends it
-  while (talkers(v).filter((x) => !v.gone?.includes(x)).length > 2) { const x = talkers(v).find((y) => !v.gone?.includes(y) && y !== g.a)!; submit(w, { k: 'turn', conv: v.id, who: x, txt: `I must go now, ${v.lines.length}.`, refs: [], end: true }); if (!v.live) break; }
+  const bye = ['I have said all I will say tonight.', 'I will say no more about it.', 'That is enough for me.', 'I will leave it there.', 'No more for me tonight.', 'Enough. I am going.'];
+  let said = 0;
+  for (let i = 0; i < 12 && v.live && talkers(v).filter((x) => !v.gone?.includes(x)).length > 2; i++) { const x = talkers(v).find((y) => !v.gone?.includes(y) && y !== g.a)!; if (submit(w, { k: 'turn', conv: v.id, who: x, txt: bye[i % bye.length], refs: [], end: true }).ok) said++; }
+  assert.ok(said >= 1 && talkers(v).filter((x) => !v.gone?.includes(x)).length <= 2, 'all but two have gone');
   assert.ok(v.live || v.lines.length >= 10);
   assert.ok(submit(w, { k: 'turn', conv: v.id, who: g.a, txt: 'Then that is the end of it.', refs: [], end: true }).ok);
   assert.ok(!v.live, 'two left, and one goes: it is over');
@@ -152,4 +155,15 @@ test('what a child was taught waits until they think for themselves, and gives t
   const b = m.bents?.find((x) => x.k === 'sky');
   assert.ok(b && b.v >= 0.15 && b.v <= 0.85, `a start: ${b?.v}`);
   assert.ok(m.ep.some((e) => /used to show me .* when I was small/.test(e.txt) && e.who.includes(teacher)), 'and a memory of who');
+});
+
+test('answers people came to themselves meet in talk: offered to those who wondered, argued with those who hold otherwise', () => {
+  const w = run(town(), 720), M = w.ext.mind!;
+  const told = (M.own ?? []).filter((o) => o.k === 'view').flatMap((o) => o.pass.filter((p) => p.how === 'told'));
+  assert.ok(told.length >= 5, `answers passed on in talk: ${told.length}`);
+  const argued = M.convs.filter((v) => v.lines.some((l) => l.act === 'disagree') && v.lines.some((l) => l.act === 'say'));
+  assert.ok(argued.length >= 1, 'someone argued for what they hold');
+  // and some, holding two answers that pull different ways, settled it in their own way
+  const settled = M.feed.filter((f) => /half believe both/.test(f.txt));
+  for (const f of settled) assert.match(f.txt, /(I think it is the first|Maybe no one can know|Perhaps both are so, each in its way)\.$/);
 });
