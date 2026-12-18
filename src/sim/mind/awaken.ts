@@ -84,6 +84,16 @@ export function skyOf(w: World, day = w.tick) {
   };
 }
 
+/** The day's weather over a town, the same for everyone there: from the season, how wet the land is, and the day. */
+export function weatherOf(w: World, s: Settlement, day = w.tick) {
+  const seed = w.settings.seed ?? 0, r = hash(seed * 31 + s.id, day), g = hash(seed * 17 + s.id, day * 3 + 1);
+  const wet = w.rainAt(s.x, s.y), cold = w.seasonIdx === 3 && w.T.temp[w.T.idx(s.x, s.y)] < 0.45;
+  const fall = r < Math.min(0.45, 0.08 + wet * 0.18);
+  const sky = fall ? (cold ? 'snow is falling' : g < 0.25 ? 'it is raining hard, with thunder' : 'it is raining') : r < 0.12 + wet * 0.3 ? 'the sky is grey and low' : r < 0.25 + wet * 0.35 ? 'clouds come and go' : 'the sky is clear';
+  const wind = g < 0.45 ? 'the air is still' : g < 0.82 ? 'a breeze is blowing' : 'a strong wind is blowing';
+  return { sky, wind, fall, clear: sky === 'the sky is clear' };
+}
+
 // ─── what is around their home ───────────────────────────────────────────────
 const DIRS = ['east', 'south-east', 'south', 'south-west', 'west', 'north-west', 'north', 'north-east'];
 const dirOf = (dx: number, dy: number) => DIRS[((Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) % 8) + 8) % 8];

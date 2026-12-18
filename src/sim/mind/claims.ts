@@ -57,7 +57,7 @@ export function sources(w: World, M: MindState, m: Mind, c: Citizen, conv?: Conv
     if (p.k === 'meet' && p.at && conv && (p.due === w.tick || p.end === w.tick) && [conv.a, conv.b].includes(p.to) && [conv.a, conv.b].includes(p.by)) out.push({ ref: `q${p.id}`, txt: `we are here at ${p.at.replace(/^(to pray at |down to |to )/, '')} together, as we promised; we came and found each other`, k: 'seen', fade: 0 });
   }
   for (const v of m.views ?? []) { const o = M.own?.find((x) => x.id === v.i); if (o) out.push({ ref: `v${o.id}`, txt: o.txt, k: 'own', fade: 0 }); }
-  for (const x of surround(w, M, m, c)) out.push({ ref: x.ref, txt: x.ref === 'n:larder' ? `${x.txt}; my store` : x.ref === 'n:season' ? `${x.txt}${/wet/.test(x.txt) ? '; mud, puddles' : /dry/.test(x.txt) ? '; dust' : ''}` : x.txt, k: 'seen', fade: 0 });
+  for (const x of surround(w, M, m, c)) out.push({ ref: x.ref, txt: x.ref === 'n:larder' ? `${x.txt}; my store` : x.ref === 'n:weather' ? `${x.txt}; ${WEATHER_WORDS.filter(([re]) => re.test(x.txt)).map(([, t]) => t).join(', ')}` : x.ref === 'n:season' ? `${x.txt}${/wet/.test(x.txt) ? '; mud, puddles' : /dry/.test(x.txt) ? '; dust' : ''}` : x.txt, k: 'seen', fade: 0 });
   for (const t of m.trials ?? []) out.push({ ref: `e${t.id}`, txt: t.out ?? trialText(w, t), k: t.out ? 'seen' : 'lived', fade: 0 });
   for (const p of m.plans) out.push({ ref: `p${p.id}`, txt: `${p.txt}. ${p.why}. ${p.out ?? ''}`, k: p.out ? 'lived' : 'own', fade: 0 });
   conv?.lines.forEach((l, i) => {
@@ -97,6 +97,12 @@ const cover = (A: Set<string>, txt: string) => {
 const WITNESSED = /\b(i|we) (saw|see|seen|watched|watch|found|noticed|counted|looked)\b|\b(i|we) have (seen|watched|found)\b/i;
 const QUOTED = /\b(\p{Lu}\p{L}+) (says|said|told me|tells me|thinks)\b/u;
 
+/** The words people use for the weather they can see, so that saying it in their own way counts as having seen it. */
+const WEATHER_WORDS: [RegExp, string][] = [
+  [/sky is clear/, 'clear sky, bright, blue, sun shining, sunny, cloudless'], [/clouds come and go/, 'clouds, clearing, sun and shade, passing clouds'],
+  [/grey and low/, 'grey, dark, dull, overcast, heavy clouds, gloomy'], [/raining/, 'rain, wet, drops, puddles, soaked, downpour'], [/thunder/, 'thunder, storm, lightning'],
+  [/snow/, 'snow, white, flakes, cold'], [/still/, 'still, calm, quiet, no wind'], [/breeze/, 'breeze, wind, air moving, light wind'], [/strong wind/, 'strong wind, gusts, blowing hard, roaring, howling, loud'],
+];
 const KIND: Record<Source['k'], ClaimKind> = { seen: 'seen', lived: 'lived', told: 'told', rumor: 'rumor', own: 'unsure', idea: 'opinion', 'heard-guess': 'rumor' };
 
 /**

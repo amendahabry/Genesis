@@ -183,3 +183,15 @@ test('plans to be together are not made again and again: no meeting only to plan
   for (let i = 0; i < 15; i++) w.step();
   if (w.cById.get(b.id)?.home === ca.home) assert.ok(again(a, ca, b.id).length > 0, 'in time, again');
 });
+
+test('a town has one weather a day, the same for all there, and people may speak of it in their own words but not against it', async () => {
+  const { weatherOf } = await import('../src/sim/mind/awaken');
+  const { sources } = await import('../src/sim/mind/claims');
+  const w = run(town(), 10), M = w.ext.mind!, s = w.sById.get(M.set)!;
+  assert.deepEqual(weatherOf(w, s), weatherOf(w, s));
+  const year = Array.from({ length: 120 }, (_, d) => weatherOf(w, s, d));
+  assert.ok(new Set(year.map((x) => x.sky)).size >= 4 && year.some((x) => x.fall) && year.some((x) => x.clear), 'it changes over a year');
+  const m = M.minds.find((x) => w.cById.get(x.id)?.home === s.id)!, c = w.cById.get(m.id)!;
+  const seen = sources(w, M, m, c).find((x) => x.ref === 'n:weather');
+  assert.ok(seen && /wind|air|breeze/.test(seen.txt) && /sky|rain|snow|clouds/.test(seen.txt), 'it is among what they can see');
+});
