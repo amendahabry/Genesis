@@ -55,6 +55,7 @@ import { slotAt } from '../sim/mind/life';
 import { speakerFor } from '../sim/mind/player';
 import { OpenAICompatible, cleanUrl, isLocal } from '../ai/provider';
 import { PROF_LABEL } from '../sim/world';
+const SIGN = { gaze: '✨', pursue: '🧭', teach: '📖' } as const;
 
 const SPEEDS = [0, 4, 12, 30, 80, 400]; // ticks (days) per second
 const LIVE = 6; // a day played through by the hour: its length is a setting
@@ -761,10 +762,16 @@ export class App {
   private livedTown(hour: number | undefined) {
     const V = this.town!, M = this.w.ext.mind;
     V.lived = hour;
-    V.view.beside.clear();
+    V.view.beside.clear(); V.view.sign.clear(); V.view.outdoors.clear();
     if (hour === undefined || !V.isOpen || !M) return;
-    for (const m of M.minds) { const s = m.awake && m.life?.day.slots.length ? slotAt(m.life.day.slots, hour) : undefined; if (s?.k === 'visit' && s.who !== undefined) V.view.beside.set(m.id, s.who); }
-    for (const v of M.convs.slice(-20)) if (v.live) { V.view.beside.delete(v.b); if (v.a > 0) V.view.beside.set(v.a, v.b); }
+    for (const m of M.minds) {
+      const s = m.awake && m.life?.day.slots.length ? slotAt(m.life.day.slots, hour) : undefined;
+      if (s?.k === 'visit' && s.who !== undefined) V.view.beside.set(m.id, s.who);
+      // what can be seen of their free hours: one out looking at the sky, one at what draws them, one teaching a child
+      if (s?.k === 'gaze' || s?.k === 'pursue' || s?.k === 'teach') { V.view.sign.set(m.id, SIGN[s.k]); if (s.k === 'gaze') V.view.outdoors.add(m.id); else if (s.who !== undefined) V.view.beside.set(m.id, s.who); }
+    }
+    // those talking stand together: a group around the one first spoken to
+    for (const v of M.convs.slice(-20)) if (v.live) { V.view.beside.delete(v.b); for (const x of talkers(v)) if (x > 0 && x !== v.b) { V.view.beside.set(x, v.b); V.view.sign.set(x, '💬'); } V.view.sign.set(v.b, '💬'); }
   }
 
   setSpeed(s: number) {

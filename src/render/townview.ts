@@ -54,6 +54,10 @@ export class TownView {
   hour = 8; // the view's own clock: 0–24
   /** People who have gone to someone (a visit, a talk): they stand where that person is. */
   beside = new Map<number, number>();
+  /** What some are doing now that can be shown: a sign above them. */
+  sign = new Map<number, string>();
+  /** Those out of doors at an hour they would be in: looking at the sky at night, say. */
+  outdoors = new Set<number>();
   private zFix: number | null = null; // a lot stands level at one height
   private h0 = 0; // ground height at the square
   private glows: { x: number; y: number }[] = [];
@@ -142,7 +146,11 @@ export class TownView {
   placeNow(plan: TownPlan, p: Figure, lotById: Map<string, Lot>): Placed | undefined {
     const o = this.beside.get(p.id), host = o === undefined ? undefined : plan.people.find((x) => x.id === o);
     const at = host && p.doing !== 'in the stocks' ? this.placeAt(plan, host, this.hour, lotById) : undefined;
-    return at && host ? { ...at, gx: at.gx + 0.45, gy: at.gy - 0.3 } : this.placeAt(plan, p, this.hour, lotById);
+    // several who have gone to one person stand around them, each in their own place
+    const a = (p.id * 2.39996) % (Math.PI * 2);
+    if (at && host) return { ...at, gx: at.gx + Math.cos(a) * 0.5, gy: at.gy + Math.sin(a) * 0.5 };
+    const own = this.placeAt(plan, p, this.hour, lotById);
+    return own && !own.out && this.outdoors.has(p.id) ? { ...own, out: true, walking: false, gx: own.gx + 0.7 + Math.cos(a) * 0.2, gy: own.gy + 0.7 } : own;
   }
   /** Frame the built-up town (lots), leaving the fields around it in view. */
   fit(plan: TownPlan) {
@@ -516,6 +524,8 @@ export class TownView {
     ctx.beginPath(); ctx.ellipse(p.x, p.y - r * 1.5 - bob, r * (sex ? 0.85 : 1), r * 1.5, 0, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = age > 60 ? '#e6d8c4' : '#e2b48a';
     ctx.beginPath(); ctx.arc(p.x, p.y - r * 3.3 - bob, r * 0.75, 0, Math.PI * 2); ctx.fill();
+    const sg = this.sign.get(id);
+    if (sg && this.cell > 6) { ctx.font = `${Math.max(9, r * 3.2)}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'; ctx.fillText(sg, p.x, p.y - r * 4.3 - bob); }
     this.hitFigs.push({ id, x: p.x, y: p.y - r * 1.5, r: r * 1.5 });
   }
 }

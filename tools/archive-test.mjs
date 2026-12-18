@@ -83,11 +83,20 @@ try {
   await page.type('#tk-txt', 'What do you think the stars are?'); await page.keyboard.press('Enter');
   check(await until(() => document.querySelectorAll('#tk-log .turn').length >= 1 && /\S/.test(document.querySelector('#tk-log').textContent), 30000), 'they answer');
   await wait(1500); await shot('8-ask');
-  await page.keyboard.press('Escape'); await wait(300);
+  for (let k = 0; k < 4 && (await page.$('.modal [data-close]')); k++) { await page.click('.modal [data-close]'); await wait(300); }
   // the life card says what draws them
   await page.evaluate((id) => { const g = window.genesis; g.citTab = 'mind'; g.select({ kind: 'citizen', id }, true); }, pid); await wait(600);
   check(/What draws them/.test(await page.$eval('#ins-body', (e) => e.textContent)), 'the life card says what draws them');
   await shot('9-card');
+  // the town at an hour when someone is out looking at the sky, at what draws them, or teaching a child
+  const shut = async () => { for (let k = 0; k < 4 && (await page.$('.modal [data-close]')); k++) { await page.click('.modal [data-close]'); await wait(300); } };
+  await shut();
+  await page.evaluate(() => { const g = window.genesis; g.openTown(g.w.ext.mind.set); g.setSpeed(6); });
+  const seen = await until(() => window.genesis.town.view.sign.size > 0 && [...window.genesis.town.view.sign.values()].some((x) => x !== '💬'), 90000);
+  const what = await page.evaluate(() => ({ h: window.genesis.hour, s: [...window.genesis.town.view.sign.values()].join('') }));
+  check(seen, `the town shows what some are doing, as the hours pass (${what.s} at ${what.h?.toFixed?.(1)})`);
+  await page.evaluate(() => window.genesis.setSpeed(0)); await wait(500);
+  await shot('10-town');
 } catch (e) { fails.push(String(e)); console.log('FAIL', e); } finally {
   await browser.close(); fake.close();
   try { if (process.platform === 'win32') execSync(`taskkill /pid ${server.pid} /T /F`, { stdio: 'ignore' }); else server.kill(); } catch { /* already gone */ }
