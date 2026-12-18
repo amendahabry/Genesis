@@ -98,6 +98,7 @@ export interface Intention {
 export interface Social {
   trust: number; n: number; last: number; conv?: number; said: string[];
   ints?: import('./awaken').Interest[]; // what they know draws the other
+  with?: Partial<Record<import('./awaken').Interest, number>>; // times they have pursued a bent together
   // how one person feels about another, in a world lived day by day (bonds.ts); each 0..1 but affection, -1..1
   aff?: number; resp?: number; attr?: number; loyal?: number; fear?: number; resent?: number; jeal?: number; dep?: number;
   met?: number; // when they first came to know each other
@@ -214,6 +215,7 @@ export type MindRecord =
   | { t: number; k: 'words'; conv: number; lines: string[] }
   | { t: number; k: 'reflect'; who: number; thought: string; value?: ValueKey; plan?: string; wonder?: Topic }
   | { t: number; k: 'doc'; doc: number; txt: string }
+  | { t: number; k: 'work'; id: number; txt: string; title?: string }
   | { t: number; k: 'say'; say: import('./player').Say }
   | ({ t: number } & import('./own').OwnRecord);
 
@@ -246,6 +248,8 @@ export interface MindState {
   secrets?: import('./pledges').Secret[]; // what people keep to themselves, and who else knows
   meets?: { a: number; b: number; t: number; at: string }[]; // arranged meetings that took place
   gatherings?: import('./gather').Gathering[]; // meals, meetings, funerals and weddings
+  works?: import('./works').Work[]; // songs, stories and the rest, while anyone carries them
+  circles?: import('./circles').Circle[]; // people drawn together by a shared bent
   towns?: Record<number, { t: number; n: number }>; // how many lived in each town a year ago, as its people remember
   invites?: import('./gather').Invite[]; // today's reasons for someone to seek someone out
   sayings?: import('./sayings').Saying[]; // what experience taught someone, in words that pass between people

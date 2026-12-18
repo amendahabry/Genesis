@@ -57,3 +57,53 @@ test('what people notice and come to care about survives a save, and the world g
   assert.equal(stateHash(back), stateHash(w));
   assert.ok(mindOf(back, M.minds[0].id));
 });
+
+import { circlesDay } from '../src/sim/mind/circles';
+import { makeDay, worksDay, type Work } from '../src/sim/mind/works';
+import { sortOf } from '../src/sim/mind/ponder';
+import { submit } from '../src/sim/mind/record';
+
+test('people come to questions from what they noticed, and to different answers to the same question', () => {
+  const w = run(town(), 720), M = w.ext.mind!;
+  const asks = (M.own ?? []).filter((o) => o.k === 'ask'), views = (M.own ?? []).filter((o) => o.k === 'view');
+  assert.ok(asks.length >= 5, `${asks.length} questions`);
+  for (const q of asks) assert.ok(q.basis.length && /^e\d+$/.test(q.basis[0].ref), 'each rests on something they noticed');
+  const bySubj = new Map<string, Set<string>>();
+  for (const v of views) { const S = bySubj.get(v.subj) ?? new Set(); S.add(v.txt); bySubj.set(v.subj, S); }
+  assert.ok([...bySubj.values()].some((S) => S.size >= 2), 'two people hold different answers to one question');
+  assert.equal(sortOf('The wandering star is a god walking among the others, watching us.'), 'faith');
+  assert.equal(sortOf('The red star goes round on a path of its own, and comes back to the same place if one counts long enough.'), 'fact');
+  assert.equal(sortOf('Happiness is being with the people you love, and nothing more.'), 'philosophy');
+});
+
+test('what someone makes is made of their own life; it passes to those who hear it, and dies with the last who knew it unless written', () => {
+  const w = run(town(), 900), M = w.ext.mind!;
+  const W = M.works ?? [];
+  assert.ok(W.length >= 5, `${W.length} works`);
+  for (const x of W) { const m = M.minds.find((y) => y.id === x.by); if (!m) continue; for (const id of x.from) { const e = m.ep.find((y) => y.id === id); if (e) assert.ok(x.voice === 'model' || x.txt.toLowerCase().includes(e.txt.replace(/[.;,]+$/, '').toLowerCase()) || x.k === 'carving' || x.k === 'letter', `${x.title} keeps its maker's memory`); } }
+  assert.ok(W.some((x) => x.knows.some(([, , how]) => how === 'learned')), 'someone learned a work they did not make');
+  // the last who know an unwritten work die: it is lost
+  const x = W.find((y) => !y.written && y.lost === undefined)!;
+  for (const [id] of x.knows) { const c = w.cById.get(id); if (c) w.kill(c, 'a fever', { quiet: true }); }
+  worksDay(w, M);
+  assert.ok(x.lost !== undefined);
+  // the model's words for a rough work are recorded, so a replay has them
+  const y = W.find((z) => z.voice === 'rules' && z.lost === undefined && w.cById.has(z.by)) as Work;
+  if (y) { assert.ok(submit(w, { k: 'work', id: y.id, txt: 'The moon came up over the hill / and I stood and watched it go.', title: 'The moon on the hill' }).ok); assert.equal(y.voice, 'model'); assert.ok(M.log.some((l) => l.k === 'work')); }
+  void makeDay;
+});
+
+test('a circle forms from people who keep pursuing a bent together, and loses those whose bent fades', () => {
+  const w = run(town(), 30), M = w.ext.mind!;
+  const ppl = M.minds.filter((m) => w.cById.get(m.id)?.home === M.set && w.cById.get(m.id)!.prof !== 'child').slice(0, 3);
+  for (const m of ppl) { const c = w.cById.get(m.id)!; for (let i = 0; i < 30; i++) feed(w, M, m, c, 'sky', 1, undefined, 'The stars'); for (const o of ppl) if (o !== m) { const S = m.soc[String(o.id)] ?? (m.soc[String(o.id)] = { trust: 0.5, n: 1, last: w.tick, said: [] }); S.n = Math.max(1, S.n); S.with = { sky: 4 }; } }
+  while (w.tick % 5 !== 0) w.tick++;
+  circlesDay(w, M);
+  const x = (M.circles ?? []).find((y) => y.k === 'sky')!;
+  assert.ok(x, 'a circle formed');
+  assert.equal(x.name, 'those who watch the stars');
+  assert.ok(ppl.every((m) => x.members.includes(m.id)));
+  const gone = ppl[2]; gone.bents!.find((b) => b.k === 'sky')!.v = 0.05;
+  w.tick++; circlesDay(w, M);
+  assert.ok(!x.members.includes(gone.id) && x.left.some(([id, , why]) => id === gone.id && /no longer cares/.test(why)));
+});

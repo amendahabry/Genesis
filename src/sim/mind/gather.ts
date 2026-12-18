@@ -16,6 +16,7 @@ import { present } from './perceive';
 import { bond, tie } from './bonds';
 import { psyche } from './psyche';
 import { TOPIC } from './topics';
+import { BENT, bentIn, heldBents, sharesBent, type Interest } from './awaken';
 import type { Mind, MindState } from './types';
 
 export type GatherKind = 'meal' | 'assembly' | 'funeral' | 'wedding';
@@ -143,7 +144,7 @@ export function wedding(w: World, M: MindState, a: number, b: number) {
 
 // ─── reasons to seek someone out ─────────────────────────────────────────────
 /** Someone's life gives them a reason to go and talk with someone today: no thought needs asking for to find it. */
-export interface Invite { a: number; b: number; why: string; subj: string; refs: string[]; k: 'meet' | 'court' | 'mend' | 'comfort' | 'owed' | 'visit' }
+export interface Invite { a: number; b: number; why: string; subj: string; refs: string[]; k: 'meet' | 'court' | 'mend' | 'comfort' | 'owed' | 'visit' | 'wonder' | 'kindred' | 'ask' }
 /** Today's reasons, made fresh each day from what is so; the one voicing the talks takes them in turn. */
 export function invitesDay(w: World, M: MindState) {
   if (!M.life) return;
@@ -174,10 +175,38 @@ export function invitesDay(w: World, M: MindState) {
       const e = m.ep.slice().reverse().find((x) => x.w > 0.3 && x.k !== 'talk' && w.tick - x.t < 10);
       if (e) add({ a: m.id, b: vis.who!, why: e.txt, subj: e.topic ? (TOPIC[e.topic]?.noun ?? 'the day') : 'the day', refs: [`e${e.id}`], k: 'visit' });
     }
+    // something striking seen today: told to whoever is likeliest to care
+    const struck = m.ep.slice(-6).reverse().find((e) => e.wonder && e.t === w.tick && e.w >= 0.5);
+    if (struck) {
+      const to = folkFor(w, m, c, struck.wonder!);
+      if (to !== undefined) add({ a: m.id, b: to, why: struck.txt, subj: BENT[struck.wonder!].name, refs: [`e${struck.id}`], k: 'wonder' });
+    }
+    // what draws them, and someone known to share it: sought out now and then
+    const H = heldBents(m)[0];
+    if (H && (w.tick + m.id * 7) % 11 === 0) {
+      const e = m.ep.slice().reverse().find((x) => x.wonder === H.k);
+      const to = folkFor(w, m, c, H.k, true);
+      if (e && to !== undefined) add({ a: m.id, b: to, why: `I have been thinking about ${BENT[H.k].name} again: ${e.txt}`, subj: BENT[H.k].name, refs: [`e${e.id}`], k: 'kindred' });
+    }
+    // a question carried a long while: taken to someone who might know, an old one or one who shares the bent
+    const q = (m.asks ?? []).map((id) => (M.own ?? []).find((o) => o.id === id)).find((o) => o && o.st === 'open' && w.tick - o.t > 20 && (w.tick + o.id) % 17 === 0);
+    if (q) {
+      const k = bentIn(`${q.subj} ${q.txt}`), to = k !== undefined ? folkFor(w, m, c, k) : undefined;
+      if (to !== undefined) add({ a: m.id, b: to, why: `I keep asking myself: ${q.txt}`, subj: q.subj, refs: [`v${q.id}`], k: 'ask' });
+    }
     // a friend in mourning
     for (const [k, S] of Object.entries(m.soc)) { const om = mindOf(w, +k); if (om?.mourn && w.tick - om.mourn.t < 20 && (S.aff ?? 0) > 0.4) { const e = ep(m, /grieve|is dead|died/) ?? m.ep[m.ep.length - 1]; if (e) add({ a: m.id, b: +k, why: `${nameOf(w, +k)} has lost ${nameOf(w, om.mourn.who)}. I should go to them.`, subj: nameOf(w, om.mourn.who), refs: [`e${e.id}`], k: 'comfort' }); } }
     // a debt come due
     for (const p of M.pledges ?? []) if (p.k === 'repay' && p.to === m.id && p.st === 'open' && p.due - w.tick <= 3 && p.due >= w.tick) { const e = ep(m, /lent|repay|pay it back/i) ?? m.ep[m.ep.length - 1]; if (e) add({ a: m.id, b: p.by, why: `${nameOf(w, p.by)} owes me, and the day is nearly here.`, subj: 'what is owed', refs: [`e${e.id}`], k: 'owed' }); }
   }
   M.invites = out;
+}
+
+/** Whom to take something of a bent to: one known to share it first, then the old (for the past and stories), then a friend. */
+function folkFor(w: World, m: Mind, c: Citizen, k: Interest, only = false): number | undefined {
+  const s = w.sById.get(c.home), here = (s?._res ?? []).filter((o) => o.id !== c.id && !o._dead && m.soc[String(o.id)]?.st !== 'estranged' && mindOf(w, o.id)?.awake);
+  const kin = here.find((o) => sharesBent(w, m, o.id, k));
+  if (kin || only) return kin?.id;
+  if (k === 'past' || k === 'stories') { const old = here.filter((o) => w.ageOf(o) > 55).sort((a, b) => w.ageOf(b) - w.ageOf(a))[0]; if (old) return old.id; }
+  return here.filter((o) => (m.soc[String(o.id)]?.aff ?? 0) > 0.3 || [c.spouse, ...c.children, ...c.parents].includes(o.id)).sort((a, b) => (m.soc[String(b.id)]?.aff ?? 0) - (m.soc[String(a.id)]?.aff ?? 0))[0]?.id;
 }

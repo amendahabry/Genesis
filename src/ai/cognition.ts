@@ -21,7 +21,8 @@ import { psyText, voice } from '../sim/mind/psyche';
 import { aimsText } from '../sim/mind/ambitions';
 import { sayingOf } from '../sim/mind/sayings';
 import { ACT_TEXT, GAUGE_TEXT, SIGHTS, SIGHT_TEXT, barTrial, fits, gauge } from '../sim/mind/life';
-import { bentOf, bentsText } from '../sim/mind/awaken';
+import { BENT, bentOf, bentsText } from '../sim/mind/awaken';
+import { WORK_TEXT, type Work } from '../sim/mind/works';
 import { LINES, alike, liveTalk, ownOf, surround, type Act, type Offered, type Stance } from '../sim/mind/own';
 import { submit, type Applied, type Incoming } from '../sim/mind/record';
 import { ACTIVITIES, GAUGES, TOPICS, TRAVELLER, VOICE, type Conversation, type Emotion, type Gauge, type Mind, type MindState, type Trial } from '../sim/mind/types';
@@ -317,6 +318,40 @@ export function afterTask(w: World, v: Conversation, who: number, rnd: () => num
   };
 }
 
+// ─── making ──────────────────────────────────────────────────────────────────
+const MAKE = `You give words to something one person in a small early town has made: a song, a poem, a story, a tale of how things came to be, a teaching, a carving, a letter or a page of a journal.
+They have never heard of modern life, science or other countries. Use only what they lived and saw, listed below, and their own way of talking. No name, number or event that is not listed.
+Plain, concrete words, as working people use them. A song or poem: 4 to 10 short lines. A story, tale, teaching, letter or journal: 4 to 8 sentences. A carving: one or two sentences saying what is carved and how.
+It should sound like this one person and no one else. Do not explain it. Answer with JSON only, on one line.`;
+/** Put a work someone made into words, from the same memories the rough form was made of. */
+export function workTask(w: World, x: Work): Task<Extract<Incoming, { k: 'work' }>> | undefined {
+  const M = w.ext.mind!, c = w.cById.get(x.by), m = mindOf(w, x.by);
+  if (!c || !m) return undefined;
+  const mem = x.from.map((id) => m.ep.find((e) => e.id === id)?.txt).filter((t): t is string => !!t);
+  if (mem.length < 2) return undefined;
+  const folk = new Set([...(w.sById.get(c.home)?._res ?? []).map((o) => o.name), c.name, c.surname, ...x.from.flatMap((id) => m.ep.find((e) => e.id === id)?.txt.match(/\b\p{Lu}[\p{L}’'-]+/gu) ?? [])]);
+  return {
+    build: () => (x.voice === 'model' || !w.cById.has(x.by) ? undefined : {
+      system: MAKE, temperature: 0.9, maxTokens: 320,
+      user: `${self(w, m, c)}\n\nYou have made ${WORK_TEXT[x.k]}${x.to !== undefined ? ` for ${nameOf(w, x.to)}` : ''}, out of ${BENT[x.bent].name}. What it comes from:\n${mem.map((t, i) => `${i + 1}. ${t}`).join('\n')}\n\nIts rough form, called “${x.title}”:\n${x.txt}\n\nGive it its words, and a short title.`,
+      schema: { type: 'object', additionalProperties: false, required: ['title', 'text'], properties: { title: sentence(60), text: { type: 'string', maxLength: 1200 } } },
+    }),
+    read: (j) => {
+      const r = j as Record<string, unknown>, txt = str(r.text).trim(), title = str(r.title).trim().replace(/^["“]|["”]$/g, '');
+      if (txt.length < 30) return { no: 'it was empty' };
+      if (title.length < 2 || title.length > 60) return { no: 'it had no title' };
+      const no = wrong(w, c, txt, title); if (no) return { no };
+      // a name must be one of the town's or the maker's own; a number, one they had
+      const body = txt.replace(/(^|[.!?…:;/\n]["”’]?\s*|["“‘]\s*)\p{Lu}/gu, (y) => y.toLowerCase());
+      for (const y of body.match(/\b\p{Lu}[\p{L}’'-]+/gu) ?? []) if (!folk.has(y.replace(/[’']s$/, '')) && !/^(I|God|Gods)$/.test(y)) return { no: `it named “${y}”, whom they do not know` };
+      const given = new Set(mem.join(' ').match(/\d+/g) ?? []);
+      for (const n of txt.match(/\d+/g) ?? []) if (!given.has(n)) return { no: `it made up a number (${n})` };
+      void M;
+      return { ok: { k: 'work', id: x.id, txt: txt.replace(/\n+/g, ' / ').replace(/\s+/g, ' ').slice(0, 1400), title } };
+    },
+  };
+}
+
 // ─── finding out ─────────────────────────────────────────────────────────────
 /** How someone means to learn whether a view of theirs is so, from what they can truly do and gauge. Often, nothing would show it. */
 export function testTask(w: World, who: number, own: number, rnd: () => number): Task<Extract<Incoming, { k: 'try' }>> | undefined {
@@ -344,7 +379,7 @@ export function testTask(w: World, who: number, own: number, rnd: () => number):
 }
 
 // ─── the director ────────────────────────────────────────────────────────────
-export interface Note { t: number; what: 'muse' | 'open' | 'turn' | 'after' | 'try' | 'close'; who: number; ok: boolean; why?: string; barred?: string; conv?: number; made?: number[]; act?: Act; ms?: number }
+export interface Note { t: number; what: 'muse' | 'open' | 'turn' | 'after' | 'try' | 'close' | 'work'; who: number; ok: boolean; why?: string; barred?: string; conv?: number; made?: number[]; act?: Act; ms?: number }
 interface Talk { v: Conversation; misses: number; due: number[]; busy: boolean; asked: boolean; warn?: string; warned?: number }
 
 /**
@@ -373,7 +408,20 @@ export class Cognition {
     // while days run too fast for it, only someone the player is speaking with still thinks
     for (const t of this.talks) if (this.on || outside(t.v)) this.follow(t);
     this.talks = this.talks.filter((t) => t.v.live || t.due.length || t.busy);
-    if (this.on && this.service.idle && !this.invite()) this.think();
+    if (this.on && this.service.idle && !this.invite() && !this.giveWords()) this.think();
+  }
+  /** Something someone made lately, still in its rough form: the model gives it words, now and then, when nothing else waits. */
+  private worded = new Set<number>();
+  private giveWords(): boolean {
+    const w = this.w, M = w.ext.mind!;
+    if ((w.tick + this.worded.size) % 3 !== 0) return false; // thoughts and talk come first
+    const x = (M.works ?? []).find((y) => y.voice === 'rules' && y.lost === undefined && w.tick - y.t < 10 && !this.worded.has(y.id) && w.cById.has(y.by));
+    if (!x) return false;
+    this.worded.add(x.id);
+    const t = workTask(w, x);
+    if (!t) return false;
+    this.service.ask({ kind: 'after', fresh: true, ...t, patience: 60_000, done: (r) => this.ready.push(() => void this.put(r, 'work', x.by)), lapse: (why) => this.ready.push(() => this.fail('work', x.by, why)) });
+    return true;
   }
   /** A reason from their lives to seek someone out today: a talk begins with no thought asked for. One a day each. */
   private invited = new Set<string>();

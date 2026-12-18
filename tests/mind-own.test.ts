@@ -63,12 +63,12 @@ test('a thought must rest on something in that mind, and may not report what the
 test('a mistaken view is theirs to hold, and changes nothing but their mind', () => {
   const w = run(town(), 60), a = here(w)[0], M = w.ext.mind!;
   const world = () => { const x = JSON.parse(serializeWorld(w)); delete x.ext.mind; return JSON.stringify(x); };
-  const was = world();
+  const was = world(), n0 = M.own?.length ?? 0, v0 = a.views?.length ?? 0, q0 = a.asks?.length ?? 0; // questions they came to on their own, from what they noticed
   const r = submit(w, { k: 'muse', who: a.id, thought: 'Perhaps the crows carry the cold in under their wings.', refs: [ep(a)], view: { txt: 'The crows carry the cold in under their wings.', subj: 'crows and cold' }, ask: { txt: 'Where do the crows sleep when the snow lies deep?', subj: 'crows' } });
   assert.ok(r.ok); assert.equal(r.made!.length, 2);
   assert.equal(world(), was);
-  assert.equal(M.own!.length, 2); assert.equal(a.views!.length, 1); assert.equal(a.asks!.length, 1);
-  assert.equal(inCatalogue(M.own![0].txt, true), undefined);
+  assert.equal(M.own!.length, n0 + 2); assert.equal(a.views!.length, v0 + 1); assert.equal(a.asks!.length, Math.min(12, q0 + 1));
+  assert.equal(inCatalogue(M.own![n0].txt, true), undefined);
   // what the catalogue already holds is not called new
   const [, h] = [...HYP][0];
   const n = M.own!.length;

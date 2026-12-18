@@ -26,6 +26,7 @@ import type { World } from '../world';
 import { Biome, DAYS_PER_YEAR, type Citizen, type Settlement } from '../types';
 import { dice, mindOf, nameOf, remember, think } from './mind';
 import { present } from './perceive';
+import { puzzleOver } from './ponder';
 import type { Episode, Mind, MindState, Slot } from './types';
 
 export const INTERESTS = ['sky', 'creatures', 'land', 'healing', 'people', 'making', 'music', 'stories', 'past', 'meaning', 'numbers', 'gods', 'justice', 'far'] as const;
@@ -249,7 +250,7 @@ const SEEN: Record<string, (x: Ctx) => Sight | undefined> = {
   // the town's own past, told by its old people: what the chronicle holds of this town, a year and more ago
   stories({ w, c, s, r }) {
     const old = others(w, s, c).filter((o) => age(w, o) >= 50);
-    const past = w.chronicle.filter((e) => e.set === s.id && w.tick - e.t > DAYS_PER_YEAR && e.imp >= 2 && !/%|Age\b/.test(e.txt));
+    const past = w.chronicle.filter((e) => e.set === s.id && w.tick - e.t > DAYS_PER_YEAR && e.imp >= 3 && !/%|Age\b|:|\d/.test(e.txt));
     if (!old.length) return undefined;
     if (!past.length) return { k: 'stories', txt: `Old ${pick(r, old).name} told how the first families came to this place, and why they stopped here and not further on`, v: 0.2, w: 0.45, also: 'past' };
     const o = pick(r, old), e = pick(r, past), yrs = Math.max(1, Math.round((w.tick - e.t) / DAYS_PER_YEAR));
@@ -330,6 +331,7 @@ function take(w: World, M: MindState, m: Mind, c: Citizen, x: Sight): Episode {
   const e = remember(w, M, m, { k: 'event', txt: x.txt, v: x.v, w: x.w, who: [], wonder: x.k } as Parameters<typeof remember>[3]);
   feed(w, M, m, c, x.k, x.w, e, x.txt);
   if (x.also) feed(w, M, m, c, x.also, x.w * 0.5, e, x.txt);
+  puzzleOver(w, M, m, c, e);
   return e;
 }
 /** Something of a kind draws them a little more; more if it was striking, their nature leans that way, or the bent is already theirs. */

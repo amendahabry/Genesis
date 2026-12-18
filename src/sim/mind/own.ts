@@ -193,7 +193,7 @@ export const liveTalk = (M: MindState, id: number) => M.convs.find((v) => v.live
 export const ownOf = (M: MindState, id: number): Own | undefined => M.own?.find((o) => o.id === id);
 const inTalk = (v: Conversation) => [v.a, v.b, v.c].filter((x): x is number => x !== undefined);
 
-function offer(w: World, M: MindState, m: Mind, k: 'view' | 'ask', o: Offered, basis: Basis[], conv?: number): number | undefined {
+export function offer(w: World, M: MindState, m: Mind, k: 'view' | 'ask', o: Offered, basis: Basis[], conv?: number, by: 'model' | 'rules' = 'model'): number | undefined {
   const txt = clean(o.txt, 220)!, subj = clean(o.subj, 60) ?? 'something';
   const cat = inCatalogue(txt, k === 'ask');
   if (cat) { if (k === 'view') conceive(w, M, m, cat, 0.5); return undefined; } // nothing new: it is one of the common ideas
@@ -203,7 +203,7 @@ function offer(w: World, M: MindState, m: Mind, k: 'view' | 'ask', o: Offered, b
     x = { id: M.next++, k, by: m.id, t: w.tick, txt, subj, topic: topicFor(`${subj} ${txt}`), basis, conv, pass: [], st: k === 'ask' ? 'open' : undefined };
     L.push(x);
     if (L.length > 600) L.splice(0, L.length - 600);
-    M.feed.push({ id: M.next++, t: w.tick, who: m.id, k: k === 'ask' ? 'question' : 'idea', topic: x.topic, txt, by: 'model', basis });
+    M.feed.push({ id: M.next++, t: w.tick, who: m.id, k: k === 'ask' ? 'question' : 'idea', topic: x.topic, txt, by, basis });
   }
   const id = x.id;
   if (k === 'ask') { const A = (m.asks ??= []); if (!A.includes(id)) { A.push(id); M.n.asked++; } if (A.length > 12) A.shift(); } else if (!m.views?.some((v) => v.i === id)) sway(w, M, m, id, 0.25, conv !== undefined ? 'it came out of talking' : 'it came to me', 'guessed', undefined, conv);

@@ -17,7 +17,7 @@ import { setWorkTile } from '../economy';
 import { dice, feel, loreOf, mindOf, nameOf, remember, think, trustMove } from './mind';
 import { bestOther, isPlayer } from './intent';
 import { landAt, present } from './perceive';
-import { BENT, bentOf, heldBents, sharesBent, type Interest } from './awaken';
+import { BENT, bentOf, feed, heldBents, sharesBent, type Interest } from './awaken';
 import { DAYS_PER_YEAR } from '../types';
 import { ACTIVITIES, type Activity, type Gauge, type Life, type Mind, type MindState, type Slot, type Trial } from './types';
 
@@ -142,8 +142,8 @@ export function spend(w: World, m: Mind, c: Citizen) {
       case 'rest': c.health = Math.min(1, c.health + 0.0012 * hrs); break;
       case 'reflect': m.emo.anger *= 1 - 0.015 * hrs; m.emo.shame *= 1 - 0.015 * hrs; break;
       case 'gaze': feel(m, 'wonder', 0.025 * hrs); m.emo.fear *= 1 - 0.01 * hrs; break;
-      case 'pursue': feel(m, 'wonder', 0.02 * hrs); feel(m, 'joy', 0.01 * hrs); c.happy = clamp(c.happy + 0.001 * hrs, 0, 1); if (x.bent === 'making' && c.skills.craft !== undefined) c.skills.craft = Math.min(100, c.skills.craft + 0.02 * hrs); if (x.bent === 'healing' || x.bent === 'stories' || x.bent === 'past' || x.bent === 'numbers') c.skills.lore = Math.min(100, c.skills.lore + 0.015 * hrs); if (x.who !== undefined) { adjustRel(c, x.who, 0.25 * hrs); const o = w.cById.get(x.who); if (o) adjustRel(o, c.id, 0.25 * hrs); } break;
-      case 'teach': { const k = x.who !== undefined ? w.cById.get(x.who) : undefined; if (k && k.home === c.home) { const sk = PROF_SKILL[c.prof]; if (sk) k.skills[sk] = Math.min(100, k.skills[sk] + 0.03 * hrs * (c.skills[sk] / 100)); k.skills.lore = Math.min(100, k.skills.lore + 0.01 * hrs); adjustRel(c, k.id, 0.2 * hrs); adjustRel(k, c.id, 0.2 * hrs); } feel(m, 'joy', 0.01 * hrs); break; }
+      case 'pursue': feel(m, 'wonder', 0.02 * hrs); feel(m, 'joy', 0.01 * hrs); c.happy = clamp(c.happy + 0.001 * hrs, 0, 1); if (x.bent === 'making' && c.skills.craft !== undefined) c.skills.craft = Math.min(100, c.skills.craft + 0.02 * hrs); if (x.bent === 'healing' || x.bent === 'stories' || x.bent === 'past' || x.bent === 'numbers') c.skills.lore = Math.min(100, c.skills.lore + 0.015 * hrs); if (x.who !== undefined && x.bent) { adjustRel(c, x.who, 0.25 * hrs); const o = w.cById.get(x.who), om = mindOf(w, x.who); if (o) adjustRel(o, c.id, 0.25 * hrs); for (const [p, q] of [[m, x.who], [om, c.id]] as const) { const S = p?.soc[String(q)]; if (S) { const W = (S.with ??= {}); W[x.bent] = (W[x.bent] ?? 0) + 1; } } } break;
+      case 'teach': { const k = x.who !== undefined ? w.cById.get(x.who) : undefined; if (k && k.home === c.home) { const sk = PROF_SKILL[c.prof]; if (sk) k.skills[sk] = Math.min(100, k.skills[sk] + 0.03 * hrs * (c.skills[sk] / 100)); k.skills.lore = Math.min(100, k.skills.lore + 0.01 * hrs); adjustRel(c, k.id, 0.2 * hrs); adjustRel(k, c.id, 0.2 * hrs); const km = mindOf(w, k.id), H = heldBents(m)[0]; if (km && H && w.ext.mind) feed(w, w.ext.mind, km, k, H.k, 0.3, undefined, `${c.name} showed me ${BENT[H.k].name}`); } feel(m, 'joy', 0.01 * hrs); break; }
     }
   }
 }

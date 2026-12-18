@@ -10,6 +10,7 @@ import { CAP, mindOf, think, wonder } from './mind';
 import { adopt, isPlayer, menu } from './intent';
 import { playerSay } from './player';
 import { applyOwn } from './own';
+import { voiceWork } from './works';
 import { TOPICS, VALUES, type Conversation, type MindRecord } from './types';
 
 const clean = (s: unknown, max: number): string | undefined => {
@@ -66,6 +67,12 @@ function apply(w: World, r: MindRecord): Applied {
       if (r.wonder) wonder(w, M, m, r.wonder, 'it came to me while I was thinking');
       if (plan) adopt(w, M, m, c, plan);
       return { ok: true };
+    }
+    case 'work': {
+      const txt = clean(r.txt, 1400), title = r.title === undefined ? undefined : clean(r.title, 80);
+      if (!txt || (r.title !== undefined && !title)) return { ok: false, why: 'the words were empty or too long' };
+      const no = voiceWork(M, r.id, txt, title);
+      return no ? { ok: false, why: no } : { ok: true };
     }
     case 'doc': {
       const d = M.docs.find((x) => x.id === r.doc), txt = clean(r.txt, 1400);
