@@ -27,6 +27,7 @@ import { Biome, DAYS_PER_YEAR, type Citizen, type Settlement } from '../types';
 import { dice, mindOf, nameOf, remember, think } from './mind';
 import { present } from './perceive';
 import { puzzleOver } from './ponder';
+import { sway } from './life';
 import type { Episode, Mind, MindState, Slot } from './types';
 
 export const INTERESTS = ['sky', 'creatures', 'land', 'healing', 'people', 'making', 'music', 'stories', 'past', 'meaning', 'numbers', 'gods', 'justice', 'far'] as const;
@@ -355,6 +356,22 @@ const lowFirst = (s: string) => (/^(I|[A-Z][a-z]+ [A-Z])/.test(s) || /^[A-Z][a-z
 /** Each day: what each awake person noticed beyond their needs, and how their bents grew or faded. */
 export function awakenDay(w: World, M: MindState) {
   if (!M.life) return;
+  // one who has come to think for themselves keeps what they were taught as a child
+  if (M.young) for (const m of M.minds) {
+    const y = M.young[String(m.id)], c = w.cById.get(m.id);
+    if (!y || !c) continue;
+    delete M.young[String(m.id)];
+    for (const [k0, v, by] of y.b) {
+      if (!(k0 in BENT)) continue;
+      const k = k0 as Interest, txt = `${nameOf(w, by)} used to show me ${BENT[k].name} when I was small`;
+      const e = remember(w, M, m, { k: 'event', txt, v: 0.3, w: 0.5, who: [by] });
+      // a start, as far as their own nature takes to it; what they make of it is up to them
+      const B = (m.bents ??= []), b = B.find((x) => x.k === k) ?? (B.push({ k, v: 0, from: [], last: w.tick }), B[B.length - 1]);
+      b.v = Math.max(b.v, 0.15 + 0.35 * v * leaning(c, k));
+      feed(w, M, m, c, k, 0.3, e, txt);
+    }
+    for (const [i, by] of y.v) { const o = M.own?.find((x) => x.id === i); if (o && !m.views?.some((z) => z.i === i)) { sway(w, M, m, i, 0.35, `${nameOf(w, by)} taught me so when I was small`, 'told', by); o.pass.push({ t: w.tick, from: by, to: m.id, how: 'taught' }); } }
+  }
   for (const m of M.minds) {
     const c = w.cById.get(m.id), s = c && w.sById.get(c.home);
     if (!m.awake || !c || !s || !present(w, c, s)) continue;

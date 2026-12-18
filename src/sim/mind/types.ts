@@ -250,6 +250,8 @@ export interface MindState {
   gatherings?: import('./gather').Gathering[]; // meals, meetings, funerals and weddings
   works?: import('./works').Work[]; // songs, stories and the rest, while anyone carries them
   circles?: import('./circles').Circle[]; // people drawn together by a shared bent
+  /** What a child was taught before they came to think for themselves: [what draws, how much, by whom] and [view, by whom]. Given to them when they wake. */
+  young?: Record<string, { b: [string, number, number][]; v: [number, number][] }>;
   towns?: Record<number, { t: number; n: number }>; // how many lived in each town a year ago, as its people remember
   invites?: import('./gather').Invite[]; // today's reasons for someone to seek someone out
   sayings?: import('./sayings').Saying[]; // what experience taught someone, in words that pass between people

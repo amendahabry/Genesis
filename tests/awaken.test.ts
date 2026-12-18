@@ -138,3 +138,18 @@ test('people gathered together talk as a group: each with their own reason, one 
   // it is recorded, and replays the same
   assert.ok(M.log.some((r) => r.k === 'open' && 'more' in r && Array.isArray(r.more)));
 });
+
+test('what a child was taught waits until they think for themselves, and gives them a start, not a destiny', async () => {
+  const { wake } = await import('../src/sim/mind/mind');
+  const { awakenDay } = await import('../src/sim/mind/awaken');
+  const w = run(town(), 30), M = w.ext.mind!;
+  const kid = w.citizens.find((c) => !M.minds.some((m) => m.id === c.id) && c.home === M.set && w.ageOf(c) < 14)!;
+  const teacher = M.minds[0].id;
+  M.young = { [kid.id]: { b: [['sky', 1, teacher]], v: [] } };
+  const m = wake(w, M, kid);
+  awakenDay(w, M);
+  assert.equal(M.young[kid.id], undefined, 'given once');
+  const b = m.bents?.find((x) => x.k === 'sky');
+  assert.ok(b && b.v >= 0.15 && b.v <= 0.85, `a start: ${b?.v}`);
+  assert.ok(m.ep.some((e) => /used to show me .* when I was small/.test(e.txt) && e.who.includes(teacher)), 'and a memory of who');
+});
