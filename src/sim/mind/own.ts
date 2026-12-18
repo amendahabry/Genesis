@@ -94,7 +94,7 @@ export function surround(w: World, M: MindState, m: Mind, c: Citizen): Basis[] {
   const add = (k: string, txt: string) => out.push({ ref: `n:${k}`, txt });
   if (!s) return out;
   const rain = w.rainAt(c.x, c.y);
-  if (M.life) { const S = skyOf(w); add('sky', `The moon is ${S.moon === 'new' ? 'dark' : S.moon === 'full' ? 'full' : S.moon}; ${S.long}${S.comet ? '; a star with a tail hangs in the evening sky' : ''}${S.eclipse ? '; the moon went red and dark tonight' : ''}`); }
+  if (M.life) { const S = skyOf(w); add('sky', `The moon is ${S.moon === 'new' ? 'dark' : S.moon === 'full' ? 'full' : S.moon}; ${S.long}${S.comet ? '; a star with a tail hangs in the evening sky' : ''}${S.eclipse ? '; the moon went red and dark tonight' : ''}${S.meet ? '; the red wandering star and the pale one sit side by side, close together' : ''}${S.redNearMoon ? '; the red wandering star is close by the moon' : ''}${S.falling ? '; stars are falling across the sky tonight' : ''}`); }
   add('season', `It is ${w.season.toLowerCase()}, ${w.tick % 30 < 8 ? 'the start of it' : w.tick % 30 > 22 ? 'nearly over' : 'the middle of it'}${rain < 0.6 ? ', and dry' : rain > 1.2 ? ', and wet' : ''}`);
   add('body', c.disease ? 'I am sick' : c.hunger > 0.35 ? 'I am hungry' : c.health < 0.45 ? 'I am weak and tired' : c.hunger < 0.05 ? 'I have eaten well' : 'I am well enough');
   add('larder', c.food < 2 ? 'There is almost no food in my house' : c.food > 15 ? 'My house has plenty of food put by' : 'My house has some food put by');
