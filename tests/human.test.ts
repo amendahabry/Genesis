@@ -327,10 +327,10 @@ test('a talk that has settled into short agreements ends, rather than going roun
   say(a, 'Maybe we should gather wood before the cold.');
   say(b, 'Perhaps the cold will come early this year.', 'agree');
   say(a, 'Maybe we go tomorrow, then.', 'agree');
-  say(b, 'Maybe we go now, then.', 'agree');
-  assert.ok(v.live, JSON.stringify(v.lines.map((l) => [l.act, l.nov])) + v.fin);
-  const last = say(a, 'Maybe now, then. We go.', 'agree');
-  assert.equal(v.live, false, JSON.stringify(last));
+  assert.ok(v.live, 'two agreements: they may still have more to say');
+  // a third agreement running, saying back what was said: it is settled
+  const last = say(b, 'Maybe we go now, then.', 'agree');
+  assert.equal(v.live, false, JSON.stringify(last) + JSON.stringify(v.lines.map((l) => [l.act, l.nov])));
   assert.match(v.fin!, /settled/);
 });
 
@@ -382,8 +382,11 @@ test('a quarrel left long enough, in a patient person, becomes a reason to go an
 
 test('two who promised to meet each other and neither came are not betrayed by each other', () => {
   const w = run(town(), 60), M = w.ext.mind!, [a, b] = here(w), ca = w.cById.get(a.id)!, cb = w.cById.get(b.id)!;
-  const p = promise(w, M, ca, canPromise(w, M, a, ca, b.id).find((x) => x.p.k === 'meet')!.p) as Exclude<ReturnType<typeof promise>, string>;
-  const q = promise(w, M, cb, { ...p, by: b.id, to: a.id, txt: `meet ${ca.name} at ${p.at}` }) as Exclude<ReturnType<typeof promise>, string>;
+  // they promise each other in one talk, as they would
+  const talk = submit(w, { k: 'open', a: a.id, b: b.id, why: 'We should meet.', subj: 'meeting', refs: ['n:season'] }).conv!.id;
+  const p = promise(w, M, ca, canPromise(w, M, a, ca, b.id, talk).find((x) => x.p.k === 'meet')!.p, talk) as Exclude<ReturnType<typeof promise>, string>;
+  const q = promise(w, M, cb, { ...p, by: b.id, to: a.id, txt: `meet ${ca.name} at ${p.at}` }, talk) as Exclude<ReturnType<typeof promise>, string>;
+  assert.equal(typeof q, 'object', String(q));
   // neither will: both cannot stand the other and care nothing for their word
   for (const [m, c, o] of [[a, ca, b.id], [b, cb, a.id]] as const) { const S = tie0(w, m, c, o); S.aff = -1; S.resent = 1; m.val.honour = 0; psyche(w, M, m, c).p.loyalty = 0; }
   p.due = q.due = w.tick;

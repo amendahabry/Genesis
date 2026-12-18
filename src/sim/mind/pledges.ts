@@ -38,17 +38,19 @@ const PLACES = ['the well', 'the shrine', 'the market', 'the edge of the fields'
 const offered = (o: number, w: World) => nameOf(w, o);
 
 /** Why this promise would be one too many: made already, in this talk or still open, or a loan while one is unpaid. */
-function already(M: MindState, by: number, to: number, k: PledgeKind, conv?: number): string | undefined {
+function already(M: MindState, now: number, by: number, to: number, k: PledgeKind, conv?: number): string | undefined {
   const L = M.pledges ?? [];
   if (L.some((x) => x.by === by && x.to === to && x.k === k && (x.st === 'open' || (conv !== undefined && x.conv === conv)))) return 'they have already promised that';
   if (k === 'lend' && L.some((x) => x.k === 'repay' && x.by === to && x.to === by && x.st === 'open')) return 'they are still owed from the last loan';
+  // plans to be together, made again and again, become a loop of meeting only to plan the next meeting
+  if ((k === 'meet' || k === 'share' || k === 'help') && L.some((x) => (x.k === 'meet' || x.k === 'share' || x.k === 'help') && ((x.by === by && x.to === to) || (x.by === to && x.to === by)) && now - x.t < 15 && (conv === undefined || x.conv !== conv))) return 'they have only just made plans together';
   if (k === 'lend' && L.some((x) => x.k === 'repay' && x.by === by && x.to === to && x.st === 'open')) return 'they owe this very person';
   return undefined;
 }
 
 /** The promises one person could make another today: the engine knows how to carry out each. */
 export function canPromise(w: World, M: MindState, m: Mind, c: Citizen, o: number, conv?: number): { txt: string; p: Omit<Pledge, 'id' | 'st' | 't'> }[] {
-  return offers(w, M, m, c, o).filter((x) => !already(M, c.id, o, x.p.k, conv));
+  return offers(w, M, m, c, o).filter((x) => !already(M, w.tick, c.id, o, x.p.k, conv));
 }
 function offers(w: World, M: MindState, m: Mind, c: Citizen, o: number): { txt: string; p: Omit<Pledge, 'id' | 'st' | 't'> }[] {
   const oc = w.cById.get(o);
@@ -71,7 +73,7 @@ const SHARE = ['walking out to look at the land', 'to pray at the shrine', 'down
 export function promise(w: World, M: MindState, c: Citizen, p: Omit<Pledge, 'id' | 'st' | 't'>, conv?: number): Pledge | string {
   const L = (M.pledges ??= []);
   if (L.filter((x) => x.by === c.id && x.st === 'open').length >= 4) return 'they have promised enough already';
-  const why = already(M, c.id, p.to, p.k, conv);
+  const why = already(M, w.tick, c.id, p.to, p.k, conv);
   if (why) return why;
   const x: Pledge = { ...p, id: M.next++, t: w.tick, st: 'open', conv };
   if (x.k === 'lend') {

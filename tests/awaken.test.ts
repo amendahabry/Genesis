@@ -167,3 +167,19 @@ test('answers people came to themselves meet in talk: offered to those who wonde
   const settled = M.feed.filter((f) => /half believe both/.test(f.txt));
   for (const f of settled) assert.match(f.txt, /(I think it is the first|Maybe no one can know|Perhaps both are so, each in its way)\.$/);
 });
+
+test('plans to be together are not made again and again: no meeting only to plan the next meeting', async () => {
+  const { canPromise, promise } = await import('../src/sim/mind/pledges');
+  const w = run(town(), 30), M = w.ext.mind!;
+  const [a, b] = M.minds.filter((m) => w.cById.get(m.id)?.home === M.set && w.ageOf(w.cById.get(m.id)!) > 16);
+  const ca = w.cById.get(a.id)!, cb = w.cById.get(b.id)!;
+  const meet = canPromise(w, M, a, ca, b.id).find((x) => x.p.k === 'meet')!;
+  assert.ok(meet, 'a meeting can be promised');
+  assert.equal(typeof promise(w, M, ca, meet.p), 'object');
+  for (let i = 0; i < 3; i++) w.step(); // the meeting comes and goes
+  const again = (m: typeof a, c: typeof ca, o: number) => canPromise(w, M, m, c, o).filter((x) => ['meet', 'share', 'help'].includes(x.p.k));
+  assert.equal(again(a, ca, b.id).length, 0, 'not straight away');
+  assert.equal(again(b, cb, a.id).length, 0, 'nor the other way');
+  for (let i = 0; i < 15; i++) w.step();
+  if (w.cById.get(b.id)?.home === ca.home) assert.ok(again(a, ca, b.id).length > 0, 'in time, again');
+});

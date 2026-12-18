@@ -380,7 +380,9 @@ function turn(w: World, M: MindState, r: Extract<OwnRecord, { k: 'turn' }>): Don
   // two lines running that add nothing: they are going round in circles, and the talk ends
   const stale = v.lines.length >= 4 && nov < STALE && (v.lines[v.lines.length - 2].nov ?? 1) < STALE;
   // two short agreements running, the second adding little: it is settled, and people part rather than say it again
-  const last2 = v.lines.slice(-2), settled = v.lines.length >= 5 && last2.every((l) => l.act === 'agree' && l.txt.length < 70) && nov < 0.5;
+  const last2 = v.lines.slice(-2), settled = (v.lines.length >= 5 && last2.every((l) => l.act === 'agree' && l.txt.length < 70) && nov < 0.5)
+    // or three agreements running, each saying back what the other said: there is no more to it
+    || (v.lines.length >= 4 && v.lines.slice(-3).every((l) => l.act === 'agree') && (v.lines[v.lines.length - 2].nov ?? 1) < 0.7 && nov < 0.7);
   // in a group, one who has had enough falls quiet and goes; the rest talk on while two are left
   const group = !!v.more?.length, left = group && r.end === true && talkers(v).filter((x) => !v.gone?.includes(x)).length > 2;
   if (left) { (v.gone ??= []).push(r.who); v.out.push({ who: r.who, k: 'news', txt: `${nameOf(w, r.who)} said no more, and went` }); }
