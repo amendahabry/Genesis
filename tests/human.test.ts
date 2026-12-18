@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { createWorld, type World } from '../src/sim/world';
 import { submit } from '../src/sim/mind/record';
 import { mindOf, remember, trustOf } from '../src/sim/mind/mind';
-import { claimsOf, type Source } from '../src/sim/mind/claims';
+import { claimsOf, contradicts, type Source } from '../src/sim/mind/claims';
 import type { Mind } from '../src/sim/mind/types';
 import { run } from './helpers';
 
@@ -392,4 +392,33 @@ test('two who promised to meet each other and neither came are not betrayed by e
     assert.equal(q.st, 'released');
     assert.ok(!(a.soc[String(b.id)].log ?? []).some((x) => x.k === 'broke-word') && !(b.soc[String(a.id)].log ?? []).some((x) => x.k === 'broke-word'));
   } else assert.ok(p.st === 'kept' || q.st === 'kept', 'one of them came after all, by the dice');
+});
+
+import { sources } from '../src/sim/mind/claims';
+
+test('at a meeting they arranged, where they stand is ground to speak of; so is paying back what one owed', () => {
+  const w = run(town(), 60), M = w.ext.mind!, [a, b] = here(w), ca = w.cById.get(a.id)!, cb = w.cById.get(b.id)!;
+  const p = promise(w, M, ca, canPromise(w, M, a, ca, b.id).find((x) => x.p.k === 'meet')!.p) as Exclude<ReturnType<typeof promise>, string>;
+  const place = p.at!.replace(/^(to pray at |down to |to )/, '');
+  p.due = w.tick;
+  const e = remember(w, M, a, { k: 'deed', txt: `I kept my word to ${cb.name}`, v: 0.2, w: 0.4, who: [b.id] });
+  const r = submit(w, { k: 'open', a: a.id, b: b.id, why: `We said we would meet at ${place}.`, subj: place, refs: [`e${e.id}`] });
+  assert.ok(r.ok, r.why);
+  const names = new Map([[ca.name.split(' ')[0], ca.id], [cb.name.split(' ')[0], cb.id]]);
+  const S = sources(w, M, b, cb, r.conv);
+  assert.notEqual(claimsOf(`We made a promise to meet at ${place}, so here we are.`, S, names)[0].k, 'unfounded');
+  // someone else, not at the meeting, has no such ground
+  const [, , o] = here(w), oc = w.cById.get(o.id)!;
+  assert.ok(!sources(w, M, o, oc, r.conv).some((x) => /we are here at/.test(x.txt)));
+  cb.wealth = 200;
+  const lend = canPromise(w, M, b, cb, a.id, 98).find((x) => x.p.k === 'lend');
+  if (lend) { promise(w, M, cb, lend.p); assert.notEqual(claimsOf('I gave you the coins back.', sources(w, M, a, ca), names)[0].k, 'unfounded'); }
+});
+
+test('kind words, talk of the listener and of promises kept are not "known otherwise"; real news of the stores still can be', () => {
+  const S: Source[] = [{ ref: 'q1', txt: 'Teso promised to meet Nigea at the well; broken', k: 'lived', fade: 0 }, { ref: 'e1', txt: 'the stores are not full', k: 'seen', fade: 0, age: 3 }, { ref: 'e2', txt: 'I did not lend Teso any coins', k: 'lived', fade: 0, age: 3 }];
+  for (const t of ['you did as promised', 'Good for you, Teso', 'I lent you those ten coins', 'I did not keep my word', 'I am not done with you, Teso']) assert.equal(contradicts(S, t), undefined, t);
+  assert.ok(contradicts(S, 'the stores are full'));
+  // seen weeks ago, the stores say nothing against today's news
+  assert.equal(contradicts([{ ...S[1], age: 30 }], 'the stores are full'), undefined);
 });

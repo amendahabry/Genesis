@@ -151,8 +151,12 @@ export function invitesDay(w: World, M: MindState) {
   const add = (x: Invite) => { if (!out.some((y) => y.a === x.a || y.b === x.a || y.a === x.b || y.b === x.b)) out.push(x); };
   // a meeting they arranged takes place today
   for (const g of (M.meets ?? []).filter((x) => x.t === w.tick)) {
+    // only if the other came too: one who waited alone has been let down, and that is told elsewhere
+    const stood = (M.pledges ?? []).some((p) => p.by === g.b && p.to === g.a && p.end === w.tick && p.st !== 'kept' && (p.k === 'meet' || p.k === 'share'));
     const m = mindOf(w, g.a), e = m && ep(m, /kept my word/);
-    if (m && e) add({ a: g.a, b: g.b, why: `We said we would meet at ${g.at.replace(/^(to |down to )/, '')}, and here we are.`, subj: g.at.replace(/^(to pray at |down to |to )/, ''), refs: [`e${e.id}`], k: 'meet' });
+    if (stood || !m || !e || w.tick - e.t > 1) continue;
+    const at = g.at, go = /^(walking|to pray|down to|gathering)/.test(at);
+    add({ a: g.a, b: g.b, why: go ? `We said we would go ${at} together, and here we are.` : `We said we would meet at ${at}, and here we are.`, subj: g.at.replace(/^(to pray at |down to |to )/, ''), refs: [`e${e.id}`], k: 'meet' });
   }
   for (const m of M.minds) {
     const c = w.cById.get(m.id);

@@ -319,6 +319,45 @@ showed what the counts did not:
   person joining, but nearly all of them circle the town's stores and food, which is
   what these people see most of.
 
+### The second hour (`h2.json`, commit 1631b25, 23 minds, saves every 15 minutes)
+
+| | First hour (h1) | Second hour (h2) |
+|---|---|---|
+| Talks the people began | 10, 72 lines | 20, 101 lines (4 opened by reasons from their lives, no thought asked for) |
+| Lines adding almost nothing new | 23.6%; 5 talks ended for circling | 14.9%; 1 |
+| Repeats near an earlier line | 2.8% | 0% |
+| Accepted sentences by kind | opinion 90, inferred 40, guess 21, lived 18, told 9, seen 8 | opinion 81, inferred 56, lived 38, guess 30, seen 24, told 18, lie 2 |
+| Lines refused as unfounded | 23 | 57 (19 followed by a grounded line) |
+| What changed between people | agreed 37, kept-word 17, disagreed 10, caught-out 8, quarrel 2 | agreed 26, caught-out 18, kept-word 17, disagreed 14, quarrel 4, wed 2, reconciled 1 |
+| Ties at the end | close 6, friend 3 | close 16, friend 4 |
+| Promises | 30 (22 kept, 3 broken) | 33 (28 kept, 3 broken) |
+| Lies | 0 | 2, each a denial of a secret (a debt) |
+| Saves | none | 3, 1.9 to 2.2 MB (9 kB a day), 36 ms each |
+| Time per answer (median) | thought 14.2 s, line 9.6 s | thought 13.8 s, line 9.5 s |
+| Errors, failed calls | 0, 0 | 0, 0 |
+| Replay with no model | same world to the last byte | same world to the last byte (265 records) |
+
+Twice the talk and half the circling. Read as lives, though (`tools/life-stories.ts
+test-output/llm/h2.json 3 --from 240`), two faults stood out, both fixed since and tested:
+
+- **"Knowing better" than kind or true words.** Nigea and Teso "knew better" than "you
+  did as promised", "good for you, Teso" and "I lent you those ten coins" (he had), and
+  each time trusted the other less. A remark about the listener, about promises, gifts
+  and loans, or with too little in it is no longer set against what someone saw. A
+  denied debt still is, by one who knows it is owed. Of the 18 times in the hour, 4 would
+  still count, all of them news of the town's stores.
+- **Many more refusals, from the new kinds of talk.** Meetings brought greetings,
+  thanks, jests, how a back or chest feels, "I'll meet you at the market tomorrow" and
+  remarks on the place they stood. These are now opinions, intentions or the speaker's
+  own; the meeting place is ground for both who came; a repayment is ground for both.
+  20 of the 57 refused lines pass even with no sources (more with the real ones, which
+  the meeting place and repayment add). Hand-label agreement is unchanged.
+- Meeting talks opened when only one had come, and read "meet at walking out to look
+  at the land". They now open only when both came, worded for the outing.
+
+The two lies: Defae, who owes Fia, told Fia "I owe nothing to you... I keep my coins
+close"; the second, Da's, is a borderline match (a doubt about the stores).
+
 ### Without a model (`tools/human-probe.ts 720 <seed>`)
 
 Two years of a lives world on rules alone, seeds 11 and 5, after tuning so that

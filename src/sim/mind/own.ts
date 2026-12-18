@@ -243,7 +243,7 @@ const sayable = (w: World, M: MindState, P: Body, x: Offered | undefined, conv?:
   const t = clean(x.txt, 220);
   return t ? groundless(w, M, P.m, P.c, t, conv) : 'left it empty or said too much';
 };
-const low = (s: string) => s[0].toLowerCase() + s.slice(1).replace(/[.]$/, '');
+const low = (s: string) => (/^I\b/.test(s) ? s : s[0].toLowerCase() + s.slice(1)).replace(/[.]$/, '');
 const latest = (M: MindState, m: Mind) => m.views?.filter((v) => v.c >= 0.35 && ownOf(M, v.i)).sort((a, b) => b.t - a.t)[0]?.i;
 const spoken = (v: Conversation, m: Mind) => { for (let i = v.lines.length - 1; i >= 0; i--) for (const b of v.lines[i].basis ?? []) if (b.ref[0] === 'v' && m.views?.some((x) => x.i === +b.ref.slice(1))) return +b.ref.slice(1); return undefined; };
 

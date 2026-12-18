@@ -124,10 +124,10 @@ export function pledgeDay(w: World, M: MindState) {
     // two who each promised to meet the other: if neither came, neither was let down by the other
     const twin = p.k === 'meet' || p.k === 'share' ? L.find((x) => x !== p && x.k === p.k && x.by === p.to && x.to === p.by && x.due === p.due && x.st === 'open') : undefined;
     if (twin && !d.comes && !of(twin, oc, c).comes) {
-      const at = p.at?.replace(/^(to pray at |down to |to )/, '') ?? 'where we said';
+      const went = p.k === 'share' ? `went ${p.at}` : `went to ${p.at ?? 'where we said'}`;
       for (const x of [p, twin]) { x.st = 'released'; x.end = w.tick; x.out = 'neither of them came'; }
-      if (m) remember(w, M, m, { k: 'event', txt: `Neither ${oc.name} nor I went to ${at} as we had said`, v: -0.05, w: 0.3, who: [oc.id] });
-      if (om) remember(w, M, om, { k: 'event', txt: `Neither ${c.name} nor I went to ${at} as we had said`, v: -0.05, w: 0.3, who: [c.id] });
+      if (m) remember(w, M, m, { k: 'event', txt: `Neither ${oc.name} nor I ${went} as we had said`, v: -0.05, w: 0.3, who: [oc.id] });
+      if (om) remember(w, M, om, { k: 'event', txt: `Neither ${c.name} nor I ${went} as we had said`, v: -0.05, w: 0.3, who: [c.id] });
       continue;
     }
     if (d.comes) keep(w, M, p, c, oc, m, om);

@@ -49,7 +49,12 @@ export function sources(w: World, M: MindState, m: Mind, c: Citizen, conv?: Conv
   for (const h of m.heard ?? []) out.push({ ref: `h${h.id}`, txt: h.txt, k: h.vs ? 'rumor' : h.c >= 0.5 ? 'told' : 'rumor', from: h.from, fade: Math.max(0, Math.min(1, (w.tick - h.t) / 120)) });
   // what they keep to themselves is lived; what was confided to them, told
   for (const s of M.secrets ?? []) if (s.by === c.id) out.push({ ref: `x${s.id}`, txt: s.txt, k: 'lived', fade: 0 }); else if (s.knows.includes(c.id)) out.push({ ref: `x${s.id}`, txt: s.txt.replace(/\bI\b/g, nameOf(w, s.by)), k: 'told', from: s.by, fade: 0 });
-  for (const p of M.pledges ?? []) if (p.by === c.id || p.to === c.id) out.push({ ref: `q${p.id}`, txt: `${nameOf(w, p.by)} promised to ${p.txt}${p.st === 'open' ? '' : `; ${p.out ?? p.st}`}`, k: 'lived', fade: 0 });
+  for (const p of M.pledges ?? []) if (p.by === c.id || p.to === c.id) {
+    const extra = p.k === 'repay' || p.k === 'lend' ? `; ${nameOf(w, p.by)} gave ${p.n ?? ''} coins back to ${nameOf(w, p.to)}` : '';
+    out.push({ ref: `q${p.id}`, txt: `${nameOf(w, p.by)} promised to ${p.txt}${extra}${p.st === 'open' ? '' : `; ${p.out ?? p.st}`}`, k: 'lived', fade: 0 });
+    // a meeting under way: where they stand is plain to both
+    if (p.k === 'meet' && p.at && conv && (p.due === w.tick || p.end === w.tick) && [conv.a, conv.b].includes(p.to) && [conv.a, conv.b].includes(p.by)) out.push({ ref: `q${p.id}`, txt: `we are here at ${p.at.replace(/^(to pray at |down to |to )/, '')} together, as we promised; we came and found each other`, k: 'seen', fade: 0 });
+  }
   for (const v of m.views ?? []) { const o = M.own?.find((x) => x.id === v.i); if (o) out.push({ ref: `v${o.id}`, txt: o.txt, k: 'own', fade: 0 }); }
   for (const x of surround(w, M, m, c)) out.push({ ref: x.ref, txt: x.ref === 'n:larder' ? `${x.txt}; my store` : x.ref === 'n:season' ? `${x.txt}${/wet/.test(x.txt) ? '; mud, puddles' : /dry/.test(x.txt) ? '; dust' : ''}` : x.txt, k: 'seen', fade: 0 });
   for (const t of m.trials ?? []) out.push({ ref: `e${t.id}`, txt: t.out ?? trialText(w, t), k: t.out ? 'seen' : 'lived', fade: 0 });
@@ -65,7 +70,7 @@ export function sources(w: World, M: MindState, m: Mind, c: Citizen, conv?: Conv
 }
 
 // a guess, a hope, a fear, a wish, an intention, a question: not a report of how things are
-const HEDGE = /\?|\b(maybe|perhaps|might|may|could|would|should|must be|must have|probably|likely|seems?|as if|as though|if|unless|wonder\w*|guess|suppose|fear|afraid|worry|worried|worries|hope|wish|(?:is|are) coming|soon|dream\w*|i think|we think|i believe|i doubt|i do not know|i don't know|not sure|who knows|will|shall|going to|let us|let's|i must|we must|i need|we need|i want|i ought|shows?|means?|so that|that is why|because)\b/i;
+const HEDGE = /\?|\b(maybe|perhaps|might|may|could|would|should|must be|must have|probably|likely|seems?|as if|as though|if|unless|wonder\w*|guess|suppose|fear|afraid|worry|worried|worries|hope|wish|i'll|we'll|i will|we will|i shall|we shall|tomorrow|i (?:do not|don't) (?:trust|like|believe|know|want)|i thought|we thought|(?:we|let us|let's) (?:go|start|begin|walk|gather)\b|(?:is|are) coming|soon|dream\w*|i think|we think|i believe|i doubt|i do not know|i don't know|not sure|who knows|will|shall|going to|let us|let's|i must|we must|i need|we need|i want|i ought|shows?|means?|so that|that is why|because)\b/i;
 // a report of what happened or how a particular thing is, as opposed to how things go in general
 const PAST = /\b(was|were|had|did|took|taken|sold|left|went|came|saw|seen|found|gave|given|told|said|made|built|ate|eaten|hid|hidden|stole|stolen|fled|died|lost|brought|bought|kept|got|heard|met|knew|fell|ran|grew|began|broke|paid|threw|wore|carried)\b|\b(i|we|he|she|they|you) \p{L}{3,}ed\b/iu;
 const PLACE = /\bin the (yard|stores?|granar\p{L}*|barns?|fields?|market|town|road|river|forest|square|huts?|houses?)\b/iu;
@@ -102,6 +107,9 @@ export interface Self { food: number; hungry: boolean; sick: boolean; coins: num
 export const selfOf = (c: Citizen): Self => ({ food: c.food, hungry: c.hunger > 0.35, sick: c.disease > 0, coins: c.wealth });
 const OWN = /^(yes,?\s*|no,?\s*|but\s*|and\s*)?((my|our) (own )?(house|home|hut|store|food|larder|walls?|roof|hands?|back|feet|legs?|arms?|eyes|belly|bellies|stomach|bones|head|knees?|body|field|crops?|work|trade|tools?|children|family|wife|husband|son|daughter|mother|father)\b|(i am|i'm|i feel|i was|we are|i have|i work|i ate|i eat|i slept|i sleep)\b|i (always |often |usually |still |do )?(stay|go|pray|walk|keep|tend|cook|carry|fish|hunt|dig|cut|mend|wake|rise|sit|rest|wait|try|know how|remember)\b|(i|we) (have )?(never|not|hardly) (seen|heard|been|met|known|had)\b|it (has been |is )?weigh\w* on me|i (give|offer|owe|lend|will give|can give|will lend|can lend) you\b)/i;
 /** Said to the listener about them or what they said: "You look tired", "You have it right". A view, not a report. */
+const LAUGH = /^(ha(ha)*|heh|oh|ah),?\s*/i;
+const SOCIAL = /^(good (morning|evening|day|night|health)|thank(s| you)\b|i (jest|was jesting|am jesting|only jest)|well met|greetings|farewell|go well|peace be|rest well|sleep well)\b/i;
+const BODY = /\b(on|in) my (back|chest|shoulders?|head|hands?|bones|heart|belly|legs?|arms?|feet|neck)\b/i;
 const TO_YOU = /^(yes,?\s*|no,?\s*|but\s*|and\s*|so\s*|well,?\s*)?(you|your words)( (look|seem|sound|are|have|speak|talk|say|mean|think|know|ask|always|never)\b(?! (seen|been|told|heard|gone|taken|sold|given)\b))/i;
 /** Where something said of oneself plainly is not so, what it is that is not. */
 function against(s: string, me: Self): string | undefined {
@@ -135,7 +143,11 @@ export function claimsOf(txt: string, src: Source[], names: Map<string, number>,
     }
     // their own body, home and work: theirs to speak of, unless it plainly is not so
     // "But Ri, I have never ...": the person spoken to, named, is no part of the claim
-    const v = /^((?:[Bb]ut|[Aa]nd|[Ss]o|[Yy]es|[Nn]o|[Ww]ell)\s*,?\s*)?(\p{Lu}\p{L}+),\s*/u.exec(s), t = v && names.has(v[2]) ? (v[1] ?? '') + s.slice(v[0].length) : s;
+    const v = /^((?:[Bb]ut|[Aa]nd|[Ss]o|[Yy]es|[Nn]o|[Ww]ell)\s*,?\s*)?(\p{Lu}\p{L}+),\s*/u.exec(s), t = (v && names.has(v[2]) ? (v[1] ?? '') + s.slice(v[0].length) : s).replace(LAUGH, '');
+    // a greeting, thanks, a jest: no claim about the world at all
+    if (SOCIAL.test(t)) { at('opinion'); continue; }
+    // how their own body feels: theirs to say
+    if (BODY.test(t) && !WITNESSED.test(t)) { at('lived'); continue; }
     if (TO_YOU.test(t) && !PAST.test(t.replace(TO_YOU, ''))) { at('opinion'); continue; }
     // "The cold bites harder when the belly is empty": how things go, not a report of what happened
     if (/\bwhen(ever)?\b/i.test(t) && !PAST.test(t) && !WITNESSED.test(t)) { at('opinion'); continue; }
@@ -190,14 +202,20 @@ const polarity = (s: string) => (s.match(NEG)?.length ?? 0) % 2;
 export function contradicts(src: Source[], claim: string): Source | undefined {
   // what it is about, leaving aside the words that say which way it is
   const A = new Set([...norm(stems(claim))].filter((x) => !FILLER.has(x) && !['empty', 'full', 'less', 'fewer', 'never', 'nothing', 'cheap', 'dear', 'dry', 'wet'].includes(x)));
-  if (!A.size) return undefined;
+  // too little said to set against anything; and promises, debts and what the listener did are the promise-keeping's
+  // to judge (a word kept or broken is known from the promise itself), not a matter of having seen otherwise
+  const all = [...norm(stems(claim))].filter((x) => !FILLER.has(x));
+  if (all.length < 2 || /\b(you|your|yours)\b/i.test(claim)) return undefined;
+  // a debt denied, to one who knows it is still owed: that alone of promises and debts is a matter of knowing otherwise
+  if (/\b(owe\w*|debt)\b/i.test(claim)) return polarity(claim) === 1 ? src.find((x) => x.ref[0] === 'q' && /promised to repay/.test(x.txt) && !/;[^;]*(kept|broken|let slip|released|died)/.test(x.txt.replace(/; \S+ gave [^;]*/, ''))) : undefined;
+  if (/\b(promis\w*|word|lent|lend|coins?|repa\w*|came|come|gave|give|given)\b/i.test(claim)) return undefined;
   const share = (txt: string) => { const B = norm(stems(txt)); let n = 0; for (const x of A) if (B.has(x)) n++; return n / A.size; };
   // when the speaker speaks of themselves, what the listener knows of their own body, purse and home says nothing of it
   const self = /\b(I|my|me|mine|I['’]m)\b/.test(claim);
   const mine = (x: Source) => /^n:(purse|larder|body|home|land)/.test(x.ref) || (x.ref[0] === 'e' && /\bmy (own )?(house|home|hut|store|larder|shelves|purse|coins|field|land|body|back|belly|family)\b/i.test(x.txt));
   // stores, prices, sickness and the land change: what they saw of them weeks ago says nothing against news of today
   const changes = /\b(store|stores|food|grain|price|prices|sick|sickness|ill|field|land|soil|larder|market)\b/i.test(claim);
-  return src.find((x) => (x.k === 'seen' || x.k === 'lived') && !(changes && (x.age ?? 0) > 12) && !(self && mine(x)) && share(x.txt) >= 0.5 && polarity(x.txt) !== polarity(claim));
+  return src.find((x) => (x.k === 'seen' || x.k === 'lived') && x.ref[0] !== 'q' && !(changes && (x.age ?? 0) > 12) && !(self && mine(x)) && share(x.txt) >= 0.5 && polarity(x.txt) !== polarity(claim));
 }
 /** Claims worth keeping when heard: what someone says happened or is so, as opposed to guesses and opinions. */
 export const REPORTS: ClaimKind[] = ['seen', 'lived', 'told', 'rumor', 'misremembered', 'lie'];
