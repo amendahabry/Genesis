@@ -62,15 +62,16 @@ const low = (s: string) => (/^(I|[A-Z][a-z]+ [A-Z])/.test(s) ? s : s[0].toLowerC
 /** A rough first form, made only of the maker's own memories: each line one thing they lived or saw. */
 function draft(w: World, k: WorkKind, c: Citizen, E: Episode[], bent: Interest, to?: number): { title: string; txt: string } {
   const L = E.map((e) => e.txt.replace(/[.;,]+$/, ''));
+  const end = (l: string) => (/[?!]$/.test(l) ? l : `${l}.`);
   const first = L[0] ?? 'the days go by', thing = thingOf(first, bent);
   switch (k) {
     case 'song': case 'poem': return { title: `${k === 'song' ? 'The song of the' : 'On the'} ${thing}`, txt: [...L.map((l, i) => (i % 2 ? `and ${low(l)}` : l)), k === 'song' ? `and I sing it, so it is not forgotten.` : 'and that is all I know of it.'].join(' /\n') };
-    case 'story': case 'account': return { title: `${k === 'story' ? 'The tale' : 'What happened'} of the ${thing}`, txt: `${c.name} tells it like this. ${L.map((l) => `${l}.`).join(' Then ')} That is how it was.` };
-    case 'myth': return { title: `How the ${thing} came to be`, txt: `In the beginning no one had seen it. ${L.map((l) => `${l}.`).join(' ')} The old ones say it has always been so, and it is a sign.` };
-    case 'teaching': return { title: `What ${c.name} teaches`, txt: `${L.map((l) => `${l}.`).join(' ')} So I say: look at what is in front of you before you judge it.` };
+    case 'story': case 'account': return { title: `${k === 'story' ? 'The tale' : 'What happened'} of the ${thing}`, txt: `${c.name} tells it like this. ${L.map((l, i) => end(i ? low(l) : l)).join(' Then ')} That is how it was.` };
+    case 'myth': return { title: `How the ${thing} came to be`, txt: `In the beginning no one had seen it. ${L.map(end).join(' ')} The old ones say it has always been so, and it is a sign.` };
+    case 'teaching': return { title: `What ${c.name} teaches`, txt: `${L.map(end).join(' ')} So I say: look at what is in front of you before you judge it.` };
     case 'carving': return { title: `The ${thing}, carved`, txt: `Carved in wood: ${L.slice(0, 2).map(low).join(', and ')}.` };
     case 'letter': return { title: `To ${to !== undefined ? nameOf(w, to) : 'someone'}`, txt: `${to !== undefined ? nameOf(w, to) : 'You'}, ${L.map(low).join('. ')}. I think of you when I see it.` };
-    case 'journal': return { title: `${c.name}'s days`, txt: L.map((l) => `${l}.`).join(' ') };
+    case 'journal': return { title: `${c.name}'s days`, txt: L.map(end).join(' ') };
   }
 }
 

@@ -3,6 +3,7 @@
 // and what moved them, the trials they run, talks as they unfold, and each day's most
 // telling conversations. It only reads: nothing here changes the world.
 
+import { BENT, heldBents } from '../sim/mind/awaken';
 import type { World } from '../sim/world';
 import type { Citizen } from '../sim/types';
 import { DAYS_PER_YEAR } from '../sim/types';
@@ -155,7 +156,8 @@ export function humanPart(w: World, M: MindState, m: Mind, c: Citizen | undefine
   const changed = shiftsText(P, 4);
   const who = sec('Who they are', `<p>${esc(capital(P.identity))}.</p>${psyText(P, true) ? `<p class="small">${esc(c?.name ?? 'They')} ${esc(psyText(P, true))}</p>` : ''}
     ${m.mourn ? `<p class="small">🕯️ Grieving for ${name(w, m.mourn.who)} since ${ago(w, m.mourn.t)}.</p>` : ''}
-    ${changed.length ? `<p class="small muted">How they have changed</p><ul class="list small">${changed.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}`);
+    ${changed.length ? `<p class="small muted">How they have changed</p><ul class="list small">${changed.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+    ${heldBents(m).length ? `<p class="small muted">What draws them</p><ul class="list small">${heldBents(m).slice(0, 3).map((b) => `<li>${esc(capital(BENT[b.k].name))}${b.focus ? ` <span class="muted">· it began with: ${esc(b.focus)}</span>` : ''}</li>`).join('')}</ul>` : ''}`);
   const aims = (m.aims ?? []).slice().sort((a, b) => (a.st === 'held' ? 0 : 1) - (b.st === 'held' ? 0 : 1) || b.t - a.t).slice(0, 5);
   const want = aims.length ? sec('What they want from life', `<ul class="list">${aims.map((a) => `<li class="${a.st === 'held' ? '' : 'no'}"><div>${a.st === 'done' ? '★' : a.st === 'given up' ? '✕' : '◇'} ${esc(capital(AIM_TEXT[a.k]))} ${a.st === 'held' ? bar(a.prog) : ''}</div><div class="small muted">${a.st === 'held' ? `next: ${esc(stepOf(a.k)[0])}; ${a.checks.length ? a.checks[a.checks.length - 1].felt === 'hope' ? 'going well' : 'no nearer lately' : 'just begun'}` : `${a.st}${a.out ? `: ${esc(a.out)}` : ''}, ${ago(w, a.end ?? a.t)}`}</div></li>`).join('')}</ul>`) : '';
   const ties = c ? bondsOf(w, m).slice(0, 8) : [];

@@ -794,3 +794,23 @@ body.photo-mode #speech, body.title-open #speech, body.town-open #speech, body.g
 .ties-net .nnode text { font-size: 9px; fill: var(--text, #ddd); }
 .ties-net path:hover { opacity: 1; stroke-width: 4; }
 .stories li { margin: 2px 0; }
+
+/* ─── The archive of minds ───────────────────────────────────────────────── */
+.modal.archive { width: min(980px, 94vw); }
+.arch-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0; }
+.arch-tabs .tab.on { background: var(--accent, #c9a45c); color: #111; }
+.arch-q { width: 100%; margin: 4px 0 8px; }
+.arch-body { max-height: 62vh; overflow-y: auto; padding-right: 4px; }
+.arch-list { list-style: none; padding: 0; margin: 0; }
+.arch-list li { display: flex; gap: 8px; padding: 6px 0; border-bottom: 1px solid rgba(255,255,255,0.06); }
+.arch-talk, .arch-work, .arch-idea { padding: 8px 10px; margin: 6px 0; border-radius: 8px; background: rgba(255,255,255,0.03); }
+.arch-talk.live { outline: 1px solid rgba(120, 200, 140, 0.5); }
+.arch-talk p { margin: 3px 0; }
+.arch-work.lost { opacity: 0.6; }
+.work-txt { font-style: italic; margin: 6px 0; line-height: 1.45; }
+.arch-row { padding: 4px 0; }
+.src-badge { display: inline-block; line-height: 1.4; font-size: 10px; padding: 0 5px; border-radius: 6px; vertical-align: middle; }
+.src-badge.model { background: rgba(140, 120, 220, 0.3); }
+.src-badge.rules { background: rgba(160, 160, 160, 0.2); }
+.tag { font-size: 10px; padding: 0 5px; border-radius: 6px; background: rgba(201, 164, 92, 0.2); }
+.chip.on { background: rgba(201, 164, 92, 0.35); }

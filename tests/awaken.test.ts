@@ -80,7 +80,7 @@ test('what someone makes is made of their own life; it passes to those who hear 
   const w = run(town(), 900), M = w.ext.mind!;
   const W = M.works ?? [];
   assert.ok(W.length >= 5, `${W.length} works`);
-  for (const x of W) { const m = M.minds.find((y) => y.id === x.by); if (!m) continue; for (const id of x.from) { const e = m.ep.find((y) => y.id === id); if (e) assert.ok(x.voice === 'model' || x.txt.toLowerCase().includes(e.txt.replace(/[.;,]+$/, '').toLowerCase()) || x.k === 'carving' || x.k === 'letter', `${x.title} keeps its maker's memory`); } }
+  for (const x of W) { const m = M.minds.find((y) => y.id === x.by); if (!m) continue; for (const id of x.from) { const e: { txt: string } | undefined = m.ep.find((y) => y.id === id); if (e) assert.ok(x.voice === 'model' || x.txt.toLowerCase().includes(e.txt.replace(/[.;,]+$/, '').toLowerCase()) || x.k === 'carving' || x.k === 'letter', `${x.title} keeps its maker's memory`); } }
   assert.ok(W.some((x) => x.knows.some(([, , how]) => how === 'learned')), 'someone learned a work they did not make');
   // the last who know an unwritten work die: it is lost
   const x = W.find((y) => !y.written && y.lost === undefined)!;

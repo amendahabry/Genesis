@@ -1,3 +1,4 @@
+import { archiveDialog, type ArchiveTab } from './archive';
 import { World, createWorld } from '../sim/world';
 import { stories } from '../sim/mind/society';
 import { DAYS_PER_YEAR, BIOME_NAMES, type WorldEvent, type WorldSettings, type EventCat } from '../sim/types';
@@ -810,6 +811,8 @@ export class App {
     });
     // entity links anywhere
     document.addEventListener('click', (e) => {
+      const ar = (e.target as HTMLElement).closest('[data-archive]') as HTMLElement | null;
+      if (ar && this.w) { archiveDialog({ w: this.w, ask: (id) => this.openTalk(id) }, ar.dataset.archive as ArchiveTab); return; }
       const mt = (e.target as HTMLElement).closest('[data-conv],[data-idea],[data-mcit],[data-mfeed],[data-mtab]') as HTMLElement | null;
       if (mt && this.w && !(e.target as HTMLElement).closest('[data-cit]')) {
         const d = mt.dataset;

@@ -128,6 +128,7 @@ export function mindTown(w: World, s: Settlement): string {
   const held = M.lore.filter((l) => l.k === 'idea' && l.parent === undefined).map((l) => ({ l, n: holders(M, l.key).length })).filter((x) => x.n > 1).sort((a, b) => b.n - a.n).slice(0, 5);
   const talk = M.convs.filter((v) => v.kind !== 'smalltalk').slice(-4).reverse();
   return sec('Minds', `<div class="muted small">${awake.length} people here think for themselves · ${M.n.convs} conversations · ${M.n.learned} things learned · ${M.n.changed} beliefs changed</div>
+    ${M.life ? '<div class="actions"><button class="primary" data-archive="thoughts">🕯 The archive of minds</button></div>' : ''}
     ${M.life ? societyReport(w, M) : ''}
     ${digestHtml(w)}
     ${M.life ? networkSvg(w, M) : ''}
