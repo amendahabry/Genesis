@@ -12,7 +12,7 @@ import { Renderer } from '../renderer';
 import type { World } from '../../sim/world';
 import { DAYS_PER_YEAR, type Citizen } from '../../sim/types';
 import { CELLS } from '../../sim/townplan';
-import { TownPresence, propsAt } from '../../sim/presence';
+import { TownPresence, propsAt, talksAt } from '../../sim/presence';
 import { Props } from './props';
 import { Elevation } from './elevation';
 import { TerrainMesh } from './terrainMesh';
@@ -33,12 +33,15 @@ import { loadGfx, type Gfx } from './quality';
 import { loadAssets, assets, type AssetSet } from './assets';
 import { Village } from './village';
 import { Flora } from './flora';
+import { streetness, forward, turnToward, glide, glideSeconds, ease, dragOnGround, wrap, TILE_M, STREET_ZOOM, EYE_ZOOM, type Shot, type View } from './observer';
 
 const FOV = 30;
 /** The steepest the camera leans, at street level (degrees from straight down). */
 const TILT_MAX = 52;
 /** The tilt at the closest zoom, among the houses. */
 const TILT_STREET = 68;
+/** Standing in the street (observer.ts EYE_ZOOM): looking along it, nearly level. */
+const TILT_EYE = 85;
 
 /** One WebGL context and canvas for the page, reused by every world (browsers allow only a few contexts). */
 let shared: { gl: THREE.WebGLRenderer; canvas: HTMLCanvasElement; detail: THREE.DataTexture; env: THREE.Texture; antialias: boolean } | null = null;
@@ -88,7 +91,7 @@ const smoothstep = (a: number, b: number, x: number) => { const t = Math.max(0, 
 
 export class GlRenderer extends Renderer {
   override engine = 'webgl' as const;
-  override maxZoom = 1600;
+  override maxZoom = EYE_ZOOM;
   gfx: Gfx;
   gl: THREE.WebGLRenderer;
   glCanvas: HTMLCanvasElement;
@@ -283,7 +286,7 @@ export class GlRenderer extends Renderer {
     const haze = new THREE.Color('#9fb6c8');
     this.scene.fog = new THREE.Fog(haze, 100, 400);
     this.scene.background = new THREE.Color('#0c2235');
-    this.camera.up.set(0, 0, -1); // north is up the screen
+    this.camera.up.set(0, 0, -1); // north is up the screen (set each frame in updateCamera, for the heading)
     this.elevVersion = w.terrainVersion;
     this.sun.shadow.radius = this.gfx.softShadows ? 2.5 : 1;
     this.uniforms.uAntiTile.value = this.gfx.detail >= 0.7 ? 1 : 0;
@@ -508,30 +511,129 @@ export class GlRenderer extends Renderer {
     const k = zoom / Math.max(0.01, fit);
     // and down among the houses (a house 200 px and more) the view comes up towards the horizon, as one standing in the street
     const street = smoothstep(Math.log(160), Math.log(1400), Math.log(Math.max(zoom, 1e-3)));
-    return ((TILT_MAX + (TILT_STREET - TILT_MAX) * street) * Math.PI / 180) * smoothstep(Math.log(1.4), Math.log(9), Math.log(Math.max(k, 1e-3)));
+    // and closer still it comes down into the street, to a person's height (observer.ts)
+    return ((TILT_MAX + (TILT_STREET - TILT_MAX) * street + (TILT_EYE - TILT_STREET) * streetness(zoom)) * Math.PI / 180) * smoothstep(Math.log(1.4), Math.log(9), Math.log(Math.max(k, 1e-3)));
   }
 
-  /** Places the 3D camera from the logical one: a ground point, a scale, and the tilt that goes with it. */
+  /** Places the 3D camera from the logical one: a ground point, a scale, the tilt that goes with it and a heading; or a shot. */
   updateCamera() {
     const z = this.cam.zoom;
-    const tilt = this.tiltFor(z);
+    const tilt = this.tiltFor(z), st = streetness(z);
     const dist = this.viewH / (2 * z * Math.tan((FOV * Math.PI) / 360));
     const gy = this.surfaceAt(this.cam.x, this.cam.y) * smoothstep(0.1, 0.6, tilt);
     this.groundY += (gy - this.groundY) * 0.2;
-    const t = new THREE.Vector3(this.cam.x, this.groundY, this.cam.y);
+    // in the street the look is at a person's chest, not at the ground at their feet
+    const t = new THREE.Vector3(this.cam.x, this.groundY + (st * 1.35) / TILE_M, this.cam.y);
+    const f = forward(this.heading), back = dist * Math.sin(tilt);
+    const pos = new THREE.Vector3(t.x - f.x * back, t.y + dist * Math.cos(tilt), t.z - f.y * back);
+    if (st > 0) pos.y = Math.max(pos.y, this.surfaceAt(pos.x, pos.z) + 1.1 / TILE_M); // never into a slope rising behind
+    let close = st;
+    const s = this.shot;
+    if (s) {
+      pos.set(s.x, this.surfaceAt(s.x, s.y) + s.h / TILE_M, s.y);
+      t.set(s.tx, this.surfaceAt(s.tx, s.ty) + s.th / TILE_M, s.ty);
+      close = 1;
+    }
+    // a new shot, or leaving one, is eased into, never cut
+    const b = this.blend;
+    if (b) {
+      const k = ease((performance.now() - b.t0) / (b.dur * 1000));
+      if (k >= 1) this.blend = null;
+      else { pos.lerpVectors(b.pos, pos, k); t.lerpVectors(b.tgt, t, k); close = Math.max(close, b.close * (1 - k)); }
+    }
+    this.lastPos.copy(pos); this.lastTgt.copy(t); this.lastClose = close;
     this.looking.copy(t);
-    this.camera.position.set(t.x, t.y + dist * Math.cos(tilt), t.z + dist * Math.sin(tilt));
-    this.camera.near = Math.max(0.05, dist * 0.05);
-    this.camera.far = dist * 8 + 200;
+    this.camera.position.copy(pos);
+    // up is in the upright plane through the look, so the picture is never rolled: straight down, the way the view
+    // faces is the screen's up (north at heading 0, as the map always was); looking level, the sky is
+    let hx = t.x - pos.x, hz = t.z - pos.z;
+    const hl = Math.hypot(hx, hz);
+    if (hl < 1e-6) { hx = f.x; hz = f.y; } else { hx /= hl; hz /= hl; }
+    this.camera.up.set(hx, 1, hz).normalize();
+    // close to the ground the near plane comes in to a hand's breadth, and the far one in to well past the haze
+    this.camera.near = Math.max(0.05, dist * 0.05) + (0.12 / TILE_M - Math.max(0.05, dist * 0.05)) * close;
+    this.camera.far = dist * 8 + 200 + (40 - (dist * 8 + 200)) * close;
     this.camera.lookAt(t);
     this.camera.updateProjectionMatrix();
     this.camera.updateMatrixWorld();
     const fog = this.scene.fog as THREE.Fog;
-    // atmospheric perspective: the distance fades only where the tilted view reaches far
-    fog.near = dist * 1.25;
-    fog.far = dist * 4.2;
+    // atmospheric perspective: the distance fades only where the tilted view reaches far; in the street, from a
+    // hundred metres or so to some four hundred, so the town is seen to its end and the land beyond it fades
+    fog.near = dist * 1.25 + (2.6 - dist * 1.25) * close;
+    fog.far = dist * 4.2 + (12 - dist * 4.2) * close;
     this.camDist = dist;
     return { tilt, dist };
+  }
+
+  // ─── the observer (observer.ts): turning, the street, shots and glides ────────────────────────────────────────
+  /** The way the camera looks over the ground: 0 north (the map's up), π/2 east. */
+  heading = 0;
+  /** A heading the camera turns to smoothly (null: none). */
+  headingTo: number | null = null;
+  /** A shot in place of the map's camera (third person, someone's eyes, a talk), and what it is of; null: the map's camera. */
+  shot: Shot | null = null;
+  private shotKey = '';
+  private blend: { pos: THREE.Vector3; tgt: THREE.Vector3; close: number; t0: number; dur: number } | null = null;
+  private lastPos = new THREE.Vector3();
+  private lastTgt = new THREE.Vector3();
+  private lastClose = 0;
+  private glider: { at: (u: number) => View; u: number; dur: number; set: View } | null = null;
+
+  /** Sets the shot each frame; a shot of something else than the last (or none after one) is eased into over `dur` s. */
+  setShot(shot: Shot | null, key = '', dur = 1.1) {
+    const k = shot ? key : '';
+    if (k !== this.shotKey && !this.instant && this.lastPos.lengthSq() > 0) this.blend = { pos: this.lastPos.clone(), tgt: this.lastTgt.clone(), close: this.lastClose, t0: performance.now(), dur };
+    this.shotKey = k;
+    this.shot = shot;
+  }
+  /** Back to the map's camera at once, facing north, no shot and no one hidden (a new world, a load). */
+  resetObserver() { this.shot = null; this.shotKey = ''; this.blend = null; this.heading = 0; this.headingTo = null; this.glider = null; this.life.hide = -1; }
+  /** Turns the view by `a` radians (right, seen from above, positive), smoothly unless motion is reduced. */
+  turn(a: number) {
+    if (this.instant) { this.heading = wrap(this.heading + a); this.headingTo = null; return; }
+    this.headingTo = wrap((this.headingTo ?? this.heading) + a);
+  }
+  /** A drag of the map (pixels) as a move of the ground point, for the heading. */
+  dragMove(dx: number, dy: number) { return dragOnGround(dx, dy, this.heading, this.cam.zoom); }
+  /** Whether the camera is down in the street (or in a shot), where people are met at their own height. */
+  get inStreet() { return !!this.shot || streetness(this.cam.zoom) > 0.5; }
+
+  /** Glides to a place: over a long way it rises and comes down again (observer.ts glide), rather than sliding close up. */
+  override flyTo(x: number, y: number, z?: number) {
+    if (this.instant) { this.glider = null; super.flyTo(x, y, z); return; }
+    const to: View = { x, y, zoom: Math.max(this.minZoom(), Math.min(this.maxZoom, z ?? this.cam.zoom)) };
+    const g = glide({ x: this.cam.x, y: this.cam.y, zoom: this.cam.zoom }, to, this.viewW);
+    this.flyTarget = null; this.zoomTarget = null;
+    this.glider = { at: g.at, u: 0, dur: glideSeconds(g.S), set: { x: this.cam.x, y: this.cam.y, zoom: this.cam.zoom } };
+  }
+  override stopCamera() { super.stopCamera(); this.glider = null; }
+  /** Whether a glide is under way. */
+  get gliding() { return !!this.glider; }
+  protected override animateCamera(dt: number) {
+    super.animateCamera(dt);
+    const g = this.glider;
+    if (g) {
+      // the camera moved by other means (keys, the minimap, following someone, a photo path): the glide gives way
+      if (Math.abs(this.cam.x - g.set.x) + Math.abs(this.cam.y - g.set.y) > 1e-6 || Math.abs(this.cam.zoom / g.set.zoom - 1) > 1e-6) this.glider = null;
+      else {
+        // its own clock, a frame at most a thirtieth of a second of it: a slow frame (a town's houses being built as
+        // the camera comes near) holds the picture where it was rather than leaping over that part of the way
+        const u = (g.u = Math.min(1, g.u + Math.min(dt, 1 / 30) / g.dur)), v = g.at(ease(u));
+        this.cam.x = v.x; this.cam.y = v.y; this.cam.zoom = v.zoom;
+        this.clampCam();
+        g.set = { x: this.cam.x, y: this.cam.y, zoom: this.cam.zoom };
+        if (u >= 1) this.glider = null;
+      }
+    }
+    if (this.headingTo !== null) {
+      this.heading = turnToward(this.heading, this.headingTo, 1 - Math.exp(-dt * 7));
+      if (Math.abs(wrap(this.headingTo - this.heading)) < 0.002) { this.heading = this.headingTo; this.headingTo = null; }
+    }
+  }
+  /** In the street the wheel steps nearer or farther along the look, about the middle of the view (a point under the pointer may be the sky). */
+  override zoomAt(sx: number, sy: number, factor: number) {
+    if (this.cam.zoom * Math.max(1, factor) >= STREET_ZOOM) { this.cam.zoom *= factor; this.clampCam(); return; }
+    super.zoomAt(sx, sy, factor);
   }
 
   override toScreen(x: number, y: number) {
@@ -554,8 +656,39 @@ export class GlRenderer extends Renderer {
     return { x: o.x + d.x * t, y: o.z + d.z * t };
   }
 
+  /**
+   * A click on someone close: the figure as drawn (where presence put them, as tall as they stand on the screen),
+   * the nearest of those under the pointer; from afar, the map's way.
+   */
+  override pick(sx: number, sy: number) {
+    const L = this.life;
+    if (this.showCitizens && this.cam.zoom >= this.people3dFrom && L.where.size) {
+      let best = -1, score = Infinity;
+      for (const [id, [x, y, z]] of L.where) {
+        if (id === L.hide) continue;
+        const foot = this.v.set(x, y, z).project(this.camera);
+        if (foot.z > 1 || foot.z < -1) continue; // behind the camera
+        const fx = (foot.x + 1) / 2 * this.viewW, fy = (1 - foot.y) / 2 * this.viewH;
+        const head = this.v.set(x, y + 1.7 / TILE_M, z).project(this.camera);
+        const hx = (head.x + 1) / 2 * this.viewW, hy = (1 - head.y) / 2 * this.viewH, tall = Math.max(1, fy - hy);
+        const d = Math.max(0, Math.abs(sx - (fx + hx) / 2) - tall * 0.2) + Math.max(0, Math.abs(sy - (fy + hy) / 2) - tall * 0.5);
+        if (d > 8) continue;
+        const sc = d * 1000 + this.camera.position.distanceTo(this.v.set(x, y, z)); // on the figure first, then the nearest
+        if (sc < score) { score = sc; best = id; }
+      }
+      const c = best >= 0 ? this.w.cById.get(best) : undefined;
+      if (c) return { citizen: c };
+    }
+    return super.pick(sx, sy);
+  }
+
   override viewBounds() {
-    const c = [this.toWorld(0, 0), this.toWorld(this.viewW, 0), this.toWorld(0, this.viewH), this.toWorld(this.viewW, this.viewH)];
+    // looking along the street the top of the view is sky: what is seen is bounded by the haze, not the horizon
+    const R = 14, cx = this.camera.position.x, cy = this.camera.position.z;
+    const c = [this.toWorld(0, 0), this.toWorld(this.viewW, 0), this.toWorld(0, this.viewH), this.toWorld(this.viewW, this.viewH)].map((p) => {
+      const d = Math.hypot(p.x - cx, p.y - cy);
+      return d > R && this.inStreet ? { x: cx + ((p.x - cx) * R) / d, y: cy + ((p.y - cy) * R) / d } : p;
+    });
     return { x0: Math.min(...c.map((p) => p.x)), y0: Math.min(...c.map((p) => p.y)), x1: Math.max(...c.map((p) => p.x)), y1: Math.max(...c.map((p) => p.y)) };
   }
 
@@ -639,6 +772,9 @@ export class GlRenderer extends Renderer {
     u.uTownLines.value = own && this.cam.zoom > fit * 2 ? 1 : 0;
     u.uSelRealm.value = this.selectedFaction !== null ? this.data.realmIndex.get(this.selectedFaction) ?? -1 : -1;
     if (!this.drawOverlay) { u.uBorders.value = 0; u.uRealmAlpha.value = 0; u.uTownLines.value = 0; } // a clean photograph
+    // down in the street the realms' colours and lines fade away: they mean nothing to one standing in a field
+    const street = this.shot ? 1 : streetness(this.cam.zoom);
+    if (street > 0) { const k = 1 - street; u.uBorders.value = (u.uBorders.value as number) * k; u.uRealmAlpha.value = (u.uRealmAlpha.value as number) * k; u.uTownLines.value = (u.uTownLines.value as number) * k; }
     u.uLineW.value = Math.max(1.5, Math.min(3, this.cam.zoom / fit * 0.6 + 1.2)) * Math.min(2, this.dpr);
     this.updateCamera();
     // the time of day, and the weather where the camera looks
@@ -763,7 +899,10 @@ export class GlRenderer extends Renderer {
     const L = this.life, M = this.w.ext.mind;
     L.posed.clear();
     const s = show && M?.life ? this.w.sById.get(M.set) : undefined;
-    if (!s || s.x < vb.x0 - 4 || s.x > vb.x1 + 4 || s.y < vb.y0 - 4 || s.y > vb.y1 + 4) { this.props.update([], 0); return []; }
+    // in view, or the camera in or near it (looking along a street the view begins a few metres ahead: the town's
+    // middle may well be behind the camera, its people all about it)
+    const inTown = !!s && Math.hypot(this.camera.position.x - s.x, this.camera.position.z - s.y) < 8;
+    if (!s || (!inTown && (s.x < vb.x0 - 4 || s.x > vb.x1 + 4 || s.y < vb.y0 - 4 || s.y > vb.y1 + 4))) { this.props.update([], 0); return []; }
     const P = this.presence3d.poses(this.w, s, this.hour), plan = this.presence3d.plan!;
     // what the gatherings bring: a grave, a fire
     this.props.update(propsAt(this.presence3d.day!, this.hour).map((p) => { const x = plan.cx + p.x / CELLS, z = plan.cy + p.y / CELLS; return { k: p.k, key: p.key, x, z, y: this.el.at(x, z) }; }), performance.now() / 1000);
@@ -775,6 +914,19 @@ export class GlRenderer extends Renderer {
       if (!on.has(p.id)) { const c = this.w.cById.get(p.id); if (c) extra.push(c); }
     }
     return extra;
+  }
+
+  /**
+   * The talks being held in the thinking town at the picture's hour: its own talks (from their first line, or from
+   * when the one who opened it set off, to a little after the last), and those held where a gathering is.
+   */
+  talksNow(): { key: string; ids: number[] }[] {
+    const M = this.w.ext.mind, h = this.hour, out: { key: string; ids: number[] }[] = [];
+    if (!M?.life) return out;
+    for (const t of talksAt(this.w, M.set, h)) if (t.h0 <= h && (t.h1 === undefined || h <= t.h1) && t.ids.length >= 2) out.push({ key: `c${t.conv}`, ids: t.ids });
+    const day = this.presence3d.day;
+    if (day && day.sid === M.set) for (const g of day.inPlace ?? []) if (g.h0 <= h && h <= g.h1) out.push({ key: `g${g.h0.toFixed(2)}:${g.ids.join(',')}`, ids: g.ids });
+    return out;
   }
 
   /** The ground point in the middle of the view, which the camera looks at (tiles). */

@@ -238,7 +238,7 @@ export class SkyClock {
 }
 
 // ─── photo mode ─────────────────────────────────────────────────────────────
-export interface PathKey { x: number; y: number; zoom: number; hour?: number }
+export interface PathKey { x: number; y: number; zoom: number; hour?: number; /** the 3D view's heading (radians; absent: north) */ heading?: number }
 export interface CameraPath { format: 'genesis-camera-path'; version: 1; world: { name: string; seed: number; year: number; tick: number }; secondsPerKey: number; keys: PathKey[] }
 
 const catmull = (p0: number, p1: number, p2: number, p3: number, t: number) =>
@@ -255,6 +255,13 @@ export function pathAt(path: CameraPath, sec: number): PathKey {
   const k = (j: number) => K[Math.max(0, Math.min(K.length - 1, j))];
   const f = (g: (q: PathKey) => number) => catmull(g(k(i - 1)), g(k(i)), g(k(i + 1)), g(k(i + 2)), e);
   const out: PathKey = { x: f((q) => q.x), y: f((q) => q.y), zoom: Math.exp(f((q) => Math.log(q.zoom))) };
+  // the heading the short way round from each key to the next (paths made before headings have none: north)
+  if (K.some((q) => q.heading !== undefined)) {
+    const a0 = K[i].heading ?? 0, a1 = K[i + 1].heading ?? 0;
+    let d = (a1 - a0) % (2 * Math.PI);
+    if (d > Math.PI) d -= 2 * Math.PI; else if (d < -Math.PI) d += 2 * Math.PI;
+    out.heading = a0 + d * e;
+  }
   const h0 = K[i].hour, h1 = K[i + 1].hour;
   if (h0 !== undefined && h1 !== undefined) {
     let d = h1 - h0;
@@ -322,6 +329,7 @@ export class PhotoMode {
     const k = pathAt(this.path, sec);
     r.flyTarget = null;
     r.cam.x = k.x; r.cam.y = k.y; r.cam.zoom = k.zoom;
+    if (k.heading !== undefined && r instanceof GlRenderer) { r.heading = k.heading; r.headingTo = null; }
     if (k.hour !== undefined && r instanceof GlRenderer) { r.hourHeld = true; r.setHour(k.hour); }
   }
 
@@ -372,7 +380,7 @@ export class PhotoMode {
     else if (k === 'shot') this.shoot();
     else if (k === 'key') {
       if (!this.path.keys.length) this.path = { ...this.emptyPath(), secondsPerKey: this.path.secondsPerKey };
-      this.path.keys.push({ x: +r.cam.x.toFixed(3), y: +r.cam.y.toFixed(3), zoom: +r.cam.zoom.toFixed(4), ...(r instanceof GlRenderer ? { hour: +r.hour.toFixed(2) } : {}) });
+      this.path.keys.push({ x: +r.cam.x.toFixed(3), y: +r.cam.y.toFixed(3), zoom: +r.cam.zoom.toFixed(4), ...(r instanceof GlRenderer ? { hour: +r.hour.toFixed(2), ...(Math.abs(r.heading) > 1e-4 ? { heading: +r.heading.toFixed(4) } : {}) } : {}) });
       toast(`Key ${this.path.keys.length} added.`, 'dim');
     } else if (k === 'play') { this.playFrom = this.playFrom >= 0 ? -1 : performance.now(); }
     else if (k === 'clear') this.path.keys = [];

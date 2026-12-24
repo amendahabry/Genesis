@@ -35,6 +35,7 @@ All numbers below were measured on this machine (Windows 11, Node via `tsx`, Edg
 | `npx tsx --expose-gc tools/mind-bench.ts [seed] [years]` | What minds cost: speed, longest day, memory, save size |
 | `npx tsx tools/endings.ts <run.json> ...` | How real-model talks end: on a plan, a goodbye or the matter, with lines and endings that repeat |
 | `node tools/presence-test.mjs <outdir>` | Physical presence in the real town view: poses at six hours of the day, drawn where presence puts them, none drawn indoors, a visit followed from its walk to the doorstep |
+| `node tools/observer-test.mjs <outdir> [seed]` | The observer's camera in a lived town with a stand-in model: the glide from the whole world down to the town (frame by frame) and between far towns; the street (the camera's height, the haze); turning and walking; a click on a figure; following from behind and through someone's eyes; a talk watched from beside it (X), from near and from afar |
 | `node tools/gatherings-test.mjs <outdir> [seed]` | Gatherings in the 3D town, one of each added to today's record and looked at in its hour: the burial (kin kneeling at the grave, heads bowed), the wedding (the two facing, guests round them), the town meeting (all facing the first to speak), the meal, the circle round its fire; props come and go; the burial in the town view |
 | `node tools/spatial-test.mjs <outdir> [seed]` | Talks in the 3D town with the stand-in model and the voice server: the opener walks over, a talking distance, facing, drawn close up; the voice placed at its speaker, less clear further off, the next to answer reacting; two talks at once, the near one heard and the far one not; nothing heard out of earshot |
 | `node tools/voices-test.mjs <outdir>` | Voices in the real app with the local voice server: a talk spoken in order with its pauses and subtitles, lines made ahead in time, heard again from the cache, a burst dropped rather than fall behind, the browser's voices without the server |
@@ -80,7 +81,8 @@ All numbers below were measured on this machine (Windows 11, Node via `tsx`, Edg
 | 8297032 | The Embodied World 2: each person looks like themselves |
 | c226cfc | The Embodied World 3: each person speaks in a voice of their own |
 | 5a0b46a | The Embodied World 4: talks happen in the town, and are heard from where one stands |
-| (this commit) | The Embodied World 5: gatherings arranged as each kind asks |
+| 542b5a9 | The Embodied World 5: gatherings arranged as each kind asks |
+| (this commit) | The Embodied World 6: the observer's camera, down in the street |
 
 ## Features by area
 
@@ -1183,14 +1185,22 @@ Design and measurements: `docs/EMBODIED_WORLD.md`.
   speakers and heard from near the middle of the view: quieter and duller further off, not at all beyond 40 m; one at
   a time, the nearest talk first. Fixed on the way: presence met people where their plain day had them, held a dawn
   talk at the meeting place from dawn, and snatched talkers back into their day when a talk ended.
-- **Phase 5 (this commit)**: group gatherings. Each gathering the simulation records is arranged as its kind asks:
+- **Phase 5 (542b5a9)**: group gatherings. Each gathering the simulation records is arranged as its kind asks:
   a town meeting facing its most respected, sides together; a burial with the kin kneeling at the grave; a wedding
   round the two, each family on its side; a circle seated round its fire; a household's meal out of doors on a fair
   evening. Group talks among those gathered are held where they are. The 3D town and the town view draw the grave
   and the fire. Gatherings in the square keep clear of its well or fire pit; a gathering now comes before a visit.
 
+- **Phase 6 (this commit)**: the observer's camera (`src/render/gl/observer.ts`). The 3D view turns (Q/E,
+  Alt+drag; WASD along it); zoomed in past the old closest it comes down into the street at a person's height,
+  with the haze pushed out and the realms' marks faded. F, again and again on someone, follows from above, then
+  walks behind them, then sees through their eyes. X goes to a talk under way and watches it from beside it, heard
+  from there. Long moves glide up and down again. Fixed on the way: the camera's up was fixed to north (a rolled
+  picture at any other heading); following tracked the simulation's tile, not the body drawn; a town whose middle
+  was behind a level camera went unposed; stale drawn positions were kept once people were no longer drawn.
+
 ## Continuation point
-The Embodied World: Phases 0 to 5 done (docs/EMBODIED_WORLD.md). Next: Phase 6, the observer camera. Open from Phase 5: processions; voicing the rule-made words of gatherings; the floor at a meeting passing from speaker to speaker. Open from Phase 4: a murmur for talks out of earshot; someone joining or interrupting a talk. Open from Phase 3: voices and the language model running together, measured; naturalness judged by ear (`test-output/voice-bench/listen.html`).
+The Embodied World: Phases 0 to 6 done (docs/EMBODIED_WORLD.md). Next: Phase 7. Open from Phase 6: the frame rate in the street on the target machine; a camera that keeps out of walls; the slow frames as a town is built. Open from Phase 5: processions; voicing the rule-made words of gatherings; the floor at a meeting passing from speaker to speaker. Open from Phase 4: a murmur for talks out of earshot; someone joining or interrupting a talk. Open from Phase 3: voices and the language model running together, measured; naturalness judged by ear (`test-output/voice-bench/listen.html`).
 The Awakening: A1–A7 and four fixes from three real-model runs (docs/THE_AWAKENING.md §10–11). Next: the 24-hour soak, `bash tools/soak.sh soak 24`, overnight, which now also exercises circles, works and group talks; then offering promises less often in talk.
 The Human Condition: two real-model hours done (docs/HUMAN_CONDITION.md); the fixes after the second (fa0e893) are tested but not yet measured with the model. Next: the 24-hour soak, `bash tools/soak.sh soak 24` (checked end to end with `LEG=3 bash tools/soak.sh trial 1 1`), then read its transcripts and life stories (`tools/life-stories.ts`).
 Project Ultra milestones 0 to 7 and the visual-quality slice V1 are done. Visual quality next, after V1's pictures are reviewed (docs/GRAPHICS.md §13.8): far-tree impostors are done (§13.9); next screen-space AO, KTX2 textures, then the village builder for eras 2 and above. Remaining performance work is listed under open issues in `docs/PERFORMANCE.md`: single simulation steps of 90 to 140 ms in the largest worlds, and the GPU-bound world view at 25,000 people. GENESIS 3.0: Phases 0 to 6, Ruler Mode depth, the founding-line wording, town view depth, the first steps of each mode, Ruler Mode generals, the spymaster abroad, the director-test failure, the ruler-test spymaster and war sections, the cause of the war-time falls, the self-declared war check and surviving the end of a reign in the ruler test are done. Next, in order:

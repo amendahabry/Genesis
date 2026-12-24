@@ -8,7 +8,7 @@ The rules of the earlier stages hold. The simulation stays authoritative and det
 person is derived from what the simulation holds about them. Nothing here writes to the world, so saves, replays
 and the course of the world are unchanged. A model only proposes words, as before.
 
-Status: Phase 0 done. Phase 1 (physical presence) has its core and a first view; see §2. Phase 2 (character representation) has its characters, gallery and close-up drawing in the 3D town; see §3. Phase 3 (individual voices) has its engines compared, a voice for each person and a local voice server; see §4. Phase 4 (spatial conversations): talks happen between bodies in the 3D town and are heard from where the observer stands; see §5. Phase 5 (group gatherings): each kind of gathering arranged its own way, with its grave or fire; see §6.
+Status: Phase 0 done. Phase 1 (physical presence) has its core and a first view; see §2. Phase 2 (character representation) has its characters, gallery and close-up drawing in the 3D town; see §3. Phase 3 (individual voices) has its engines compared, a voice for each person and a local voice server; see §4. Phase 4 (spatial conversations): talks happen between bodies in the 3D town and are heard from where the observer stands; see §5. Phase 5 (group gatherings): each kind of gathering arranged its own way, with its grave or fire; see §6. Phase 6 (the observer camera): turning, the street at a person's height, following from behind and through someone's eyes, watching a talk, glides; see §7.
 
 ## 0. The foundation
 
@@ -665,3 +665,108 @@ The meal was indoors: that evening was not fair, so the out-of-doors meal was ch
   with each speaker, only who is marked as talking.
 - **A first name finds the dead**: the funeral record keeps only a first name, so if two of that name died, the most
   recent before the burial is taken.
+
+## 7. The observer's camera
+
+The 3D map's camera was a point on the ground, a scale and a tilt that came with the scale, always facing north; at
+its closest it stood some 27 m off and 10 m up. It now turns, comes down into the street, follows someone's body as
+drawn, sees through their eyes, goes to a talk and watches it, and glides between far places. The geometry is in
+`src/render/gl/observer.ts` (no three.js, unit-tested); the renderer and the app put it to use. Nothing here touches
+the simulation.
+
+### What one can do
+
+| | How | What it does |
+|---|---|---|
+| Turn | <kbd>Q</kbd> <kbd>E</kbd>, <kbd>Alt</kbd>+drag | Turns the view about its middle; <kbd>WASD</kbd> and dragging then move the way it looks. <kbd>Home</kbd> faces north again. The middle and right buttons still pan, as before. |
+| Down into the street | the wheel, past the old closest view | From the old closest (1600 px a tile) to the new (7000) the camera comes down to some 1.8 m, looking along the street at chest height. Walking there is at a brisk walk (2.5 m/s), not the map's pace. The wheel steps nearer or farther about the middle of the view. |
+| Follow from behind | <kbd>F</kbd> twice on someone chosen | Third person: 5.5 m behind and 2 m up, turning slowly to the way they face. They stand in the lower middle of the picture, head to feet, the way ahead above them. |
+| Through their eyes | <kbd>F</kbd> a third time | First person: at their eyes (1.62 m, lower for a child, seated or kneeling), the way they face; their own figure is not drawn. A bowed head looks a little down. <kbd>F</kbd> again stops. |
+| Watch a talk | <kbd>X</kbd> | The nearest talk under way in the thinking town (its own talks, and those held where a gathering is), watched from beside it: across the line between them, at a person's height, at least 4.5 m off and far enough for all of them to be in the picture whole. The camera drifts slowly about them. <kbd>X</kbd> again: the next talk. <kbd>Esc</kbd> leaves. From afar, it glides down to them first. |
+| Inspect | click | A click picks the figure as drawn there, its whole height (a person can be 300 px tall in the street), the nearest of those under the pointer. |
+| A clean picture | automatic in a shot; <kbd>Z</kbd> for the panels | In a shot (behind, eyes, a talk) the map's own marks (names, borders, markers) are put away and come back after. In the street the realms' colours and borders fade from the ground. <kbd>Z</kbd> still hides the panels. |
+| Camera paths | photo mode | Path keys keep the heading; paths made before keep facing north. |
+
+### How
+
+- **Heading** (`GlRenderer.heading`): the camera stands back from the ground point the other way to the heading. The
+  camera's up is set each frame in the upright plane through its look. Before, up was fixed to north: right for a
+  camera south of its target, a rolled picture for any other heading.
+- **The street** (`streetness`): above the old closest view nothing changed. Below it the tilt rises from 68° to
+  85°, the look rises to chest height, and the camera is kept above the ground under it. The haze is from about
+  95 m to 430 m (it was 4 view-distances, which down in the street would have hidden all past 30 m). The near
+  plane comes in to 12 cm. What is "in view" is bounded at 500 m (the top of a level view is sky).
+- **Shots** (`behind`, `eyes`, `watchTalk`): a shot takes the camera's place; changing shot, or leaving one, is
+  eased over 1.1 s from where the camera was. The ear is at the camera in a shot (out of one it is as in §5).
+- **Following the body**: following now goes to where the figure is drawn (presence's place for them), not the
+  simulation's tile position, so close up the camera does not drift away from the person on the screen.
+- **Glides** (`glide`): flying to a far place (choosing a town or a person, a director's shot, X from afar) rises
+  over the way and comes down at the end (van Wijk and Nuij's path, ρ = 1.4), in 0.5 to 4 s. The glide has its own
+  clock, at most 1/30 s a frame, so a slow frame (a town's houses being built as the camera comes near) holds the
+  picture still rather than leaping across part of the way. Moving the camera by any other means stops it.
+- **The town is posed whenever the camera is in it.** In a level view, what is "in view" begins a few metres ahead,
+  so a town's middle could be behind the camera and no one in it posed. Found by the test: the talk shot had no one
+  to look at.
+
+### First person and third person
+
+Both are kept, as they do different things. **Third person** shows the person in their world: their walk, who they
+meet, their gestures, the town around them. It is the better way to follow a life, and is what F gives first.
+**First person** shows what they face: whom they talk with, eye to eye. It is weaker as a way to follow. Their own
+body is not seen, their turns are eased so the picture does not jerk with every turn of their head, and when they
+are indoors the camera stays at their door (presence keeps no rooms). The observer's own free camera in the street,
+with no one followed, is first person in effect: it is where one stands.
+
+### Tests
+
+- `tests/observer.test.ts` (7):
+  - headings and figure angles agree;
+  - a drag moves the ground under the pointer at any heading;
+  - the street begins at the old closest view;
+  - the behind shot frames them head to feet;
+  - the eyes shot looks the way they face;
+  - a talk is watched across their line, from the camera's side, all in the picture whole, for 2 and for a ring of 8,
+    at 4:3 and 16:9;
+  - a glide arrives exactly, never goes nearer than its end or back along its way, never moves more than a tenth of
+    a view a step, and rises over a long way.
+- `tools/observer-test.mjs`: the real app, a lived town, the stand-in model so a talk can be held:
+  - the glide from the whole world down to the town, frame by frame;
+  - the rise between two far towns;
+  - the street: the camera's height, the haze, no realm colours;
+  - Q turns, W walks the way it looks;
+  - a click on a figure;
+  - F behind: distance, in the picture, no jumps, over 5 s;
+  - F eyes: height, own figure hidden, looking out not down;
+  - F stops, and the marks come back;
+  - X: both talkers in the picture whole, the distance, the ear at the camera; Esc;
+  - X from the whole world;
+  - the frame rate in the street.
+  - Pictures `o1-street.png` to `o6-from-afar.png`.
+
+### Results
+
+`tools/observer-test.mjs`, seed 42: all passed.
+- **The glide** from the whole world to the town: 2.5 s of its own, 4.4 s on the wall headless (stalls of 0.2 to
+  0.7 s as the town's houses and figures are built). Worst step 0.12 of a view.
+- **Between two towns** 3.2 km apart it rose to 12 px a tile from 2400.
+- **The street:** the camera 1.8 m over the ground, haze to 322 m.
+- **Q and W:** Q turned 76° in a second; W walked 3.7 m in 1.5 s, none of it aside.
+- **A click** on a figure 218 px tall picked it.
+- **Behind:** 5.5 m in every one of 301 frames, in the picture in all, at most 0.01 m of movement in a frame.
+- **Eyes:** 0.14 m from their head, 1.62 m up, their figure hidden.
+- **A talk:** the two 1.2 m apart watched from 4.5 m at 1.70 m, both whole in the picture, heard from the camera.
+- **Frame rate:** 60 frames per second in the street (headless; not the target machine).
+
+Earlier tests still pass: unit 220 of 220; `spatial-test.mjs`, `gatherings-test.mjs`, `presence-test.mjs`.
+
+### What it does not do (yet)
+
+- **Not measured on the target machine.** A level view down a street sees farther than the old tilted one (to the
+  haze, ~430 m), so more trees and land are drawn. 60 fps headless says nothing about Intel integrated graphics.
+- **The slow frames as the camera comes near a town** (0.2 to 0.7 s headless) are the town being built, which was
+  there before. The glide now waits through them rather than jumping, but they are still felt.
+- **No collision.** The free camera in the street walks through houses and people; following and watching keep
+  their distance by their geometry alone, so a wall between camera and person is not avoided.
+- **Indoors is not seen.** Following someone who goes in leaves the camera at their door.
+- **The 2D town view is unchanged**: it has its own camera, without turning or street level.
+- **Talks of the old kind** (in a world without lives) are not watched with X: it needs the thinking town.

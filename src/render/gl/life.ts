@@ -204,6 +204,10 @@ export class Life {
   talkPart?: (id: number) => TalkPart | undefined;
   /** Where each person was drawn this frame (tiles: x, height, z), for sound placed in space. */
   where = new Map<number, [number, number, number]>();
+  /** The way each person drawn faced this frame (the figure's angle: facing (cos a, −sin a)), for the observer. */
+  facing = new Map<number, number>();
+  /** Someone not drawn: the one whose eyes the camera looks through (−1: no one). */
+  hide = -1;
   private shadows: boolean;
   private m4 = new THREE.Matrix4();
   private q = new THREE.Quaternion();
@@ -360,8 +364,8 @@ varying float vSeed;`)
     const walk = this.people.geometry.attributes.aWalk as THREE.InstancedBufferAttribute;
     const close = showPeople && this.nearMax > 0 ? this.closest(people) : new Set<number>();
     let built = 0;
+    this.where.clear(); this.facing.clear(); // no one is where they were last drawn once they are no longer drawn
     if (showPeople) {
-      this.where.clear();
       for (const c of people) {
         if (np >= this.people.instanceMatrix.count) break;
         const P = this.posed.get(c.id);
@@ -369,7 +373,8 @@ varying float vSeed;`)
         const x = P ? P.x : c._rx ?? c.x, y = P ? P.z : c._ry ?? c.y;
         const st = this.stand(x, y);
         const a = P ? P.face : this.face(c.id, c.x - x, c.y - y);
-        this.where.set(c.id, [x, st.y, y]);
+        this.where.set(c.id, [x, st.y, y]); this.facing.set(c.id, a);
+        if (c.id === this.hide) continue; // looked through, not at
         const child = c.prof === 'child';
         const hex = c.disease ? 0x8fcf5a : parseInt(PROF_COLOR[c.prof].slice(1), 16);
         if (st.wet && nb < this.boats.instanceMatrix.count) { this.put(this.boats, nb++, x, st.y, y, a, 1, 0xffffff); }

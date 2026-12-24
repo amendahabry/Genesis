@@ -35,6 +35,7 @@ const UNDO_DEPTH = 4;
 import { ERAS, eraOf } from '../sim/tech';
 import { Renderer, type MapMode, factionColor, PROF_COLOR } from '../render/renderer';
 import { GlRenderer, hideGlCanvas } from '../render/gl/glRenderer';
+import { behind, eyes, watchTalk, headingOfFace, turnToward, forward, EYE_ZOOM, type Shot } from '../render/gl/observer';
 import { chooseEngine, loadGfx, saveGfx, PRESETS, type Gfx } from '../render/gl/quality';
 import { $, esc, toast } from './dom';
 import { graphicsDialog, PhotoMode, SkyClock, savePicture } from './graphics';
@@ -104,6 +105,12 @@ export class App {
   back: Sel[] = [];
   power: PowerId = 'inspect';
   follow = false;
+  /** How someone followed is seen in the 3D map (F again and again): from above, from behind them, through their eyes. */
+  followView: 'map' | 'behind' | 'eyes' = 'map';
+  /** A talk watched from beside it (X), until it ends or the camera is taken elsewhere. */
+  private watching: { key: string; ids: number[]; from: { x: number; y: number }; t0: number; lost: number } | null = null;
+  /** The map's marks (names, borders, markers) as they were before a shot took them away; null outside a shot. */
+  private shotMarks: boolean | null = null;
   feedFilter = 'all';
   feedDirty = true;
   insDirty = true;
@@ -113,7 +120,7 @@ export class App {
   tpsCount = 0;
   tpsTime = performance.now();
   tps = 0;
-  drag: { x: number; y: number; cx: number; cy: number; moved: boolean; button: number } | null = null;
+  drag: { x: number; y: number; cx: number; cy: number; moved: boolean; button: number; h: number } | null = null;
   mouse = { x: 0, y: 0, in: false };
   keys = new Set<string>();
   insHover = false;
@@ -162,9 +169,10 @@ export class App {
       // so a talk brought to the middle of the view is heard close, and pulling back takes the ear up and away.
       listener: () => {
         if (!(this.r instanceof GlRenderer) || !this.r.showCitizens || this.r.cam.zoom < 12) return undefined;
-        const c = this.r.camera, e = c.matrixWorld.elements, t = this.r.looking, k = App.EAR_AT; // the camera looks down its -z, +y up
+        // in a shot (behind someone, through their eyes, beside a talk) the camera is where one stands: the ear is there
+        const c = this.r.camera, e = c.matrixWorld.elements, t = this.r.looking, shot = !!this.r.shot, k = shot ? 1 : App.EAR_AT; // the camera looks down its -z, +y up
         const at = (a: number, b: number) => (a + (b - a) * k) * MPT;
-        return { pos: [at(t.x, c.position.x), at(t.y, c.position.y) + 1.6, at(t.z, c.position.z)], fwd: [-e[8], -e[9], -e[10]], up: [e[4], e[5], e[6]] };
+        return { pos: [at(t.x, c.position.x), at(t.y, c.position.y) + (shot ? 0 : 1.6), at(t.z, c.position.z)], fwd: [-e[8], -e[9], -e[10]], up: [e[4], e[5], e[6]] };
       },
       where: (id) => { const p = (this.r as GlRenderer).life?.where.get(id); return p && [p[0] * MPT, p[1] * MPT, p[2] * MPT]; },
     };
@@ -176,6 +184,90 @@ export class App {
     };
     this.aloud.tick();
   }
+  // ─── the observer: following someone, from behind or through their eyes, and watching a talk ───────────────
+  /** F: following someone from above (the map), then (3D) from behind them, then through their eyes, then not. */
+  cycleFollow() {
+    if (this.sel.kind !== 'citizen') return;
+    const c = this.w.cById.get(this.sel.id), name = c ? esc(c.name) : 'them', gl = this.r instanceof GlRenderer;
+    this.watching = null;
+    if (!this.follow) { this.follow = true; this.followView = 'map'; toast(`Following ${name}${gl ? ' · F again: walk behind them' : ''}`); }
+    else if (gl && this.followView === 'map') { this.followView = 'behind'; toast(`Walking behind ${name} · F again: through their eyes`); }
+    else if (gl && this.followView === 'behind') { this.followView = 'eyes'; toast(`Through ${name}'s eyes · F again: stop`); }
+    else { this.follow = false; this.followView = 'map'; toast('Stopped following'); }
+  }
+
+  /** X: a talk being held in the thinking town, watched and heard from beside it; X again, the next one. */
+  watchNextTalk() {
+    const r = this.r;
+    if (!(r instanceof GlRenderer)) { toast('Talks are watched in the 3D map'); return; }
+    const M = this.w.ext.mind;
+    const talks = r.talksNow();
+    if (!M?.life || !talks.length) { toast('No one is talking in the town just now'); return; }
+    // where each is: as drawn, else where the simulation has them
+    const at = (id: number) => { const p = r.life.where.get(id); if (p) return { x: p[0], y: p[2] }; const c = this.w.cById.get(id); return c ? { x: c._rx ?? c.x, y: c._ry ?? c.y } : undefined; };
+    const mid = (ids: number[]) => { const P = ids.map(at).filter((p): p is { x: number; y: number } => !!p); return P.length ? { x: P.reduce((a, p) => a + p.x, 0) / P.length, y: P.reduce((a, p) => a + p.y, 0) / P.length } : undefined; };
+    const near = talks.map((t) => ({ t, m: mid(t.ids) })).filter((x) => x.m).sort((a, b) => Math.hypot(a.m!.x - r.cam.x, a.m!.y - r.cam.y) - Math.hypot(b.m!.x - r.cam.x, b.m!.y - r.cam.y));
+    if (!near.length) { toast('No one is talking in the town just now'); return; }
+    // the nearest first; X again, the next
+    const i = this.watching ? (near.findIndex((x) => x.t.key === this.watching!.key) + 1) % near.length : 0;
+    const { t, m } = near[i];
+    this.follow = false;
+    this.watching = { key: t.key, ids: t.ids, from: { x: r.camera.position.x, y: r.camera.position.z }, t0: performance.now(), lost: 0 };
+    // from afar the camera glides down to them first; the shot takes over when they are drawn
+    if (!t.ids.some((id) => r.life.where.has(id))) r.flyTo(m!.x, m!.y, 2400);
+    const names = t.ids.map((id) => this.w.cById.get(id)?.name.split(' ')[0]).filter(Boolean);
+    toast(`Listening to ${esc(names.slice(0, 4).join(', '))}${names.length > 4 ? ` and ${names.length - 4} more` : ''} · X: the next talk · Esc: leave`);
+  }
+
+  /** Each frame: the camera of someone followed, or of a talk watched; the shot, and who is not drawn. */
+  private observe(dt: number) {
+    const r = this.r, gl = r instanceof GlRenderer ? r : null;
+    if (!this.follow) this.followView = 'map';
+    let shot: Shot | null = null, key = '', hide = -1;
+    const c = this.follow && this.sel.kind === 'citizen' ? this.w.cById.get(this.sel.id) : undefined;
+    if (c) {
+      // the body as drawn (where presence put them), not where the simulation has them: close up the two differ
+      const at = gl?.life.where.get(c.id), P = gl?.life.posed.get(c.id);
+      const px = at ? at[0] : P ? P.x : gl ? c._rx ?? c.x : c.x, py = at ? at[2] : P ? P.z : gl ? c._ry ?? c.y : c.y;
+      if (!gl || this.followView === 'map') { r.cam.x += (px - r.cam.x) * 0.12; r.cam.y += (py - r.cam.y) * 0.12; }
+      else {
+        r.cam.x = px; r.cam.y = py; r.cam.zoom = EYE_ZOOM; r.flyTarget = null; r.zoomTarget = null;
+        const a = gl.life.facing.get(c.id), want = a === undefined ? gl.heading : headingOfFace(a);
+        gl.headingTo = null;
+        if (this.followView === 'behind') {
+          // the camera comes round behind them slowly, as one walking after them would, not at each turn of their head
+          gl.heading = turnToward(gl.heading, want, 1 - Math.exp(-dt * 1.5));
+          shot = behind({ x: px, y: py }, gl.heading); key = `behind:${c.id}`;
+        } else {
+          gl.heading = turnToward(gl.heading, want, 1 - Math.exp(-dt * 5));
+          const small = c.prof === 'child' ? 0.68 : 1, act = P?.act;
+          const low = act === 'sit' || act === 'eat' || act === 'gaze' || P?.seated ? 1.05 : act === 'kneel' ? 1.15 : 1.62;
+          // a bowed head looks down a little, not at the ground alone: the horizon stays at the top of the picture
+          const pitch = P?.look === 'down' ? -0.2 : P?.look === 'up' ? 0.3 : low < 1.5 ? -0.12 : -0.05;
+          shot = eyes({ x: px, y: py }, gl.heading, low * small, pitch); key = `eyes:${c.id}`; hide = c.id;
+        }
+      }
+    } else if (this.watching && gl) {
+      const W = this.watching, now = performance.now();
+      const talk = gl.talksNow().find((t) => t.key === W.key);
+      if (talk) { W.ids = talk.ids; W.lost = 0; } else if (!W.lost) W.lost = now;
+      const pts = W.ids.map((id) => gl.life.where.get(id)).filter((p): p is [number, number, number] => !!p).map((p) => ({ x: p[0], y: p[2] }));
+      if ((W.lost && now - W.lost > 2500) || (!pts.length && !gl.gliding && now - W.t0 > 6000)) this.watching = null; // over, a little after its last words
+      else if (pts.length && !gl.gliding) {
+        // beside them, drifting slowly about them as a camera on a long take would
+        const drift = Math.sin(((now - W.t0) / 1000) * 0.11) * 0.45;
+        shot = watchTalk(pts, W.from, r.viewW / Math.max(1, r.viewH), 30, drift); key = `talk:${W.key}`;
+        if (shot) { r.cam.x = shot.tx; r.cam.y = shot.ty; r.cam.zoom = EYE_ZOOM; gl.heading = Math.atan2(shot.tx - shot.x, -(shot.ty - shot.y)); gl.headingTo = null; }
+      }
+    }
+    if (!gl) return;
+    gl.setShot(shot, key);
+    gl.life.hide = hide;
+    // in a shot the map's own marks (names, borders, markers) are put away: the town alone, as one standing in it sees it
+    if (shot && this.shotMarks === null && !this.photo?.open) { this.shotMarks = r.drawOverlay; r.drawOverlay = false; }
+    else if (!shot && this.shotMarks !== null) { if (!this.photo?.open) r.drawOverlay = this.shotMarks; this.shotMarks = null; }
+  }
+
   private liveDirty = 0;
   /** The talk the player is holding in their own words. */
   private free?: { id: number; from: number; to: number };
@@ -506,6 +598,9 @@ export class App {
     this.sel = { kind: 'world' };
     this.back = [];
     this.follow = false;
+    this.followView = 'map'; this.watching = null;
+    if (this.shotMarks !== null) { this.r.drawOverlay = this.shotMarks; this.shotMarks = null; }
+    if (this.r instanceof GlRenderer) this.r.resetObserver();
     this.feedDirty = this.insDirty = true;
     this.renderModes();
     if (!this.running) { this.running = true; requestAnimationFrame((t) => this.frame(t)); }
@@ -949,7 +1044,7 @@ export class App {
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     canvas.addEventListener('mousedown', (e) => {
       this.r.stopCamera();
-      this.drag = { x: e.clientX, y: e.clientY, cx: this.r.cam.x, cy: this.r.cam.y, moved: false, button: e.button };
+      this.drag = { x: e.clientX, y: e.clientY, cx: this.r.cam.x, cy: this.r.cam.y, moved: false, button: e.button, h: this.r instanceof GlRenderer ? this.r.heading : 0 };
       // brush powers paint while the button is held: one undo step per stroke
       if (e.button === 0 && BRUSH_POWERS.has(this.power)) {
         const rect = canvas.getBoundingClientRect();
@@ -975,11 +1070,18 @@ export class App {
             this.paintAt(wp.x, wp.y);
           }
         }
-        if (this.drag.moved && pan) {
-          this.r.cam.x = this.drag.cx - dx / this.r.cam.zoom;
-          this.r.cam.y = this.drag.cy - dy / this.r.cam.zoom;
+        const turn = this.r instanceof GlRenderer && this.drag.button === 0 && e.altKey && !this.painting;
+        if (this.drag.moved && turn && this.r instanceof GlRenderer) {
+          // Alt with the left button: turn the view about the middle of it
+          this.r.heading = this.drag.h + dx * 0.006; this.r.headingTo = null;
+          this.drag.x = e.clientX; this.drag.h = this.r.heading; this.drag.cx = this.r.cam.x; this.drag.cy = this.r.cam.y; this.drag.y = e.clientY;
+          this.watching = null;
+        } else if (this.drag.moved && pan) {
+          const m = this.r instanceof GlRenderer ? this.r.dragMove(dx, dy) : { x: -dx / this.r.cam.zoom, y: -dy / this.r.cam.zoom };
+          this.r.cam.x = this.drag.cx + m.x;
+          this.r.cam.y = this.drag.cy + m.y;
           this.r.clampCam();
-          this.follow = false;
+          this.follow = false; this.watching = null;
         }
       }
       this.updateTip();
@@ -1000,6 +1102,7 @@ export class App {
     });
     canvas.addEventListener('wheel', (e) => {
       e.preventDefault();
+      if (this.watching || (this.follow && this.followView !== 'map')) return; // in a shot the wheel does not move the camera out of it
       this.r.smoothZoomAt(this.mouse.x, this.mouse.y, Math.exp(-Math.max(-300, Math.min(300, e.deltaY)) * 0.0018));
     }, { passive: false });
     canvas.addEventListener('mouseleave', () => { $('#maptip').style.display = 'none'; if (this.r) this.r.brush = null; });
@@ -1043,11 +1146,13 @@ export class App {
       else if (k === 'v') { if (this.town?.isOpen) this.closeTown(); else this.openTown(); }
       else if (k === 'escape') {
         if (this.power !== 'inspect') this.setPower('inspect');
+        else if (this.watching) { this.watching = null; return; }
         else if (this.sel.kind !== 'world' || this.follow) this.select({ kind: 'world' });
         else this.openMenu(); // nothing left to cancel: the menu
         this.follow = false;
       }
-      else if (k === 'f' && this.sel.kind === 'citizen') this.follow = !this.follow;
+      else if (k === 'f' && this.sel.kind === 'citizen') this.cycleFollow();
+      else if (k === 'x' && this.gameMode !== 'ruler') this.watchNextTalk();
       else if (this.gameMode === 'mortal' && (k === 'j' || k === 'b' || k === 'n' || k === 'u' || k === 'l')) this.openLife(({ j: 'work', b: 'market', n: 'people', u: 'journey', l: 'story' } as const)[k]);
       else if (this.gameMode === 'mortal' && k === 'enter') this.findPlayer();
       else if (this.gameMode === 'ruler' && REALM_KEYS[k]) this.openRealm(REALM_KEYS[k]);
@@ -1063,7 +1168,7 @@ export class App {
       else if (k === 'h' || k === '?') this.open('help');
       else if (k === '+' || k === '=') this.r.smoothZoomAt(this.r.viewW / 2, this.r.viewH / 2, 1.35);
       else if (k === '-') this.r.smoothZoomAt(this.r.viewW / 2, this.r.viewH / 2, 0.74);
-      else if (k === 'home') this.r.fit();
+      else if (k === 'home') { this.r.fit(); this.watching = null; if (this.r instanceof GlRenderer) this.r.headingTo = 0; }
     });
     window.addEventListener('keyup', (e) => this.keys.delete(e.key.toLowerCase()));
     window.addEventListener('blur', () => this.keys.clear());
@@ -1376,16 +1481,21 @@ export class App {
     } else this.simMs *= 0.9; // paused: the simulation costs nothing
     if (t - this.tpsTime > 1000) { this.tps = Math.round((this.tpsCount * 1000) / (t - this.tpsTime)); this.tpsCount = 0; this.tpsTime = t; }
     // camera keys & follow
-    const pan = 500 / this.r.cam.zoom * dt;
-    if (['a', 'd', 'w', 's', 'arrowleft', 'arrowright', 'arrowup', 'arrowdown'].some((k) => this.keys.has(k))) this.r.flyTarget = null;
-    if (this.keys.has('a') || this.keys.has('arrowleft')) { this.r.cam.x -= pan; this.follow = false; }
-    if (this.keys.has('d') || this.keys.has('arrowright')) { this.r.cam.x += pan; this.follow = false; }
-    if (this.keys.has('w') || this.keys.has('arrowup')) { this.r.cam.y -= pan; this.follow = false; }
-    if (this.keys.has('s') || this.keys.has('arrowdown')) { this.r.cam.y += pan; this.follow = false; }
-    if (this.follow && this.sel.kind === 'citizen') {
-      const c = this.w.cById.get(this.sel.id);
-      if (c) { this.r.cam.x += (c.x - this.r.cam.x) * 0.12; this.r.cam.y += (c.y - this.r.cam.y) * 0.12; }
+    // in the street at a brisk walk (some 2.5 m/s, a tile in 15 s) rather than at the map's pace, which would be a gallop
+    const gl3 = this.r instanceof GlRenderer ? this.r : null;
+    const pan = Math.min(500 / this.r.cam.zoom, gl3?.inStreet ? 2.5 / 36 : Infinity) * dt;
+    const f = forward(gl3?.heading ?? 0), rt = { x: -f.y, y: f.x }; // the way the view looks, and its right
+    const mv = (k1: string, k2: string) => (this.keys.has(k1) || this.keys.has(k2) ? 1 : 0);
+    const ax = mv('d', 'arrowright') - mv('a', 'arrowleft'), ay = mv('w', 'arrowup') - mv('s', 'arrowdown');
+    if (ax || ay) {
+      this.r.flyTarget = null;
+      this.r.cam.x += (rt.x * ax + f.x * ay) * pan; this.r.cam.y += (rt.y * ax + f.y * ay) * pan;
+      this.follow = false; this.watching = null;
     }
+    // Q and E turn the view (not in the director's mode, where E is the reel)
+    const qe = this.gameMode === 'director' ? 0 : mv('e', 'e') - mv('q', 'q');
+    if (gl3 && qe) { gl3.headingTo = null; gl3.heading += qe * 1.3 * dt; this.watching = null; }
+    this.observe(dt);
     this.r.clampCam();
     const r0 = performance.now();
     const hour = this.hour;
