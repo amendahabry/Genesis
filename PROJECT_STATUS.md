@@ -1149,7 +1149,8 @@ Design and measurements: `docs/EMBODIED_WORLD.md`.
   talk was offered promises from its second line, whatever it was about. Promises are now offered only once a talk
   turns to doing something, and no more after one is made; only current promises are told. Measured with the
   model (aw2 → aw3, same town and seed): talks ending on a plan 83% → 61%, on the matter itself 11% → 39%,
-  "my word"/"ten coins" lines 16% → 3%, endings alike another 17% → 0%. Group talks come only from circles and
+  "my word"/"ten coins" lines 16% → 3%, endings alike another 17% → 0%. Against it: lines adding almost nothing 6.1% →
+  10.5%, and talks' main subjects less spread (2.33 → 1.76 bits); questions and ideas spread wider. Group talks come only from circles and
   town meetings; funerals and weddings almost never gather enough thinking people (left for Phase 5). In a
   16-minute model session from a save, both circle meetings became group talks of three; no town meeting fell in it.
 - **Phase 1 (202f236)**: physical presence (`src/sim/presence.ts`): where each thinking person is, at any minute of

@@ -59,11 +59,28 @@ Measured with the model (Qwen3.5-4B on the GTX 1050), the same town, seed and pa
 Talks now often end where the matter stands: "Wind can push a seed. It cannot pull a bone to mend itself."
 / "The rain brings mud that trips the feet." / "The sky is bright, Keia. It does not get tired like the ground."
 Promises are still made where the talk was about work (11 in the hour), and the plans that remain are about the
-work in hand ("I'll have you help me with the plow"). What talk is about held as before (`tools/diversity.ts`):
-21 talks on 21 subjects, a spread of 2.72 bits over questions and 2.60 over ideas. Over the hour: 346 model
-calls, none failed; 62 lines refused as unfounded (23 times the speaker then said something they had grounds
-for); lines adding almost nothing 10.5%; no line repeated. The
-replay without the model gave the same world to the last byte.
+work in hand ("I'll have you help me with the plow").
+
+The other measures, aw2 against aw3 (`tools/diversity.ts`, `tools/mind-live-report.ts`):
+
+| | aw2 | aw3 |
+|---|---|---|
+| Talks / distinct subjects | 21 / 21 | 21 / 21 |
+| Talks mainly about getting by | 43% | 38% |
+| Questions mainly about getting by | 27% | 23% |
+| Ideas mainly about getting by | 37% | 31% |
+| Spread of main subjects: talks / questions / ideas | 2.33 / 2.57 / 2.30 bits | 1.76 / 2.72 / 2.60 bits |
+| How far apart people's minds are (0 alike, 1 nothing shared) | 0.67 | 0.71 |
+| Lines adding almost nothing new | 7 of 114 (6.1%) | 14 of 133 (10.5%) |
+| Lines refused as unfounded | 74 | 62 |
+| Lines close to an earlier one | 1 (0.9%) | 0 |
+| Model calls, failed | 344, 0 | 346, 0 |
+
+Questions and ideas spread wider. Two measures went the wrong way. Talks' main subjects are less spread (most
+of aw3's talks were about getting by, the sky or the land). More lines add almost nothing new: with fewer
+promises to close on, some talks go on restating a point ("The earth will feel lighter with your hand." twice
+over). One hour each is a small sample. If the next hours show the same, a talk that has stopped adding should be
+let end without a plan. The replay without the model gave the same world to the last byte.
 
 ### Group talks with the model
 
