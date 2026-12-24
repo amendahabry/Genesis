@@ -11,6 +11,7 @@
 
 import type { World } from '../sim/world';
 import { CELLS, linksOf, type Figure, type Lot, type TownPlan } from '../sim/townplan';
+import type { Act, Pose } from '../sim/presence';
 import { isWater, Biome, type Profession } from '../sim/types';
 import { eraOf } from '../sim/tech';
 import { BIOME_RGB } from './terrain';
@@ -19,7 +20,7 @@ import { clamp } from '../core/util';
 
 export type TownHit = { kind: 'lot'; id: string } | { kind: 'cit'; id: number } | { kind: 'field'; tile: number } | { kind: 'none' };
 /** Where a person is at an hour of the view's day, and whether they are out of doors. */
-export interface Placed { gx: number; gy: number; out: boolean; walking: boolean }
+export interface Placed { gx: number; gy: number; out: boolean; walking: boolean; act?: Act }
 
 const WALK_SPEED = 9; // cells an hour
 /** How dark it is at an hour: 0 by day, about 0.55 at night. */
@@ -58,6 +59,8 @@ export class TownView {
   sign = new Map<number, string>();
   /** Those out of doors at an hour they would be in: looking at the sky at night, say. */
   outdoors = new Set<number>();
+  /** Where the thinking people are now and what they are doing (src/sim/presence.ts): it takes the place of the rest for them. */
+  poses = new Map<number, Pose>();
   private zFix: number | null = null; // a lot stands level at one height
   private h0 = 0; // ground height at the square
   private glows: { x: number; y: number }[] = [];
@@ -144,6 +147,8 @@ export class TownView {
   }
   /** Where they are now, counting those who have gone to see someone. */
   placeNow(plan: TownPlan, p: Figure, lotById: Map<string, Lot>): Placed | undefined {
+    const q = this.poses.get(p.id);
+    if (q) return { gx: q.x, gy: q.y, out: !q.inside, walking: q.act === 'walk', act: q.act };
     const o = this.beside.get(p.id), host = o === undefined ? undefined : plan.people.find((x) => x.id === o);
     const at = host && p.doing !== 'in the stocks' ? this.placeAt(plan, host, this.hour, lotById) : undefined;
     // several who have gone to one person stand around them, each in their own place
@@ -262,14 +267,15 @@ export class TownView {
     for (const l of plan.lots) items.push({ d: l.gx + l.gy + l.size * 2 - 0.5, draw: () => { this.zFix = this.ground(l.gx + l.size / 2, l.gy + l.size / 2); this.drawLot(l, era, f?.hue ?? 0, time); this.zFix = null; } });
     this.litLots.clear();
     for (const p of plan.people) {
-      const at = this.placeNow(plan, p, lotById);
-      if (at && !at.out && p.home && (p.doing === 'sick at home' || !p.walk || Math.hypot(at.gx - this.spotAt(lotById.get(p.home)!, p.id).gx, at.gy - this.spotAt(lotById.get(p.home)!, p.id).gy) < 0.01)) this.litLots.add(p.home);
+      const at = this.placeNow(plan, p, lotById), q = this.poses.get(p.id);
+      if (q?.inside) this.litLots.add(q.inside);
+      else if (!q && at && !at.out && p.home && (p.doing === 'sick at home' || !p.walk || Math.hypot(at.gx - this.spotAt(lotById.get(p.home)!, p.id).gx, at.gy - this.spotAt(lotById.get(p.home)!, p.id).gy) < 0.01)) this.litLots.add(p.home);
       if (!at || !at.out) continue; // indoors
-      const wob = at.walking ? 0 : Math.sin(time / 900 + p.id) * 0.12;
+      const wob = at.walking || q ? 0 : Math.sin(time / 900 + p.id) * 0.12;
       const gx = at.gx + wob * (p.tile !== undefined ? 1 : 0.5), gy = at.gy;
       const c = w.cById.get(p.id);
       if (!c) continue;
-      items.push({ d: gx + gy, draw: () => this.drawPerson(gx, gy, c.prof, p.id, c.sex, w.ageOf(c), time, at.walking) });
+      items.push({ d: gx + gy, draw: () => this.drawPerson(gx, gy, c.prof, p.id, c.sex, w.ageOf(c), time, at.walking, at.act) });
     }
     items.sort((a, b) => a.d - b.d);
     // name a building when it is pointed at (or always, close up)
@@ -513,10 +519,11 @@ export class TownView {
     }
   }
 
-  private drawPerson(gx: number, gy: number, prof: Profession, id: number, sex: 0 | 1, age: number, time: number, walking = false) {
+  private drawPerson(gx: number, gy: number, prof: Profession, id: number, sex: 0 | 1, age: number, time: number, walking = false, act?: Act) {
     const ctx = this.ctx;
     const p = this.iso(gx, gy);
-    const k = clamp(age / 16, 0.55, 1);
+    // seated, kneeling or eating: lower to the ground
+    const k = clamp(age / 16, 0.55, 1) * (act === 'sit' || act === 'kneel' || act === 'eat' || act === 'gaze' ? 0.72 : 1);
     const r = Math.max(2, this.cell * 0.075) * k;
     const bob = Math.abs(Math.sin(time / (walking ? 120 : 260) + id)) * r * (walking ? 0.45 : 0.25);
     ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.beginPath(); ctx.ellipse(p.x, p.y, r * 1.1, r * 0.45, 0, 0, Math.PI * 2); ctx.fill();

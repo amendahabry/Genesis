@@ -4,7 +4,8 @@ import { PROF_LABEL } from '../sim/world';
 import { townPlan, type TownPlan, type Lot } from '../sim/townplan';
 import { BUILDINGS } from '../sim/economy';
 import { ESTATES } from '../sim/persona';
-import { BIOME_NAMES, SEASONS, type Citizen } from '../sim/types';
+import { BIOME_NAMES, SEASONS, type Citizen, type Settlement } from '../sim/types';
+import { posesAt, presenceDay, talksAt, type PresenceDay } from '../sim/presence';
 import { TownView, hourName, type TownHit } from '../render/townview';
 import { esc, citLink, facLink, portrait } from './dom';
 import { fmt } from '../core/util';
@@ -119,8 +120,20 @@ export class TownOverlay {
     if (this.lived !== undefined && !this.hoursHeld) this.view.hour = this.lived;
     else if (!this.hoursHeld && this.lastTime >= 0) this.view.hour = (this.view.hour + (Math.min(250, time - this.lastTime) / 1000) * (24 / TownOverlay.DAY_SECONDS)) % 24;
     this.lastTime = time;
+    this.present(s);
     this.renderClock();
     this.view.draw(this.plan!, time);
+  }
+
+  /** Where the town's thinking people are at the view's hour: rebuilt each day, and when a talk begins or ends. */
+  private presence: PresenceDay | null = null;
+  private presenceKey = '';
+  private present(s: Settlement) {
+    const M = this.w.ext.mind;
+    if (!M?.life || M.set !== s.id || !this.plan) { this.view.poses.clear(); this.presence = null; return; }
+    const talks = talksAt(this.w, s.id, this.view.hour), key = `${this.plan.tick}:${talks.map((t) => `${t.conv}/${t.ids.join('.')}`).join(',')}`;
+    if (key !== this.presenceKey || !this.presence) { this.presence = presenceDay(this.w, this.plan, talks); this.presenceKey = key; }
+    this.view.poses = posesAt(this.presence, this.view.hour);
   }
 
   private renderClock() {
