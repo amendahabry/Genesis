@@ -814,3 +814,7 @@ body.photo-mode #speech, body.title-open #speech, body.town-open #speech, body.g
 .src-badge.rules { background: rgba(160, 160, 160, 0.2); }
 .tag { font-size: 10px; padding: 0 5px; border-radius: 6px; background: rgba(201, 164, 92, 0.2); }
 .chip.on { background: rgba(201, 164, 92, 0.35); }
+
+/* subtitles for voices (ui/voices.ts) */
+.voice-sub { position: fixed; left: 50%; bottom: 72px; transform: translateX(-50%); max-width: min(760px, 86vw); padding: 6px 14px; border-radius: 8px; background: rgba(12, 14, 20, 0.72); color: #f3eee2; font-size: 17px; line-height: 1.35; text-align: center; pointer-events: none; z-index: 60; text-shadow: 0 1px 2px #000; }
+.voice-sub b { color: #e9c77b; font-weight: 600; }

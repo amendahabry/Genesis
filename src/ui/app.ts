@@ -50,7 +50,8 @@ import { submit, type Applied } from '../sim/mind/record';
 import { Muse } from '../ai/muse';
 import { BUDGET, MindService } from '../ai/service';
 import { Cognition, LIVE_BUDGET } from '../ai/cognition';
-import { Aloud, hourOf } from './lives';
+import { hourOf } from './lives';
+import { Voices } from './voices';
 import { slotAt } from '../sim/mind/life';
 import { speakerFor } from '../sim/mind/player';
 import { OpenAICompatible, cleanUrl, isLocal } from '../ai/provider';
@@ -145,7 +146,7 @@ export class App {
   private museKey = '';
   /** People thinking for themselves through the model, in worlds lived day by day. */
   cog?: Cognition;
-  aloud = new Aloud();
+  aloud = new Voices();
   private liveDirty = 0;
   /** The talk the player is holding in their own words. */
   private free?: { id: number; from: number; to: number };
@@ -243,6 +244,9 @@ export class App {
     if (this.r) this.r.instant = s.reduceMotion;
     if (this.speech) { this.speech.enabled = s.minds; }
     this.aloud.enabled = s.speak;
+    this.aloud.local = s.localVoices; this.aloud.subtitles = s.subtitles;
+    if (this.aloud.url !== s.voiceUrl) { this.aloud.url = s.voiceUrl; this.aloud.up = undefined; }
+    if (s.speak && s.localVoices) void this.aloud.check(true);
     if (!s.speak) this.aloud.stop();
     this.wakeMuse();
     const lp = document.getElementById('ly-pause') as HTMLInputElement | null;
@@ -820,7 +824,7 @@ export class App {
     // entity links anywhere
     document.addEventListener('click', (e) => {
       const ar = (e.target as HTMLElement).closest('[data-archive]') as HTMLElement | null;
-      if (ar && this.w) { archiveDialog({ w: this.w, ask: (id) => this.openTalk(id) }, ar.dataset.archive as ArchiveTab); return; }
+      if (ar && this.w) { archiveDialog({ w: this.w, ask: (id) => this.openTalk(id), voices: this.aloud }, ar.dataset.archive as ArchiveTab); return; }
       const mt = (e.target as HTMLElement).closest('[data-conv],[data-idea],[data-mcit],[data-mfeed],[data-mtab]') as HTMLElement | null;
       if (mt && this.w && !(e.target as HTMLElement).closest('[data-cit]')) {
         const d = mt.dataset;

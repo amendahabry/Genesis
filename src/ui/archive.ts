@@ -25,7 +25,7 @@ import { citLink, esc, portrait } from './dom';
 
 export type ArchiveTab = 'thoughts' | 'talks' | 'questions' | 'ideas' | 'library' | 'circles' | 'people';
 const TABS: [ArchiveTab, string][] = [['thoughts', '💭 Thoughts'], ['talks', '💬 Talks'], ['questions', '❓ Questions'], ['ideas', '💡 Ideas'], ['library', '📜 Works'], ['circles', '⭕ Circles'], ['people', '🧑 People']];
-export interface ArchiveHost { w: World; ask: (id: number) => void }
+export interface ArchiveHost { w: World; ask: (id: number) => void; /** each person's own voice, when the local voice server runs */ voices?: { replay(w: World, v: Conversation): void; usable(): Promise<boolean>; stop(): void } }
 
 const when = (w: World, t: number) => { const d = w.tick - t; return d < 1 ? 'today' : d < 2 ? 'yesterday' : d < 30 ? `${d} days ago` : `Year ${Math.floor(t / DAYS_PER_YEAR) + 1}, ${['spring', 'summer', 'autumn', 'winter'][Math.floor((t % DAYS_PER_YEAR) / 30)]}`; };
 const who = (w: World, id: number) => (w.cById.has(id) || w.archive.has(id) ? citLink(w, id, nameOf(w, id)) : esc(nameOf(w, id)));
@@ -153,11 +153,11 @@ export function archiveDialog(h: ArchiveHost, tab: ArchiveTab = 'thoughts') {
     if (x.dataset.atab) { st.tab = x.dataset.atab as ArchiveTab; body.scrollTop = 0; }
     else if (x.dataset.akind !== undefined) st.kind = x.dataset.akind;
     else if (x.dataset.aask) { h.ask(+x.dataset.aask); return; }
-    else if (x.dataset.speak) { const v = h.w.ext.mind?.convs.find((y) => y.id === +x.dataset.speak!); if (v) speak(h.w, v); return; }
+    else if (x.dataset.speak) { const v = h.w.ext.mind?.convs.find((y) => y.id === +x.dataset.speak!); if (v) void (async () => { if (h.voices && (await h.voices.usable())) h.voices.replay(h.w, v); else speak(h.w, v); })(); return; }
     draw();
   });
   m.addEventListener('change', (e) => { const s = (e.target as HTMLElement).closest('[data-aperson]') as HTMLSelectElement | null; if (s) { st.person = +s.value; draw(); } });
   qi.addEventListener('input', () => { st.q = qi.value.trim(); draw(); });
   draw();
-  const tick = window.setInterval(() => { if (!document.body.contains(m)) { window.clearInterval(tick); window.speechSynthesis?.cancel(); return; } draw(); }, 2000);
+  const tick = window.setInterval(() => { if (!document.body.contains(m)) { window.clearInterval(tick); window.speechSynthesis?.cancel(); h.voices?.stop(); return; } draw(); }, 2000);
 }

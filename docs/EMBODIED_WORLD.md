@@ -8,7 +8,7 @@ The rules of the earlier stages hold. The simulation stays authoritative and det
 person is derived from what the simulation holds about them. Nothing here writes to the world, so saves, replays
 and the course of the world are unchanged. A model only proposes words, as before.
 
-Status: Phase 0 done. Phase 1 (physical presence) has its core and a first view; see §2. Phase 2 (character representation) has its characters, gallery and close-up drawing in the 3D town; see §3.
+Status: Phase 0 done. Phase 1 (physical presence) has its core and a first view; see §2. Phase 2 (character representation) has its characters, gallery and close-up drawing in the 3D town; see §3. Phase 3 (individual voices) has its engines compared, a voice for each person and a local voice server; see §4.
 
 ## 0. The foundation
 
@@ -320,3 +320,157 @@ display's limit, with 23 people on the Intel UHD 630.
 - **Close up, the figures are still simple**: no fingers, cloth that does not move, hair as one shell. They are
   meant to be watched at the distance of a street, not a portrait.
 - **Expressions** beyond speaking (smiles, grief, anger) are not yet shown.
+
+## 4. Individual voices
+
+### What was looked at
+
+Hardware: an Intel i7-8750H (6 cores, 12 threads), 32 GB of memory, and the GTX 1050. The GTX 1050 belongs to the
+language model and crashed Windows under CUDA earlier on this machine (see `D:\ai-tools\arabic-tts`), so every
+voice engine here runs on the CPU only.
+
+| Engine | Kind | Voices | Its licence | Its voices' licence |
+|---|---|---|---|---|
+| **Kokoro-82M** (hexgrad), PyTorch | StyleTTS2-like, 82 M parameters | 28 English (American and British), graded A to F by its author | Apache-2.0 | Apache-2.0 (in the same repository) |
+| **Kokoro-82M ONNX** (onnx-community export) | the same model for ONNX Runtime, full and 8-bit | the same | Apache-2.0 | the same |
+| **Piper** (`piper-tts` 1.9.2) | VITS, very light | one per voice file; `libritts_r` holds 904 speakers | GPL-3.0-or-later | each voice its own, see below |
+| Browser speech (`speechSynthesis`) | the voices of the operating system | Windows: a few | the browser's and the operating system's | the operating system's |
+
+**Piper's voices show why a voice's licence must be read, not assumed.** The model cards, as downloaded:
+- `en_US-libritts_r-medium`: LibriTTS-R, CC BY 4.0 (attribution);
+- `en_GB-northern_english_male-medium`: CC BY-SA 4.0;
+- `en_GB-alan-medium`: "All rights reserved", **not licensed for commercial use**;
+- `en_US-ryan-high`: CC BY-NC-SA 4.0, **non-commercial**;
+- `en_US-amy-medium` and `en_GB-jenny_dioco-medium`: "see URL", not settled here.
+
+**The software around the models:**
+- `kokoro` and `misaki` (Kokoro's text front end): Apache-2.0;
+- `onnxruntime` and `faster-whisper`: MIT;
+- `torch`: BSD-3-Clause;
+- `spacy` and `en_core_web_sm`: MIT;
+- `phonemizer-fork` and the espeak-ng library that `espeakng-loader` brings: GPL-3.0;
+- `scipy`: BSD.
+
+The GPL parts (espeak-ng, phonemizer, Piper) run only inside the separate local voice server. They are not part of
+GENESIS and are not shipped with it: GENESIS talks to the server over HTTP on this computer. Anyone distributing a
+voice server would have to meet those licences themselves.
+
+Nothing here is a paid service, and nothing is sent off the computer.
+
+### The benchmark (`tools/voice/bench.py`)
+
+The test set was 24 lines from the aw3 hour, chosen across the range of lengths (3 to 40 words, about 1 to 9 s of
+speech). The engines ran on 4 CPU threads, one line at a time, with the language model not running. Intelligibility
+was measured by Whisper small.en (int8, on the CPU), which transcribed each clip; the word error rate is over
+ordinary words, because names are not in any recognizer's vocabulary.
+
+| Engine | Voice | Wait for the audio of a line (median / longest) | Speed | CPU seconds per second of speech | Word error |
+|---|---|---|---|---|---|
+| Kokoro, PyTorch | af_heart | 2968 / 5338 ms | 1.6× real time | 2.26 | 3.6% |
+| Kokoro, PyTorch | am_michael | 3178 / 5797 ms | 1.7× | 2.22 | 4.4% |
+| Kokoro, ONNX 8-bit | af_heart | 2053 / 3592 ms | 2.2× | 1.74 | 3.6% |
+| Kokoro, ONNX 8-bit | am_michael | 2397 / 4194 ms | 2.3× | 1.73 | 4.4% |
+| Kokoro, ONNX 8-bit | bf_emma | 2223 / 3495 ms | 2.3× | 1.73 | 3.6% |
+| Kokoro, ONNX 8-bit | bm_george | 2393 / 4107 ms | 2.3× | 1.72 | 4.4% |
+| Kokoro, ONNX full | af_heart | 2052 / 3666 ms | 2.2× | 1.74 | 3.6% |
+| Kokoro, ONNX full | am_michael | 2351 / 4240 ms | 2.2× | 1.77 | 4.0% |
+| Piper | libritts_r #12 | 68 / 1387 ms | 15× | 0.37 | 4.8% |
+| Piper | libritts_r #400 | 63 / 141 ms | 21× | 0.36 | 4.4% |
+| Piper | northern_english_male | 91 / 186 ms | 21× | 0.34 | 8.9% |
+
+What the numbers say:
+- **Intelligibility is alike**, 3.6–4.8% word error, except the northern voice at 8.9%. Some of Kokoro's errors are
+  names read as English words: "Da" as "duh", fixed since (see names below).
+- **Speed is where they differ.** Piper is ten times faster and uses a fifth of the CPU. Kokoro makes a line in about
+  half the time it takes to say it, so a line is ready before the one before it ends, provided lines are asked for
+  ahead. At 1.7 cores while speaking, it is a real load on a CPU that also runs the simulation and feeds the
+  integrated graphics.
+- **The 8-bit ONNX model is no faster than the full one on this CPU.** It is used because its file is a quarter of
+  the size (92 against 326 MB) and it sounds the same by this measure.
+
+**Naturalness was not measured by ear in this session.** Kokoro is widely judged far more natural than Piper's
+medium voices, and its author's grades rank its voices. Still, that is for the listener to confirm:
+`test-output/voice-bench/listen.html` plays every line in every voice side by side.
+
+**Choice:** Kokoro-82M through ONNX Runtime, 8-bit, is the default voice server. It is natural to the extent its
+reputation holds, and it is Apache-licensed throughout, voices included. Its cost is acceptable because lines are
+made ahead and cached. Piper is the fallback candidate for weaker machines: it is fast and libritts_r is CC BY.
+It is not wired in yet, because its 904 speakers are not labelled by sex or age, so a voice could not be matched
+to a person.
+
+### Each person's voice (`src/sim/voice.ts`)
+
+`voiceOf(w, c, atAge?)` is pure, like `appearanceOf`: the same person sounds the same in every session and after a
+save and load, and asking writes nothing.
+- **Timbre**: a weighted blend of two of the engine's voices of their sex, chosen from those graded C or better
+  (10 women's, 5 men's), with weights of their own, kept for life. In a test town, 137 adults have 137 different
+  voices and 132 different blends of timbre. The engine's stock voices are 28, of which 15 are graded C or better.
+- **Accent**: one of the engine's two English accents, the same for everyone of a realm.
+- **Age**: a child's pitch is up to about 4.5 semitones higher and their pace quicker; a boy's voice falls through his
+  teens; the old are a little lower and slower. Pitch is moved by resampling, with the pace adjusted so that the
+  length comes out as asked.
+- **Pace**: from temperament. The hot-tempered and charming are quicker, the devout and simple slower; illness
+  slows speech.
+- **Emotional delivery**: Kokoro has no control for emotion, so delivery is carried by pace, pitch and pauses.
+  - How a line is meant (its act in the talk): a doubt is slower, lower and comes after a pause to think; a
+    disagreement is quicker; agreement comes readily.
+  - The speaker's strongest feeling, when strong: grief is slower and lower; fear and joy quicker and higher.
+  - The engine itself reads punctuation (? ! , .) as intonation and rhythm.
+
+### Names
+
+Invented names must sound the same every time.
+- **One pronunciation per name.** The first time a name is met, the server writes its sounds to `names.json` in its
+  data folder. From then on that name is always read with those sounds, in any sentence, whatever a later front end
+  would say. A name can be corrected there by hand.
+- **Names are read by spelling rules.** The front end's dictionary would read "Da" as "duh", so names are always
+  given espeak-ng's reading of their spelling instead: "Da" is "dah", "Teso" is "TEE-so", "Keia" is "KAY-uh".
+  Only words that are names of people or places in the world are treated this way.
+- **What is not settled.** Some readings are an English speaker's guess at a foreign spelling ("Ri" as "rye"). The
+  world's language generator (`Language` in `sim/types.ts`) does not say how its vowels sound, so there is no
+  truer reading to give yet.
+
+### Speaking in the game (`src/ui/voices.ts`, `tools/voice/server.py`)
+
+- **Asynchronous**: a line is asked of the server when it is next or the one after. Each is made while the one before
+  plays, and nothing in the world waits for speech.
+- **Natural timing**: a pause before each line, set by how it is meant. It is longer before the answer to a question,
+  a doubt or a disagreement, and varies a little.
+- **Not overwhelming**: one voice at a time, never more than three lines behind. Older lines are dropped before they
+  are made.
+- **Cached**: lines are kept on the server's disk (keyed by engine, model revision, voice, accent, pace, pitch, text
+  and the sounds of the names in it) and decoded in the page. A talk heard again costs nothing.
+- **Subtitles**, optional: the speaker's name and the words while they are spoken.
+- **Settings**: "Read talks aloud" as before, plus "Each person's own voice", the voice server's address (it must be
+  on this computer, or the setting is refused), and "Subtitles". The archive's 🔊 plays a whole talk in its people's
+  own voices when the server runs.
+- **Fallback**: without the server, the browser's own voices, as before.
+- **The server**: it listens on 127.0.0.1 and answers only pages from this computer. It takes 735 MB of memory and
+  about 14 s to start, and it makes one line at a time on 4 threads. Run it with
+  `D:/ai-tools/genesis-voice/.venv/Scripts/python.exe tools/voice/server.py`. The environment is set up as in
+  `tools/voice/README.md`.
+
+Measured in the real app (`tools/voices-test.mjs`, Kokoro ONNX 8-bit):
+- a three-line talk was spoken in order, with subtitles;
+- each line started within 15 ms of the end of its pause, so none waited for synthesis;
+- heard again, every line came from the cache;
+- a burst of ten lines left seven unsaid rather than falling behind;
+- with no server, the line went to the browser's voices.
+
+### Tests
+
+- `tests/voice.test.ts`: a voice is stable and read-only, and the same after a save and load. Voices differ from
+  person to person and use only voices of the right sex. A realm shares an accent, and timbre is kept for life. Age
+  is heard: children high and quick, a boy's voice breaking, the old lower and slower. Delivery follows how a line is
+  meant and what the speaker feels. Quotation marks and the like are removed before speaking.
+- `tools/voices-test.mjs`: the in-app run above.
+- `tools/voice/bench.py`: the benchmark and its listening page.
+
+### What it does not do (yet)
+
+- **No positional sound.** Voices are not placed in space: they are as loud wherever the observer is. The hook is
+  there (`gainFor`); Phase 4 places them.
+- **Not checked with the language model running.** The voice server and the language model have not been run
+  together. Both share the CPU, and the model also uses it in part, so their effect on each other is not yet measured.
+- **No laughter, sighs or whispers.** Kokoro does not make them.
+- **No Piper option**, for the reason above.

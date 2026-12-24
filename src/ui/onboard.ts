@@ -163,7 +163,10 @@ export function settingsDialog(s: Settings, onChange: (s: Settings) => void, ext
     </section>
     <section class="st-wide"><h4>Minds</h4>
       ${chk('minds', 'Speech above the map', 'what people say, when you are close enough to hear it')}
-      ${chk('speak', 'Read talks aloud', 'the talk you are watching, with the voices already on this computer; nothing is sent anywhere')}
+      ${chk('speak', 'Read talks aloud', 'the talk you are watching; nothing is sent anywhere but this computer')}
+      ${chk('localVoices', 'Each person’s own voice', 'from the local voice server (tools/voice/server.py) when it runs; otherwise the browser’s voices')}
+      <label class="st-row"><span><b>Voice server</b><em class="small muted">on this computer only</em></span><input type="text" data-st="voiceUrl" value="${esc(s.voiceUrl)}" spellcheck="false"></label>
+      ${chk('subtitles', 'Subtitles', 'the words being spoken, with the speaker’s name')}
       <label class="st-row"><span><b>A day at the live pace</b><em class="small muted">the 🕯️ speed, for worlds where people live day by day; a slower model needs longer days</em></span><select data-st="liveDay">${[[60, '1 minute'], [120, '2 minutes'], [240, '4 minutes'], [480, '8 minutes']].map(([v, l]) => `<option value="${v}" ${s.liveDay === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
       ${chk('llm', 'Language model (optional)', 'lets people think, ask and talk beyond the written catalogue; without one, the simulation uses its own words')}
       <label class="st-row"><span><b>Address</b><em class="small muted">llama.cpp, Ollama, LM Studio or anything that speaks their chat format</em></span><input type="text" data-st="llmUrl" value="${esc(s.llmUrl)}" spellcheck="false"></label>
@@ -179,7 +182,7 @@ export function settingsDialog(s: Settings, onChange: (s: Settings) => void, ext
     const next = { ...s } as Record<string, unknown>;
     if (el instanceof HTMLInputElement && el.type === 'checkbox') next[k] = el.checked;
     else if (el instanceof HTMLInputElement && el.type === 'range') { next[k] = +el.value / 100; (el.nextElementSibling as HTMLOutputElement).value = `${el.value}%`; }
-    else if (el instanceof HTMLInputElement && el.type === 'text') { const v = k === 'llmUrl' ? cleanUrl(el.value) : el.value.trim(); if (v === undefined) return; next[k] = v; if (k === 'llmUrl') (m.querySelector('#st-far') as HTMLElement).hidden = isLocal(v); }
+    else if (el instanceof HTMLInputElement && el.type === 'text') { const v = k === 'llmUrl' ? cleanUrl(el.value) : k === 'voiceUrl' ? ((u) => (u && isLocal(u) ? u : undefined))(cleanUrl(el.value)) : el.value.trim(); if (v === undefined) return; next[k] = v; if (k === 'llmUrl') (m.querySelector('#st-far') as HTMLElement).hidden = isLocal(v); }
     else next[k] = +el.value;
     s = next as unknown as Settings;
     onChange(s);

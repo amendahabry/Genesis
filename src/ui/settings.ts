@@ -15,10 +15,15 @@ export interface Settings {
   llmUrl: string; llmModel: string;
   liveDay: number; // seconds one day takes at the live pace
   speak: boolean; // read watched talks aloud, with this computer's own voices
+  localVoices: boolean; // each person's own voice from the local voice server (tools/voice/server.py), when it runs
+  voiceUrl: string; // where that server is (on this computer only)
+  subtitles: boolean; // show the words being spoken
   guided: string[]; // modes whose first steps were done or hidden
 }
 
-import { DEFAULT_URL, cleanUrl } from '../ai/provider';
+import { DEFAULT_URL, cleanUrl, isLocal } from '../ai/provider';
+
+export const DEFAULT_VOICE_URL = 'http://127.0.0.1:8140';
 
 const KEY = 'genesis.settings.v1';
 export const LIVE_DAYS = [60, 120, 240, 480];
@@ -28,7 +33,7 @@ export function defaults(): Settings {
   const reduce = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
   return {
     volume: 0.6, music: true, musicVol: 0.5, sfx: true, sfxVol: 0.7,
-    reduceMotion: reduce, autosaveMin: 3, eventToasts: true, pauseOnWar: false, startSpeed: 2, askMode: true, toured: false, minds: true, llm: false, llmUrl: DEFAULT_URL, llmModel: '', liveDay: 120, speak: false, guided: [],
+    reduceMotion: reduce, autosaveMin: 3, eventToasts: true, pauseOnWar: false, startSpeed: 2, askMode: true, toured: false, minds: true, llm: false, llmUrl: DEFAULT_URL, llmModel: '', liveDay: 120, speak: false, localVoices: true, voiceUrl: DEFAULT_VOICE_URL, subtitles: true, guided: [],
   };
 }
 
@@ -39,10 +44,11 @@ export function sanitize(raw: unknown, base: Settings = defaults()): Settings {
   const r = raw as Record<string, unknown>;
   const num = (k: 'volume' | 'musicVol' | 'sfxVol') => { const v = r[k]; if (typeof v === 'number' && Number.isFinite(v)) out[k] = Math.min(1, Math.max(0, v)); };
   num('volume'); num('musicVol'); num('sfxVol');
-  for (const k of ['music', 'sfx', 'reduceMotion', 'eventToasts', 'pauseOnWar', 'askMode', 'toured', 'minds', 'llm', 'speak'] as const) if (typeof r[k] === 'boolean') out[k] = r[k] as boolean;
+  for (const k of ['music', 'sfx', 'reduceMotion', 'eventToasts', 'pauseOnWar', 'askMode', 'toured', 'minds', 'llm', 'speak', 'localVoices', 'subtitles'] as const) if (typeof r[k] === 'boolean') out[k] = r[k] as boolean;
   if (typeof r.autosaveMin === 'number' && AUTOSAVE_CHOICES.includes(r.autosaveMin)) out.autosaveMin = r.autosaveMin;
   if (Array.isArray(r.guided)) out.guided = [...new Set(r.guided.filter((m): m is string => m === 'mortal' || m === 'ruler' || m === 'director'))];
   if (typeof r.llmUrl === 'string') out.llmUrl = cleanUrl(r.llmUrl) ?? base.llmUrl;
+  if (typeof r.voiceUrl === 'string') { const u = cleanUrl(r.voiceUrl); out.voiceUrl = u && isLocal(u) ? u : base.voiceUrl; }
   if (typeof r.llmModel === 'string') out.llmModel = r.llmModel.trim().slice(0, 120);
   if (typeof r.liveDay === 'number' && LIVE_DAYS.includes(r.liveDay)) out.liveDay = r.liveDay;
   if (typeof r.startSpeed === 'number' && [1, 2, 3].includes(r.startSpeed)) out.startSpeed = r.startSpeed;
