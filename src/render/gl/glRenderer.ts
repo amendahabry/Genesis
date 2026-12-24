@@ -12,7 +12,8 @@ import { Renderer } from '../renderer';
 import type { World } from '../../sim/world';
 import { DAYS_PER_YEAR, type Citizen } from '../../sim/types';
 import { CELLS } from '../../sim/townplan';
-import { TownPresence } from '../../sim/presence';
+import { TownPresence, propsAt } from '../../sim/presence';
+import { Props } from './props';
 import { Elevation } from './elevation';
 import { TerrainMesh } from './terrainMesh';
 import { terrainMaterial, waterMaterial, riverMaterial, TERRAIN_FLAGS } from './shaders';
@@ -263,6 +264,8 @@ export class GlRenderer extends Renderer {
     this.scene.add(this.towns.group);
     this.life = new Life(w, this.el, this.uniforms, this.gfx.shadows);
     this.scene.add(this.life.group);
+    this.props = new Props(this.gfx.shadows);
+    this.scene.add(this.props.group);
     this.life.nearMax = this.gfx.figures;
     this.objects3d = true;
     this.people3dFrom = 12;
@@ -752,18 +755,23 @@ export class GlRenderer extends Renderer {
   }
 
   /** Sets the picture's clock (screenshots and the time-of-day control). */
+  /** What the town's gatherings bring to their places (src/render/gl/props.ts). */
+  props!: Props;
   /** The thinking town of a world lived day by day: its people where presence puts them at the picture's hour. */
   private presence3d = new TownPresence();
   private posePeople(show: boolean, vb: { x0: number; y0: number; x1: number; y1: number }): Citizen[] {
     const L = this.life, M = this.w.ext.mind;
     L.posed.clear();
     const s = show && M?.life ? this.w.sById.get(M.set) : undefined;
-    if (!s || s.x < vb.x0 - 4 || s.x > vb.x1 + 4 || s.y < vb.y0 - 4 || s.y > vb.y1 + 4) return [];
+    if (!s || s.x < vb.x0 - 4 || s.x > vb.x1 + 4 || s.y < vb.y0 - 4 || s.y > vb.y1 + 4) { this.props.update([], 0); return []; }
     const P = this.presence3d.poses(this.w, s, this.hour), plan = this.presence3d.plan!;
+    // what the gatherings bring: a grave, a fire
+    this.props.update(propsAt(this.presence3d.day!, this.hour).map((p) => { const x = plan.cx + p.x / CELLS, z = plan.cy + p.y / CELLS; return { k: p.k, key: p.key, x, z, y: this.el.at(x, z) }; }), performance.now() / 1000);
     const on = new Set(this.onScreen.map((c) => c.id)), extra: Citizen[] = [];
     for (const p of P.values()) {
       // plan cells to tiles as the village builds them (village.ts); the grid's angle to the figures' (face = -angle)
-      L.posed.set(p.id, { x: plan.cx + p.x / CELLS, z: plan.cy + p.y / CELLS, face: -p.face, act: p.act, inside: !!p.inside, look: p.look });
+      // a circle sits on the ground round its fire, a household round its meal: no stools carried out
+      L.posed.set(p.id, { x: plan.cx + p.x / CELLS, z: plan.cy + p.y / CELLS, face: -p.face, act: p.act, inside: !!p.inside, look: p.look, talking: p.talking, seated: p.form === 'circle' || p.form === 'meal' ? 'ground' : undefined });
       if (!on.has(p.id)) { const c = this.w.cById.get(p.id); if (c) extra.push(c); }
     }
     return extra;

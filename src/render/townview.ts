@@ -11,7 +11,7 @@
 
 import type { World } from '../sim/world';
 import { CELLS, linksOf, type Figure, type Lot, type TownPlan } from '../sim/townplan';
-import type { Act, Pose } from '../sim/presence';
+import type { Act, Pose, Prop } from '../sim/presence';
 import { isWater, Biome, type Profession } from '../sim/types';
 import { eraOf } from '../sim/tech';
 import { BIOME_RGB } from './terrain';
@@ -61,6 +61,8 @@ export class TownView {
   outdoors = new Set<number>();
   /** Where the thinking people are now and what they are doing (src/sim/presence.ts): it takes the place of the rest for them. */
   poses = new Map<number, Pose>();
+  /** What the town's gatherings bring to their places now: a grave, a fire (presence's propsAt). */
+  props: Prop[] = [];
   private zFix: number | null = null; // a lot stands level at one height
   private h0 = 0; // ground height at the square
   private glows: { x: number; y: number }[] = [];
@@ -77,6 +79,24 @@ export class TownView {
 
   get cell() { return 34 * this.zoom; }
   /** Screen position of a cell-grid point (gx, gy can be fractional), lifted to the ground's height there. */
+  /** A grave (a mound of earth, a stone at its head) or a fire (stones round a flame), at a gathering's place. */
+  private drawProp(pr: Prop, time: number) {
+    // a metre on screen, made larger as the people are (a figure here is about three times life size)
+    const ctx = this.ctx, p = this.iso(pr.x, pr.y), k = (this.cell / 12) * 2.5;
+    ctx.save();
+    if (pr.k === 'grave') {
+      ctx.fillStyle = '#5a4130'; ctx.beginPath(); ctx.ellipse(p.x, p.y, 1.1 * k, 0.55 * k, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#8b8680'; ctx.fillRect(p.x - 1.3 * k, p.y - 0.9 * k, 0.4 * k, 0.8 * k);
+    } else {
+      ctx.fillStyle = '#7d7770';
+      for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2; ctx.beginPath(); ctx.arc(p.x + Math.cos(a) * 0.5 * k, p.y + Math.sin(a) * 0.25 * k, 0.12 * k, 0, Math.PI * 2); ctx.fill(); }
+      const f = 1 + Math.sin(time / 90 + pr.x) * 0.15, g = ctx.createRadialGradient(p.x, p.y - 0.3 * k, 0, p.x, p.y - 0.3 * k, 1.6 * k * f);
+      g.addColorStop(0, 'rgba(255,230,150,0.95)'); g.addColorStop(0.35, 'rgba(255,150,50,0.6)'); g.addColorStop(1, 'rgba(255,120,30,0)');
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(p.x, p.y - 0.3 * k, 1.6 * k * f, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+  }
+
   iso(gx: number, gy: number) {
     const hw = this.cell / 2, hh = this.cell / 4;
     const z = this.zFix ?? this.ground(gx, gy);
@@ -277,6 +297,7 @@ export class TownView {
       if (!c) continue;
       items.push({ d: gx + gy, draw: () => this.drawPerson(gx, gy, c.prof, p.id, c.sex, w.ageOf(c), time, at.walking, at.act) });
     }
+    for (const pr of this.props) items.push({ d: pr.x + pr.y - 0.05, draw: () => this.drawProp(pr, time) });
     items.sort((a, b) => a.d - b.d);
     // name a building when it is pointed at (or always, close up)
     const pointed = this.hover.kind === 'lot' ? this.hover.id : this.selected.kind === 'lot' ? this.selected.id : '';

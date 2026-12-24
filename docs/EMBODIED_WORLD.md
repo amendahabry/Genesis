@@ -8,7 +8,7 @@ The rules of the earlier stages hold. The simulation stays authoritative and det
 person is derived from what the simulation holds about them. Nothing here writes to the world, so saves, replays
 and the course of the world are unchanged. A model only proposes words, as before.
 
-Status: Phase 0 done. Phase 1 (physical presence) has its core and a first view; see §2. Phase 2 (character representation) has its characters, gallery and close-up drawing in the 3D town; see §3. Phase 3 (individual voices) has its engines compared, a voice for each person and a local voice server; see §4. Phase 4 (spatial conversations): talks happen between bodies in the 3D town and are heard from where the observer stands; see §5.
+Status: Phase 0 done. Phase 1 (physical presence) has its core and a first view; see §2. Phase 2 (character representation) has its characters, gallery and close-up drawing in the 3D town; see §3. Phase 3 (individual voices) has its engines compared, a voice for each person and a local voice server; see §4. Phase 4 (spatial conversations): talks happen between bodies in the 3D town and are heard from where the observer stands; see §5. Phase 5 (group gatherings): each kind of gathering arranged its own way, with its grave or fire; see §6.
 
 ## 0. The foundation
 
@@ -598,3 +598,70 @@ partway. Sound now never stops a frame, and positions are checked before use.
 - **Only the thinking town.** Presence covers the town whose people think; elsewhere people are drawn where the
   simulation's coarse position puts them, as before.
 - **Not checked with the language model running.** As in §4.
+
+## 6. Group gatherings
+
+People come together in the town as what brings them together asks. Every gathering shown is one the simulation
+recorded (`gather.ts`: a town meeting, a burial, a wedding, a household's meal; `circles.ts`: a circle meeting), with
+the people it recorded, at the hour its kind keeps. How they stand, sit or kneel comes from what the simulation
+holds about each one; nothing is written back.
+
+### Each kind its own way (`arrange` in `src/sim/presence.ts`)
+
+| Gathering | When, where | How they are arranged, and from what |
+|---|---|---|
+| Town meeting | 17:00–18:24, the square | The most respected (the weight of their word in the meeting's votes) stands before the others, facing them; the rest stand in an arc facing that one, 0.8 m apart, those who wanted the same thing together, a step's gap between one side and the next |
+| Burial | 10:00–11:30, the old stones outside the town | A grave (a mound, a stone at its head). The dead person's spouse, parents and children kneel at it; the others stand in a ring behind them; all heads bowed. The dead are found in the archive by the name the record keeps and the day they died. |
+| Wedding | 15:00–16:24, the square | The two face each other 0.9 m apart in the middle; the guests stand in a ring facing them, each one's kin (or, failing kin, those fonder of them) on their side |
+| Circle | 19:12–21:00, its own place (the high ground, the stones, the square…) | Seated on the ground in a ring round a fire, the one who leads it at its head |
+| A household's meal | 18:30–19:24, their own doorstep, only on a fair evening | Seated close round, eating; on any other evening, indoors as always |
+
+Gatherings in the square stand 7 m from its middle, each kind on its own side, clear of the fire pit (first era) or
+the well (later). A circle that meets "at the fire in the square" lights a fire of its own there.
+
+**A talk among those gathered is held where they are.** The model's group talks at a meeting, a circle or a meal
+(gather.ts `groupsToday`) used to be laid over the gathering like any talk: the talkers moved into a second ring of
+their own at the same place. Now a talk whose people are all at the same gathering leaves the gathering as it is:
+those speaking are marked as talking where they stand, sit or kneel (standing, they take the talking pose; seated or
+kneeling, the head comes up and a hand moves with the words), the others listen, and the voices are placed as in §5.
+
+**A gathering comes before a visit.** Someone their day sends to visit a person who is at a gathering meets them
+there, rather than taking them home from it (the circle test found a member taken away by a visitor).
+
+### What the views draw
+
+- **The 3D town** (`src/render/gl/props.ts`): the grave and the fire (stones, crossed logs, a flickering flame), there
+  only while the gathering is. Circles and households at table sit on the ground, without stools. Standing mourners
+  bow their heads.
+- **The town view**: the same grave and fire, drawn at the scale its people are (about three times life size).
+
+### Tests
+
+- `tests/gatherings.test.ts` (8): the town meeting (facing the first to speak, an arc, sides together); the burial
+  (kin kneeling nearest the grave, heads bowed, the grave there only for the burial); the wedding (the two facing at
+  0.9 m, each family on its side); the meal out of doors on a fair evening; a circle (a ring round its fire, seated, the
+  leader among them; fails without the visit fix); a talk held where they are gathered (no one moves; those talking
+  marked); in the square, no one within 3.5 m of its middle; read-only and the same after a save. No two people closer
+  than 0.6 m in any of them.
+- `tools/gatherings-test.mjs`: the real app, the rules alone, the live pace's clock held. One of each gathering is
+  added to today's record and each looked at in its hour in the 3D town (form, facing, kneeling, bowed heads, props,
+  close-up figures), then the burial in the town view. Pictures `g1-burial.png` to `g6-town-burial.png`.
+
+### Results
+
+`tools/gatherings-test.mjs`, seed 42: all passed. The burial: 6 mourners, 2 kin kneeling, nearest 1.65 m apart, all 6
+drawn close up. The wedding: 9 there, the two 0.9 m apart facing, nearest 0.8 m. The meeting: 8 there, all facing the
+first to speak. The circle: 6 in a ring 1.2 m from the fire. 60 frames per second (headless, not the target machine).
+The meal was indoors: that evening was not fair, so the out-of-doors meal was checked only by the unit test.
+
+### What it does not do (yet)
+
+- **The indoor meal is not tested** in a world whose evening is foul; only the out-of-doors case is.
+- **No procession**: people walk to a gathering as to anything else, one by one, not together; the bride and groom do
+  not arrive together, the dead are not carried.
+- **Rule-made words are not spoken.** The lines a gathering records by the rules (a mourner's few words, a meal's
+  talk) are not voiced; only the model's group talks are, as in §5.
+- **The one first to speak at a meeting stays in front** for the whole meeting; who holds the floor does not change
+  with each speaker, only who is marked as talking.
+- **A first name finds the dead**: the funeral record keeps only a first name, so if two of that name died, the most
+  recent before the burial is taken.

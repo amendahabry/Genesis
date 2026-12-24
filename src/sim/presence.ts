@@ -24,6 +24,7 @@ import type { Slot } from './mind/types';
 import type { Interest } from './mind/awaken';
 import { weatherOf } from './mind/awaken';
 import { slotAt } from './mind/life';
+import { kinOf } from './mortal';
 import { talkers } from './mind/types';
 
 /** A cell of the plan's grid, in metres. */
@@ -45,7 +46,13 @@ export interface Place {
   face?: number; // which way one faces there, if it matters (radians in the grid: 0 is +x, π/2 is +y)
   look?: 'up' | 'down'; // the sky, or the ground being worked
 }
-export interface Stay { k: 'stay'; h0: number; h1: number; at: Place; act: Act; doing: string; cause: Cause; with: number[]; ref?: number }
+export interface Stay extends Formed { k: 'stay'; h0: number; h1: number; at: Place; act: Act; doing: string; cause: Cause; with: number[]; ref?: number }
+/** How a gathering stands, sits or kneels (§ Phase 5): each kind its own way. */
+export type Form = 'meeting' | 'funeral' | 'wedding' | 'circle' | 'meal';
+/** One's part in a gathering: its form, their role in it, and their order (the most respected first, the closest first). */
+export interface Formed { form?: Form; role?: string; rank?: number }
+/** A window laid over someone's day (a gathering, going along with someone, a talk). */
+interface Win extends Formed { h0: number; h1: number; at: Place; act: Act; doing: string; cause: Cause; with: number[]; ref?: number }
 export interface Walk { k: 'walk'; h0: number; h1: number; from: Place; to: Place; pts: [number, number][]; len: number[]; doing: string; cause: Cause }
 export type Leg = Stay | Walk;
 /** `partial`: someone shown only for the hours another's day takes them along (a child taught, a friend); otherwise not covered. */
@@ -57,13 +64,17 @@ export interface Pose {
   inside?: string; place: string; with: number[]; look?: 'up' | 'down';
   /** Where they are walking to, while walking. */
   to?: string;
+  /** At a gathering: its form and their part in it. */
+  form?: Form; role?: string;
+  /** Talking where they are, in a talk held at a gathering. */
+  talking?: boolean;
 }
 
 /** A talk under way, as a view knows it: who, and from what hour. The first spoken to is met where they are. */
 export interface TalkAt { conv: number; ids: number[]; to: number; h0: number; h1?: number }
 
 /** A day of presence in one town: everyone it covers, the places it found, and the day it was made for. */
-export interface PresenceDay { sid: number; tick: number; who: Map<number, Itinerary>; spots: Spots; plan: TownPlan }
+export interface PresenceDay { sid: number; tick: number; who: Map<number, Itinerary>; spots: Spots; plan: TownPlan; inPlace?: { ids: number[]; h0: number; h1: number }[] }
 
 // ─── places ────────────────────────────────────────────────────────────────────
 const h32 = (a: number, b: number) => {
@@ -138,7 +149,7 @@ const BENT_ACT: Partial<Record<Interest, Act>> = { sky: 'gaze', making: 'work', 
 
 // ─── a day ─────────────────────────────────────────────────────────────────────
 /** What someone means to be doing from an hour on: a place, a pose, words, and why. */
-interface Plan1 { h: number; at: Place; act: Act; doing: string; cause: Cause; with: number[]; ref?: number }
+interface Plan1 extends Formed { h: number; at: Place; act: Act; doing: string; cause: Cause; with: number[]; ref?: number }
 
 /**
  * Presence for a town's thinking people today. `talks`: talks under way (a view's knowledge; omit for none).
@@ -157,6 +168,12 @@ export function presenceDay(w: World, plan: TownPlan, talks: TalkAt[] = []): Pre
   const name = (id: number) => w.cById.get(id)?.name ?? 'someone';
   const shrine = (): Place | undefined => temple ? doorstep(plan, temple, 'the temple') : spots.well && { ...spots.well, key: 'shrine', name: 'the shrine by the well' };
   const fire = (): Place | undefined => plaza && { ...doorstep(plan, plaza, 'the fire in the square'), key: 'fire' };
+  /** A part of the square for a gathering: 7 m from its middle (where the well or the fire pit is), on a side of its own. */
+  const square = (nm: string, side: number): Place | undefined => {
+    if (!plaza) return undefined;
+    const d = doorstep(plan, plaza, nm), a = (side * Math.PI) / 2, x = d.x + (Math.cos(a) * 7) / CELL_M, y = d.y + (Math.sin(a) * 7) / CELL_M;
+    return { ...d, x, y, cell: cellOf(plan, x, y), face: undefined };
+  };
   const home = (id: number, h: number, out_: boolean): Place | undefined => {
     const l = homeOf(id);
     if (!l) return undefined;
@@ -215,21 +232,46 @@ export function presenceDay(w: World, plan: TownPlan, talks: TalkAt[] = []): Pre
 
   // 2. what today's gatherings ask of them: a town meeting in the square, mourners at the edge of the town, a
   //    wedding in the square, a circle at its own place. The hours are fixed by the kind: none is recorded.
-  const windows = new Map<number, { h0: number; h1: number; at: Place; act: Act; doing: string; cause: Cause; with: number[]; ref?: number }[]>();
-  const put = (id: number, x: { h0: number; h1: number; at: Place; act: Act; doing: string; cause: Cause; with: number[]; ref?: number }) => { const L = windows.get(id) ?? []; L.push(x); windows.set(id, L); };
+  const windows = new Map<number, Win[]>();
+  const put = (id: number, x: Win) => { const L = windows.get(id) ?? []; L.push(x); windows.set(id, L); };
   for (const g of M.gatherings ?? []) {
     if (g.t !== w.tick) continue;
-    const who = g.who.filter((id) => base.has(id));
-    if (g.k === 'assembly' && plaza) for (const id of who) put(id, { h0: 17, h1: 18.4, at: { ...doorstep(plan, plaza, 'the town meeting in the square'), key: `g${g.id}` }, act: 'stand', doing: `at the town meeting over ${g.about}`, cause: 'gathering', with: who.filter((x) => x !== id), ref: g.id });
-    if (g.k === 'funeral' && spots.stones) for (const id of who) put(id, { h0: 10, h1: 11.5, at: { ...spots.stones, key: `g${g.id}`, name: 'the burial ground' }, act: 'stand', doing: `at the burial of ${g.about}`, cause: 'gathering', with: who.filter((x) => x !== id), ref: g.id });
-    if (g.k === 'wedding' && plaza) for (const id of who) put(id, { h0: 15, h1: 16.4, at: { ...doorstep(plan, plaza, 'the wedding in the square'), key: `g${g.id}` }, act: 'stand', doing: `at the wedding of ${g.about}`, cause: 'gathering', with: who.filter((x) => x !== id), ref: g.id });
-    // a family meal is already the evening meal of their days, at home
+    const who = g.who.filter((id) => base.has(id)), others = (id: number) => who.filter((x) => x !== id);
+    if (g.k === 'assembly' && plaza) {
+      // the most respected speaks first and stands before the others; those who wanted the same stand together
+      const order = g.votes ? g.votes.slice().sort((x, y) => y.w - x.w || x.by - y.by).map((v) => v.by) : who;
+      const side = (id: number) => g.votes?.find((v) => v.by === id)?.for ?? 'none';
+      for (const id of who) { const r = order.indexOf(id); put(id, { h0: 17, h1: 18.4, at: { ...square('the town meeting in the square', 0)!, key: `g${g.id}` }, act: 'stand', doing: `at the town meeting over ${g.about}`, cause: 'gathering', with: others(id), ref: g.id, form: 'meeting', role: r === 0 ? 'lead' : `side:${side(id)}`, rank: r < 0 ? 99 : r }); }
+    }
+    if (g.k === 'funeral' && spots.stones) {
+      // the nearest kin of the dead kneel at the grave; the others stand round, heads bowed
+      const dead = deadOf(g.about, g.t), kin = (id: number) => { const c = w.cById.get(id); return !!dead && !!c && (c.spouse === dead || c.parents.includes(dead) || c.children.includes(dead)); };
+      for (const id of who) put(id, { h0: 10, h1: 11.5, at: { ...spots.stones, key: `g${g.id}`, name: 'the burial ground', look: 'down' }, act: kin(id) ? 'kneel' : 'stand', doing: `at the burial of ${g.about}`, cause: 'gathering', with: others(id), ref: g.id, form: 'funeral', role: kin(id) ? 'kin' : 'mourner', rank: g.who.indexOf(id) });
+    }
+    if (g.k === 'wedding' && plaza) {
+      // the two in the middle; each one's own people on their side
+      const [a, b] = g.who, lean = (id: number) => { const m = M.minds.find((x) => x.id === id), c = w.cById.get(id), A = w.cById.get(a), B = w.cById.get(b);
+        const ka = !!(c && A && kinOf(c, A)), kb = !!(c && B && kinOf(c, B)), fa = m?.soc[String(a)]?.aff ?? 0, fb = m?.soc[String(b)]?.aff ?? 0;
+        return ka && !kb ? 'a' : kb && !ka ? 'b' : fa > fb + 0.05 ? 'a' : fb > fa + 0.05 ? 'b' : 'guest'; };
+      for (const id of who) put(id, { h0: 15, h1: 16.4, at: { ...square('the wedding in the square', 2)!, key: `g${g.id}` }, act: 'stand', doing: id === a || id === b ? `is wed to ${name(id === a ? b : a)}` : `at the wedding of ${g.about}`, cause: 'gathering', with: others(id), ref: g.id, form: 'wedding', role: id === a ? 'couple:a' : id === b ? 'couple:b' : lean(id), rank: g.who.indexOf(id) });
+    }
+    if (g.k === 'meal') {
+      // a household's evening meal: out of doors at their own door when the evening is fair, else indoors as always
+      const l = homeOf(who[0]), at = who.filter((id) => homeOf(id) === l);
+      if (l && at.length >= 2 && fair(18.5)) for (const id of at) put(id, { h0: 18.5, h1: 19.4, at: { ...doorstep(plan, l, `${name(who[0])}’s doorstep`), key: `g${g.id}` }, act: 'eat', doing: 'shares the evening meal out of doors', cause: 'gathering', with: at.filter((x) => x !== id), ref: g.id, form: 'meal', rank: g.who.indexOf(id) });
+    }
+  }
+  /** The one a funeral is for: the archived person of that name who died by then (gather.ts records the name). */
+  function deadOf(nm: string, t: number): number | undefined {
+    let best: number | undefined, bt = -Infinity;
+    for (const [id, a] of w.archive) if (`${a.name} ${a.surname}`.trim() === nm || a.name === nm) if (a.died <= t + 1 && a.died > bt) { bt = a.died; best = id; }
+    return best;
   }
   for (const x of M.circles ?? []) {
     if (x.ended !== undefined || x.met[x.met.length - 1] !== w.tick) continue;
     const who = x.members.filter((id) => base.has(id)), lead = x.lead;
-    const at = bentPlace(lead, x.k, 19.2);
-    if (at) for (const id of who) put(id, { h0: 19.2, h1: 21, at: { ...at, key: `c${x.id}`, inside: false }, act: BENT_ACT[x.k] === 'gaze' ? 'gaze' : 'sit', doing: `meets with ${x.name}`, cause: 'gathering', with: who.filter((y) => y !== id), ref: x.id });
+    const b = bentPlace(lead, x.k, 19.2), at = b?.key === 'fire' ? square('a fire of their own in the square', 1) : b;
+    if (at) for (const id of who) put(id, { h0: 19.2, h1: 21, at: { ...at, key: `c${x.id}`, inside: false }, act: BENT_ACT[x.k] === 'gaze' ? 'gaze' : 'sit', doing: `meets with ${x.name}`, cause: 'gathering', with: who.filter((y) => y !== id), ref: x.id, form: 'circle', role: id === lead ? 'lead' : 'member', rank: id === lead ? 0 : 1 + x.members.indexOf(id) });
   }
 
   // 3. those their day takes along: a friend who shares what draws them, a child being taught, someone visited.
@@ -239,7 +281,10 @@ export function presenceDay(w: World, plan: TownPlan, talks: TalkAt[] = []): Pre
     const x = L[i];
     if ((x.cause !== 'pursue' && x.cause !== 'teach' && x.cause !== 'visit') || !x.with.length) continue;
     const o = x.with[0], h1 = L[i + 1]?.h ?? 24;
-    const theirs = base.get(o), now = theirs ? [...theirs].reverse().find((y) => y.h <= x.h + 0.01) : undefined;
+    const theirs = base.get(o), plain = theirs ? [...theirs].reverse().find((y) => y.h <= x.h + 0.01) : undefined;
+    // a gathering they are at (a meeting, a burial, a wedding, a circle) is where they are, whatever their day says
+    const met = windows.get(o)?.find((y) => x.h + 0.01 >= y.h0 && x.h < y.h1);
+    const now = met ? { at: met.at, cause: met.cause } : plain;
     // the one visited is met at home if their own hour is free; otherwise the visit is made where they are
     if (x.cause === 'visit') {
       if (now && !free.has(now.cause)) { x.at = { ...now.at, key: `${now.at.key}:by`, x: now.at.x + 0.1, y: now.at.y + 0.06, face: Math.atan2(-0.06, -0.1) }; x.act = 'stand'; continue; }
@@ -253,6 +298,10 @@ export function presenceDay(w: World, plan: TownPlan, talks: TalkAt[] = []): Pre
 
   // 4. talks under way: the one who spoke first goes to where the other is, and they stay together
   for (const t of talks) {
+    // a talk among those gathered (a meeting, a circle, a household at table): held where they are, as they are
+    const gkey = (id: number) => windows.get(id)?.find((x) => t.h0 >= x.h0 && t.h0 < x.h1 && /^[gc]\d/.test(x.at.key))?.at.key;
+    const k0 = gkey(t.ids[0]);
+    if (k0 && t.ids.length >= 2 && t.ids.every((id) => gkey(id) === k0)) { (out.inPlace ??= []).push({ ids: t.ids, h0: t.h0, h1: t.h1 ?? Math.min(24, t.h0 + 1.5) }); continue; }
     const host = t.to, at = whereAt(host, t.h0);
     if (!at) continue;
     const meet: Place = at.inside && homeOf(host) ? doorstep(plan, homeOf(host)!, `${name(host)}’s doorstep`) : at;
@@ -292,7 +341,7 @@ export function presenceDay(w: World, plan: TownPlan, talks: TalkAt[] = []): Pre
 }
 
 /** Windows laid over a day's intentions: each holds from its start to its end, then the day resumes. */
-function splice(day: Plan1[] | undefined, win: { h0: number; h1: number; at: Place; act: Act; doing: string; cause: Cause; with: number[]; ref?: number }[]): (Plan1 & { h1?: number })[] {
+function splice(day: Plan1[] | undefined, win: Win[]): (Plan1 & { h1?: number })[] {
   const L: (Plan1 & { h1?: number })[] = (day ?? []).map((x) => ({ ...x }));
   for (const x of win.sort((a, b) => a.h0 - b.h0)) {
     const resume = day ? [...day].reverse().find((y) => y.h <= x.h1) : undefined;
@@ -300,7 +349,7 @@ function splice(day: Plan1[] | undefined, win: { h0: number; h1: number; at: Pla
     const woke = L.length && L[0].h >= x.h0 && L[0].h < x.h1 && L[0].at.key !== x.at.key ? { ...L[0], h: Math.max(0, x.h0 - 0.01) } : undefined;
     for (let i = L.length - 1; i >= 0; i--) if (L[i].h >= x.h0 && L[i].h < x.h1) L.splice(i, 1);
     if (woke) L.push(woke);
-    L.push({ h: x.h0, h1: day ? undefined : x.h1, at: x.at, act: x.act, doing: x.doing, cause: x.cause, with: x.with, ref: x.ref });
+    L.push({ h: x.h0, h1: day ? undefined : x.h1, at: x.at, act: x.act, doing: x.doing, cause: x.cause, with: x.with, ref: x.ref, form: x.form, role: x.role, rank: x.rank });
     // the day resumes, unless what was meant for that hour has less than half an hour left
     const next = day?.find((y) => y.h > x.h1)?.h ?? 24;
     if (resume && next - x.h1 >= 0.5 && !L.some((y) => y.h === x.h1)) L.push({ ...resume, h: x.h1 });
@@ -328,7 +377,7 @@ function legsOf(w: World, plan: TownPlan, c: Citizen, L: (Plan1 & { h1?: number 
       out.push({ k: 'walk', h0, h1: h0 + dur, from: at, to: x.at, pts, len, doing: `${verbTo(x)} ${x.at.name}`, cause: x.cause });
       t = h0 + dur;
     }
-    if (end > t || i === L.length - 1) out.push({ k: 'stay', h0: t, h1: Math.max(t, end), at: x.at, act: x.act, doing: x.doing, cause: x.cause, with: x.with, ref: x.ref });
+    if (end > t || i === L.length - 1) out.push({ k: 'stay', h0: t, h1: Math.max(t, end), at: x.at, act: x.act, doing: x.doing, cause: x.cause, with: x.with, ref: x.ref, form: x.form, role: x.role, rank: x.rank });
     t = Math.max(t, end); at = x.at;
   }
   // stays that follow a walk began when it ended: merge a stay into the one before at the same place
@@ -355,7 +404,7 @@ export function poseOf(it: Itinerary, hour: number): Pose | undefined {
   }
   // before the day begins and after it ends, they are in bed
   const night = h < L[0].h0 || (h >= g.h1 && g === L[L.length - 1] && g.act === 'sleep');
-  return { id: it.id, x: g.at.x, y: g.at.y, face: g.at.face ?? h32(it.id, 9) * Math.PI * 2, act: night ? 'sleep' : g.act, doing: night ? 'asleep' : g.doing, cause: night ? 'night' : g.cause, inside: g.at.inside ? g.at.lot : undefined, place: g.at.name, with: g.with, look: g.at.look };
+  return { id: it.id, x: g.at.x, y: g.at.y, face: g.at.face ?? h32(it.id, 9) * Math.PI * 2, act: night ? 'sleep' : g.act, doing: night ? 'asleep' : g.doing, cause: night ? 'night' : g.cause, inside: g.at.inside ? g.at.lot : undefined, place: g.at.name, with: g.with, look: g.at.look, form: g.form, role: g.role };
 }
 
 /**
@@ -363,7 +412,7 @@ export function poseOf(it: Itinerary, hour: number): Pose | undefined {
  * apart and facing its middle (two face each other at a talking distance; more make a ring).
  */
 export function posesAt(day: PresenceDay, hour: number): Map<number, Pose> {
-  const out = new Map<number, Pose>(), at = new Map<string, Pose[]>();
+  const out = new Map<number, Pose>(), at = new Map<string, Placed[]>();
   for (const it of day.who.values()) {
     const p = poseOf(it, hour);
     if (!p) continue;
@@ -372,22 +421,95 @@ export function posesAt(day: PresenceDay, hour: number): Map<number, Pose> {
     const g = it.legs.find((x) => x.k === 'stay' && hour >= x.h0 && hour < x.h1) as Stay | undefined;
     const key = g?.at.key ?? `${p.x},${p.y}`;
     if (key.startsWith('field:')) continue; // each works their own strip
-    const L = at.get(key) ?? []; L.push(p); at.set(key, L);
+    const L = at.get(key) ?? []; L.push({ p, g }); at.set(key, L);
   }
-  for (const L of at.values()) {
-    if (L.length < 2) continue;
-    L.sort((a, b) => a.id - b.id);
-    const cx = L[0].x, cy = L[0].y;
-    // 1.2 m apart for two; a ring for more, about 0.7 m of ring for each
-    const r = L.length === 2 ? 0.6 / CELL_M : Math.max(0.9, (0.7 * L.length) / (2 * Math.PI)) / CELL_M;
-    const a0 = h32(L[0].id, L.length) * Math.PI * 2;
-    L.forEach((p, i) => {
-      const a = a0 + (i / L.length) * Math.PI * 2;
-      p.x = cx + Math.cos(a) * r; p.y = cy + Math.sin(a) * r;
-      p.face = a + Math.PI; // towards the middle
-    });
+  for (const [key, L] of at) if (L.length >= 2) arrange(key, L);
+  // a talk held where they are gathered: they talk where they stand, sit or kneel, and the gathering keeps its shape
+  for (const t of day.inPlace ?? []) if (hour >= t.h0 && hour < t.h1) for (const id of t.ids) {
+    const p = out.get(id);
+    if (!p || p.inside || p.act === 'walk' || p.act === 'sleep') continue;
+    p.talking = true;
+    if (p.act === 'stand') p.act = 'talk';
   }
   return out;
+}
+
+interface Placed { p: Pose; g?: Stay }
+const TAU = Math.PI * 2, M1 = 1 / CELL_M;
+/** A number in [0, 1) from a string: which way a gathering turns, the same each time. */
+const hstr = (s: string) => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0) / 4294967296; };
+
+/**
+ * Those at one place, arranged as what brings them there asks (sizes in metres; positions in plan cells):
+ * - a town meeting: the most respected before the others, who stand in an arc facing them, those of one mind together;
+ * - a burial: the nearest kin kneeling at the grave, the others in a ring behind them;
+ * - a wedding: the two facing each other in the middle, each one's own people on their side of the ring around them;
+ * - a circle: seated in a ring, the one who leads it at its head; a household at its meal: close round, seated;
+ * - otherwise (a visit, a talk, sitting out together): two face each other 1.2 m apart, more make a ring.
+ */
+function arrange(key: string, L: Placed[]) {
+  const form = L.find((e) => e.g?.form)?.g?.form, cx = L[0].p.x, cy = L[0].p.y;
+  const place = (e: Placed, a: number, r: number, face = a + Math.PI) => { e.p.x = cx + Math.cos(a) * r * M1; e.p.y = cy + Math.sin(a) * r * M1; e.p.face = face; e.p.form = form; e.p.role = e.g?.role; };
+  const byRank = (x: Placed, y: Placed) => (x.g?.rank ?? 99) - (y.g?.rank ?? 99) || x.p.id - y.p.id;
+  const ring = (E: Placed[], r: number, a0: number) => E.forEach((e, i) => place(e, a0 + (i / E.length) * TAU, r));
+  /** Along an arc centred on `mid`, each `gap` metres from the next. */
+  const arc = (E: (Placed | null)[], r: number, mid: number, gap: number, most = Math.PI * 0.95) => {
+    const span = Math.min(most, (E.length * gap) / r);
+    E.forEach((e, i) => { if (e) place(e, mid - span / 2 + (span * (i + 0.5)) / E.length, r); });
+  };
+  const a0 = hstr(key) * TAU;
+  switch (form) {
+    case 'meeting': {
+      const lead = L.find((e) => e.g?.role === 'lead') ?? L.slice().sort(byRank)[0];
+      const SIDES = ['side:share', 'side:pray', 'side:wait', 'side:none'], sideOf = (e: Placed) => SIDES.indexOf(e.g?.role ?? 'side:none');
+      const crowd = L.filter((e) => e !== lead).sort((x, y) => sideOf(x) - sideOf(y) || byRank(x, y));
+      // a step's gap between those of one mind and the next
+      const slots: (Placed | null)[] = [];
+      crowd.forEach((e, i) => { if (i && sideOf(e) !== sideOf(crowd[i - 1])) slots.push(null); slots.push(e); });
+      place(lead, 0, 0, a0); // facing the crowd
+      arc(slots, Math.max(2.6, (slots.length * 0.8) / (Math.PI * 0.9)), a0, 0.8);
+      return;
+    }
+    case 'funeral': {
+      const kin = L.filter((e) => e.g?.role === 'kin').sort(byRank), rest = L.filter((e) => e.g?.role !== 'kin').sort(byRank);
+      const r1 = Math.max(1.0, (kin.length * 0.7) / TAU), r2 = Math.max(r1 + 1.2, (rest.length * 0.75) / TAU);
+      ring(kin, r1, a0); ring(rest, r2, a0 + Math.PI / Math.max(1, rest.length));
+      return;
+    }
+    case 'wedding': {
+      const A = L.find((e) => e.g?.role === 'couple:a'), B = L.find((e) => e.g?.role === 'couple:b');
+      if (A) place(A, a0, 0.45, a0 + Math.PI);
+      if (B) place(B, a0 + Math.PI, 0.45, a0);
+      const guests = L.filter((e) => e !== A && e !== B).sort(byRank), free = guests.filter((e) => e.g?.role === 'guest');
+      const sa = [...guests.filter((e) => e.g?.role === 'a'), ...free.filter((_, i) => i % 2 === 0)], sb = [...guests.filter((e) => e.g?.role === 'b'), ...free.filter((_, i) => i % 2 === 1)];
+      const R = Math.max(2.4, (guests.length * 0.8) / TAU);
+      arc(sa, R, a0, 0.8); arc(sb, R, a0 + Math.PI, 0.8);
+      return;
+    }
+    case 'circle': ring(L.sort(byRank), Math.max(1.2, (L.length * 0.8) / TAU), a0); return;
+    case 'meal': ring(L.sort(byRank), Math.max(0.75, (L.length * 0.65) / TAU), a0); return;
+  }
+  // 1.2 m apart for two; a ring for more, about 0.7 m of ring for each
+  L.sort((a, b) => a.p.id - b.p.id);
+  const r = L.length === 2 ? 0.6 / CELL_M : Math.max(0.9, (0.7 * L.length) / TAU) / CELL_M;
+  const b0 = h32(L[0].p.id, L.length) * TAU;
+  L.forEach((e, i) => {
+    const a = b0 + (i / L.length) * TAU;
+    e.p.x = cx + Math.cos(a) * r; e.p.y = cy + Math.sin(a) * r;
+    e.p.face = a + Math.PI; // towards the middle
+  });
+}
+
+/** What a gathering brings to its place, for views to draw: the grave at a burial, the fire a circle sits round. */
+export interface Prop { k: 'grave' | 'fire'; x: number; y: number; key: string; name: string }
+export function propsAt(day: PresenceDay, hour: number): Prop[] {
+  const out = new Map<string, Prop>();
+  for (const it of day.who.values()) {
+    const g = it.legs.find((x) => x.k === 'stay' && hour >= x.h0 && hour < x.h1) as Stay | undefined;
+    if (!g || (g.form !== 'funeral' && g.form !== 'circle') || out.has(g.at.key)) continue;
+    out.set(g.at.key, { k: g.form === 'funeral' ? 'grave' : 'fire', x: g.at.x, y: g.at.y, key: g.at.key, name: g.at.name });
+  }
+  return [...out.values()];
 }
 
 /** How long two stay together after a talk's last line (hours): a word of leave-taking, then each goes on. */

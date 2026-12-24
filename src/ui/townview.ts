@@ -5,7 +5,7 @@ import { townPlan, type TownPlan, type Lot } from '../sim/townplan';
 import { BUILDINGS } from '../sim/economy';
 import { ESTATES } from '../sim/persona';
 import { BIOME_NAMES, SEASONS, type Citizen, type Settlement } from '../sim/types';
-import { TownPresence } from '../sim/presence';
+import { TownPresence, propsAt } from '../sim/presence';
 import { TownView, hourName, type TownHit } from '../render/townview';
 import { esc, citLink, facLink, portrait } from './dom';
 import { fmt } from '../core/util';
@@ -128,8 +128,9 @@ export class TownOverlay {
   /** Where the town's thinking people are at the view's hour: rebuilt each day, and when a talk begins or ends. */
   private presence = new TownPresence();
   private present(s: Settlement) {
-    if (!this.plan) { this.view.poses.clear(); return; }
+    if (!this.plan) { this.view.poses.clear(); this.view.props = []; return; }
     this.view.poses = this.presence.poses(this.w, s, this.view.hour, this.plan);
+    this.view.props = this.presence.day ? propsAt(this.presence.day, this.view.hour) : [];
   }
 
   private renderClock() {

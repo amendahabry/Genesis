@@ -33,7 +33,7 @@ import { animate, buildFigure, disposeFigure, type Figure } from './figure';
 import type { Act } from '../../sim/presence';
 
 /** Where presence puts a person this frame (in tiles), what they are doing, and which way they face (as `face`). */
-export interface Posed { x: number; z: number; face: number; act: Act; inside: boolean; look?: 'up' | 'down' }
+export interface Posed { x: number; z: number; face: number; act: Act; inside: boolean; look?: 'up' | 'down'; talking?: boolean; seated?: 'ground' }
 /** How someone in a talk takes part at this moment: speaking, or answering what was said. */
 export interface TalkPart { speaking: boolean; react?: 'nod' | 'shake' | 'think'; reactT?: number }
 
@@ -399,8 +399,8 @@ varying float vSeed;`)
             n.fig.root.position.set(x, st.y, y);
             n.fig.root.rotation.y = a + Math.PI / 2; // the figure faces +z; instanced figures face +x
             const act: Act = P && P.act !== 'walk' && P.act !== 'sleep' ? P.act : gt.amt > 0.3 ? 'walk' : 'stand';
-            const part = act === 'talk' ? this.talkPart?.(c.id) : undefined;
-            animate(n.fig, { act, t, moved: Math.min(moved, 3.2 * dt), look: P?.look, speaking: part?.speaking, react: part?.react, reactT: part?.reactT, seated: P?.act === 'gaze' ? 'ground' : undefined });
+            const part = act === 'talk' || P?.talking ? this.talkPart?.(c.id) : undefined;
+            animate(n.fig, { act, t, moved: Math.min(moved, 3.2 * dt), look: P?.look, speaking: part?.speaking, react: part?.react, reactT: part?.reactT, seated: P?.act === 'gaze' ? 'ground' : P?.seated });
             continue;
           }
         }

@@ -460,6 +460,7 @@ export function animate(fig: Figure, m: Motion) {
       if (m.act === 'gaze') { K[B.spine].rotation.x = -0.25; K[B.neck].rotation.x = -0.35; K[B.head].rotation.x = -0.45 + sway(0.3) * 0.05; K[B.head].rotation.y = sway(0.17) * 0.4; K[B.lUp].rotation.x = K[B.rUp].rotation.x = 0.35; K[B.lUp].rotation.z = -0.25; K[B.rUp].rotation.z = 0.25; }
       else if (m.act === 'eat') { const c = (Math.sin(t * 0.9 + id) + 1) / 2; K[B.rUp].rotation.x = -0.6 - c * 0.5; K[B.rFore].rotation.x = -1.2 - c * 0.9; K[B.head].rotation.x = 0.15 * c; K[B.jaw].rotation.x = Math.max(0, Math.sin(t * 6)) * 0.08 * c; }
       else idle(fig, t, 0.5);
+      if (m.speaking) speakLow(fig, t);
       break;
     }
     case 'kneel': {
@@ -470,6 +471,7 @@ export function animate(fig: Figure, m: Motion) {
       K[B.lUp].rotation.x = K[B.rUp].rotation.x = -0.7; K[B.lFore].rotation.x = K[B.rFore].rotation.x = -1.2;
       K[B.lUp].rotation.z = 0.3; K[B.rUp].rotation.z = -0.3;
       K[B.neck].rotation.x = 0.35; K[B.head].rotation.x = 0.25 + sway(0.4) * 0.03;
+      if (m.speaking) speakLow(fig, t);
       break;
     }
     case 'talk': case 'stand': {
@@ -477,6 +479,7 @@ export function animate(fig: Figure, m: Motion) {
       if (m.act === 'talk') talk(fig, t, !!m.speaking);
       if (m.react && !m.speaking) react(fig, m.react, m.reactT ?? 0);
       if (m.look === 'up') { K[B.neck].rotation.x = -0.3; K[B.head].rotation.x = -0.45; }
+      if (m.look === 'down' && !m.speaking) { K[B.neck].rotation.x = 0.3; K[B.head].rotation.x = 0.3; K[B.head].rotation.y *= 0.3; } // heads bowed
       break;
     }
     case 'sleep': break;
@@ -516,6 +519,14 @@ function talk(fig: Figure, t: number, speaking: boolean) {
     if (id % 2) { K[B.lUp].rotation.x = K[B.rUp].rotation.x = -0.3; K[B.lFore].rotation.x = K[B.rFore].rotation.x = -1.2; K[B.lUp].rotation.z = 0.2; K[B.rUp].rotation.z = -0.2; K[B.lFore].rotation.y = 0.6; K[B.rFore].rotation.y = -0.6; }
     else { K[B.lUp].rotation.x = K[B.rUp].rotation.x = -0.15; K[B.lFore].rotation.x = K[B.rFore].rotation.x = -0.5; K[B.lUp].rotation.z = 0.25; K[B.rUp].rotation.z = -0.25; }
   }
+}
+
+/** Speaking while seated or kneeling: the head comes up, the jaw moves, one hand goes with the words. */
+function speakLow(fig: Figure, t: number) {
+  const K = fig.bones, id = fig.a.id, beat = Math.sin(t * 5.1 + id) * 0.5 + Math.sin(t * 3.3 + id * 2) * 0.5;
+  K[B.neck].rotation.x = 0; K[B.head].rotation.x = Math.sin(t * 2.7 + id) * 0.06;
+  K[B.jaw].rotation.x = Math.max(0, Math.sin(t * 11 + id) * 0.5 + Math.sin(t * 7.3) * 0.5) * 0.12;
+  K[B.rUp].rotation.x = -0.5 - beat * 0.1; K[B.rFore].rotation.x = -1.1 - beat * 0.25; K[B.rHand].rotation.z = -0.4;
 }
 
 /** A listener's answer: a nod (agreeing), a shake of the head (disagreeing), or a hand to the chin (doubt). */
