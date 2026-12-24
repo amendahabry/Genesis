@@ -62,7 +62,7 @@ try {
   }
   // one visit, followed: walking over, then sitting at the other's door
   const visit = await page.evaluate(() => {
-    const D = window.genesis.town.presence;
+    const D = window.genesis.town.presence.day;
     for (const it of D.who.values()) for (let i = 1; i < it.legs.length; i++) {
       const g = it.legs[i], w = it.legs[i - 1];
       if (g.k === 'stay' && g.cause === 'visit' && w.k === 'walk' && w.len[w.len.length - 1] > 4) return { id: it.id, host: g.with[0], walk: [w.h0, w.h1], stay: [g.h0, g.h1], place: g.at.name };
@@ -87,7 +87,7 @@ try {
     check(w0.a.act === 'walk' && w1.a.act === 'walk' && Math.hypot(w1.a.x - w0.a.x, w1.a.y - w0.a.y) > 0.5, `${names[0]} is seen walking over (${w0.a.doing})`);
     const s = await frame((visit.stay[0] + visit.stay[1]) / 2, 'visit-3-together');
     const d = s.b ? Math.hypot(s.a.x - s.b.x, s.a.y - s.b.y) * 12 : Infinity;
-    if (!(d < 3)) console.log(await page.evaluate((v) => { const D = window.genesis.town.presence, f = (id) => (D.who.get(id)?.legs ?? []).map((g) => `${g.h0.toFixed(2)}-${g.h1.toFixed(2)} ${g.k} ${g.k === 'walk' ? g.to.name + ' ' + g.to.key : g.at.name + ' ' + g.at.key + ' ' + g.act + ' ' + g.cause + ' ' + g.doing}`).join('\n'); const S = (id) => window.genesis.w.ext.mind.minds.find((m) => m.id === id)?.life?.day.slots.map((x) => `${x.h.toFixed(2)} ${x.k} ${x.txt}`).join(' | '); return `VISITOR\n${f(v.id)}\nslots: ${S(v.id)}\nHOST\n${f(v.host)}\nslots: ${S(v.host)}`; }, visit));
+    if (!(d < 3)) console.log(await page.evaluate((v) => { const D = window.genesis.town.presence.day, f = (id) => (D.who.get(id)?.legs ?? []).map((g) => `${g.h0.toFixed(2)}-${g.h1.toFixed(2)} ${g.k} ${g.k === 'walk' ? g.to.name + ' ' + g.to.key : g.at.name + ' ' + g.at.key + ' ' + g.act + ' ' + g.cause + ' ' + g.doing}`).join('\n'); const S = (id) => window.genesis.w.ext.mind.minds.find((m) => m.id === id)?.life?.day.slots.map((x) => `${x.h.toFixed(2)} ${x.k} ${x.txt}`).join(' | '); return `VISITOR\n${f(v.id)}\nslots: ${S(v.id)}\nHOST\n${f(v.host)}\nslots: ${S(v.host)}`; }, visit));
     check(s.a.act !== 'walk' && !!s.b && !s.b.inside && d < 3, `then the two are together at ${visit.place} (${d.toFixed(1)} m apart; ${s.a.act}, ${s.b?.act})`);
   }
   check(errors.length === 0, `no page errors${errors.length ? ': ' + errors.join(' | ') : ''}`);

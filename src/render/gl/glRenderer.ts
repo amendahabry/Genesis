@@ -10,7 +10,9 @@
 import * as THREE from 'three';
 import { Renderer } from '../renderer';
 import type { World } from '../../sim/world';
-import { DAYS_PER_YEAR } from '../../sim/types';
+import { DAYS_PER_YEAR, type Citizen } from '../../sim/types';
+import { CELLS } from '../../sim/townplan';
+import { TownPresence } from '../../sim/presence';
 import { Elevation } from './elevation';
 import { TerrainMesh } from './terrainMesh';
 import { terrainMaterial, waterMaterial, riverMaterial, TERRAIN_FLAGS } from './shaders';
@@ -514,6 +516,7 @@ export class GlRenderer extends Renderer {
     const gy = this.surfaceAt(this.cam.x, this.cam.y) * smoothstep(0.1, 0.6, tilt);
     this.groundY += (gy - this.groundY) * 0.2;
     const t = new THREE.Vector3(this.cam.x, this.groundY, this.cam.y);
+    this.looking.copy(t);
     this.camera.position.set(t.x, t.y + dist * Math.cos(tilt), t.z + dist * Math.sin(tilt));
     this.camera.near = Math.max(0.05, dist * 0.05);
     this.camera.far = dist * 8 + 200;
@@ -713,7 +716,8 @@ export class GlRenderer extends Renderer {
       const m = 2, vb2 = vb;
       const inView = (x: number, y: number, mm = m) => x > vb2.x0 - mm && x < vb2.x1 + mm && y > vb2.y0 - mm && y < vb2.y1 + mm;
       this.preparedTraders = this.prepareCitizens(inView, this.frameDt);
-      this.life.update(this.onScreen, this.preparedTraders, this.showCitizens && this.cam.zoom >= this.people3dFrom, this.towns.emitters, this.towns.emittersVersion, vb);
+      const show = this.showCitizens && this.cam.zoom >= this.people3dFrom, extra = this.posePeople(show, vb);
+      this.life.update(extra.length ? [...this.onScreen, ...extra] : this.onScreen, this.preparedTraders, show, this.towns.emitters, this.towns.emittersVersion, vb);
     }
     if (time - this.dataAt < 1) this.patchSky(); // once with each data refresh: materials made since get the clouds' shadows
     const t0 = performance.now();
@@ -748,6 +752,26 @@ export class GlRenderer extends Renderer {
   }
 
   /** Sets the picture's clock (screenshots and the time-of-day control). */
+  /** The thinking town of a world lived day by day: its people where presence puts them at the picture's hour. */
+  private presence3d = new TownPresence();
+  private posePeople(show: boolean, vb: { x0: number; y0: number; x1: number; y1: number }): Citizen[] {
+    const L = this.life, M = this.w.ext.mind;
+    L.posed.clear();
+    const s = show && M?.life ? this.w.sById.get(M.set) : undefined;
+    if (!s || s.x < vb.x0 - 4 || s.x > vb.x1 + 4 || s.y < vb.y0 - 4 || s.y > vb.y1 + 4) return [];
+    const P = this.presence3d.poses(this.w, s, this.hour), plan = this.presence3d.plan!;
+    const on = new Set(this.onScreen.map((c) => c.id)), extra: Citizen[] = [];
+    for (const p of P.values()) {
+      // plan cells to tiles as the village builds them (village.ts); the grid's angle to the figures' (face = -angle)
+      L.posed.set(p.id, { x: plan.cx + p.x / CELLS, z: plan.cy + p.y / CELLS, face: -p.face, act: p.act, inside: !!p.inside, look: p.look });
+      if (!on.has(p.id)) { const c = this.w.cById.get(p.id); if (c) extra.push(c); }
+    }
+    return extra;
+  }
+
+  /** The ground point in the middle of the view, which the camera looks at (tiles). */
+  readonly looking = new THREE.Vector3();
+
   setHour(h: number) { this.hour = ((h % 24) + 24) % 24; }
 
   /** Gives the clouds' shadows to every lit material not yet patched (terrain, water, trees, towns, people). */

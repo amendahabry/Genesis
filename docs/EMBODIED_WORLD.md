@@ -8,7 +8,7 @@ The rules of the earlier stages hold. The simulation stays authoritative and det
 person is derived from what the simulation holds about them. Nothing here writes to the world, so saves, replays
 and the course of the world are unchanged. A model only proposes words, as before.
 
-Status: Phase 0 done. Phase 1 (physical presence) has its core and a first view; see §2. Phase 2 (character representation) has its characters, gallery and close-up drawing in the 3D town; see §3. Phase 3 (individual voices) has its engines compared, a voice for each person and a local voice server; see §4.
+Status: Phase 0 done. Phase 1 (physical presence) has its core and a first view; see §2. Phase 2 (character representation) has its characters, gallery and close-up drawing in the 3D town; see §3. Phase 3 (individual voices) has its engines compared, a voice for each person and a local voice server; see §4. Phase 4 (spatial conversations): talks happen between bodies in the 3D town and are heard from where the observer stands; see §5.
 
 ## 0. The foundation
 
@@ -468,9 +468,133 @@ Measured in the real app (`tools/voices-test.mjs`, Kokoro ONNX 8-bit):
 
 ### What it does not do (yet)
 
-- **No positional sound.** Voices are not placed in space: they are as loud wherever the observer is. The hook is
-  there (`gainFor`); Phase 4 places them.
+- **No positional sound** in this phase; Phase 4 places voices in space (§5).
 - **Not checked with the language model running.** The voice server and the language model have not been run
   together. Both share the CPU, and the model also uses it in part, so their effect on each other is not yet measured.
 - **No laughter, sighs or whispers.** Kokoro does not make them.
 - **No Piper option**, for the reason above.
+
+## 5. Spatial conversations
+
+A talk now happens in the 3D town, between two bodies, and is heard there from where the observer stands.
+
+### Where the people stand (`src/render/gl/glRenderer.ts`, `src/render/gl/life.ts`)
+
+The 3D town used to show the thinking people where the simulation's coarse position put them, walking or standing.
+It now places them by presence, as the town view does: both views ask one holder (`TownPresence` in
+`src/sim/presence.ts`), which keeps the town plan and the day's presence and makes them again only when the day
+changes or a talk begins or ends. The plan's cells are turned into the 3D town's coordinates as the village is built
+from the same plan (`village.ts`: a cell is a third of a tile from the town's corner tile). Those indoors are not
+drawn, as in the town view. The figures take the pose presence gives them: standing, sitting on the ground to look at
+the sky, at work, kneeling, looking up or down, talking.
+
+When two decide to speak:
+- **They come together.** The one who opens the talk walks from where they are, along the town's ways at a walking
+  pace, to where the other is (their doorstep, if the other is indoors). Where the other "is" is now where their legs
+  so far actually put them: at a town meeting, out with a companion, at an earlier talk, or where they are walking to.
+  Before this phase it was where their plain day had them, without those, and up to a quarter of an hour early; the
+  browser test found talks held 80 m and more from where the one spoken to stood. The opener sets off at once (others
+  set off up to a quarter of an hour after an intention's hour, §2; at the live pace that is several seconds, half a
+  short talk). A talk that begins the moment their day
+  does now starts from where they woke, not at the meeting place (fixed in this phase).
+- **They face each other at a talking distance**, 1.2 m apart; three or more stand in a ring, facing its middle.
+- **They stay until the talk ends**, and a moment after its last line (`LINGER`, a tenth of an hour), then each goes
+  on with their day. Before this phase a finished talk vanished from presence at once and both were snatched back
+  to wherever their day had them; talks over today now stay in, with their end.
+
+### Turns, gestures and answers (`src/render/gl/figure.ts`, `src/ui/voices.ts`)
+
+The one whose line is being heard is the one drawn speaking: hands moving with the words, the jaw, the head. The
+others listen, head a little on one side, nodding now and then. In the pause before a reply (the delivery's
+pause, §4), the one about to answer shows how they take what was said, by the reply's act: a nod when they agree,
+a shake of the head when they disagree, a hand to the chin when they doubt or are unsure. With voices off, the one
+who last said a line is drawn speaking for about as long as it would take to say.
+
+### Heard in space
+
+When the observer is in the town (the 3D view, close enough that people are drawn as figures), they listen from
+near what they look at: a fifth of the way from the ground point in the middle of the view to the camera, turned as
+the camera is. Close in among the houses that is about 6 m from the middle of the view; pulling the camera back
+takes the ear up and away with it. (The first version listened from the camera itself, which even at the closest view
+is about 30 m from what it looks at, so a talk in the middle of the view was always faint and muffled.) Each line is placed at its speaker (a WebAudio `PannerNode` with head-related panning, 1.5 m above the
+ground, moved each frame as the speaker moves) and the listener follows the camera's position and direction:
+- **Quieter with distance**: the inverse law from 2 m (`rolloffFactor` 1.2), so a talk at 4 m is a little under half
+  as loud as at 2 m (0.45) and one at 20 m about a twelfth (0.085).
+- **Clearer close by**: further off, the higher sounds go first (a low-pass filter from 20 kHz close by down to
+  1.2 kHz at 40 m and beyond, `muffle()`), as speech sounds across a square.
+- **Not heard out of earshot**: beyond 40 m (`EARSHOT`) a line is not spoken at all, nor made by the voice server.
+  This is measured when the line is said, and again when its turn comes, from where the speaker is then (the voice
+  comes from there). At the live pace a game hour passes in a few seconds, so a speaker may already have walked on
+  by the time their line would play; it is then not heard.
+- **A talk followed on purpose** (its panel open, a watched person, the archive's 🔊) is heard as before, wherever
+  the observer is, unplaced.
+
+### Several talks at once
+
+Several talks can go on in different parts of the town; each is drawn where it is. Voices are not mixed: one line
+is heard at a time. Of the lines waiting, the first of each talk is a candidate (a talk's lines keep their order),
+and the nearest of those to the listener is spoken next; a followed talk counts as nearest. At most three lines
+wait (§4), so a far talk does not hold up a near one, and moving the camera to a talk makes it the one heard. How many
+talks the model holds at once is the cognition setting `talksAtOnce` (one by default, since each one more slows every
+talk on this hardware); the rules for space above do not depend on it.
+
+### Tests
+
+- `tests/presence.test.ts`: the views share one presence, made once a day and the same as presence for the hour,
+  and a town that is not the thinking town has none; a talk that begins at the first moment of the opener's day is
+  walked to (fails without the fix); the one spoken to at a town meeting is met there (fails without the fix); a talk over today keeps both together until a little after its last line, then
+  they walk on with no jump.
+- `tests/voice.test.ts`: voices further off are muffled more, never below 1.2 kHz, and not at all close by.
+- `tools/spatial-test.mjs`: the real app with a stand-in model and the voice server, at the live pace, the camera
+  over the thinking town. It waits for a talk the model opens, then checks that the opener walked over, the distance,
+  the facing, and that both are drawn as themselves. The stand-in opens only a few talks a day, so for the voices the
+  test opens its own (as the app does when someone comes to speak with the player) and stands over it: its lines are
+  heard, placed where the speaker stands; the one heard is the one drawn speaking; stepping back 25 m the voice is
+  further and less clear; the next to answer reacts first. Then a second talk is opened more than 50 m away (beyond earshot): both go
+  on at once, each where it is, and over the first, nothing of the second is heard and never two voices at once.
+  Every line heard in the town was within earshot, and from six tiles away a talk is not heard. Pictures:
+  `talk-close.png`, `talk-heard.png`, `talk-closer.png`.
+
+### Results
+
+Two runs of `tools/spatial-test.mjs` in a row, all checks passed in both (seed 42, the stand-in model, the Kokoro
+voice server, headless Edge at 1600×900):
+
+| Measure | Run 1 | Run 2 |
+|---|---|---|
+| Distance between the two talking | 1.20 m | 1.20 m |
+| Facing (cosine of each one's heading to the other) | 1.00 / 1.00 | 1.00 / 1.00 |
+| Voice off from its speaker | 0.00 m | 0.00 m |
+| Heard close by: distance, clear to | 5.6 m, 15.6 kHz | 5.8 m, 15.3 kHz |
+| Stepped back: distance, clear to | 28.4 m, 4.0 kHz | 30.0 m, 3.8 kHz |
+| The answer before a reply | a nod | a shake of the head |
+| Two talks at once: apart | 81 m | 110 m |
+| Over the near one for 40 s: lines heard from it / from the far one | 5 / 0 (it said 4) | 5 / 0 (it said 4) |
+| Two voices at once | never | never |
+| Frames per second over a talk (headless, not the target machine) | 60.1 | 59.2 |
+
+`tools/presence-test.mjs` (the town view against presence) passed after the changes to presence: everyone drawn where
+presence puts them at five hours, no one indoors drawn, the visit walked to and sat at.
+
+Getting there took a dozen runs, and most of what they found was in the game, not the test:
+- The talkers were not drawn close up, because the close-up figures were chosen by the simulation's coarse position.
+- A talk at the first moment of the opener's day had them at the meeting place from dawn.
+- The one spoken to was met where their plain day had them, not where they were (above).
+- The opener waited up to a quarter of an hour of game time (several seconds) before setting off.
+- A finished talk snatched both back into their day.
+- Lines played after their speaker had walked out of earshot.
+- The listener at the camera made every talk sound far off.
+The test had its own faults: it first waited at night, before any talks; then followed talks the stand-in model
+rarely opens (it now opens its own, as the app does); and once it moved the camera to a place that was not a number.
+That last made the listener's position not a number, and setting it threw an error in every frame, stopping each frame
+partway. Sound now never stops a frame, and positions are checked before use.
+
+### What it does not do (yet)
+
+- **No murmur.** Talks out of earshot, or waiting their turn, make no sound; a murmur of voices in a busy square would
+  be the next step.
+- **No interruptions.** A talk ends when the model or the rules end it. Someone walking up to two who are talking
+  does not join or interrupt them (group talks come from circles and town meetings, §0).
+- **Only the thinking town.** Presence covers the town whose people think; elsewhere people are drawn where the
+  simulation's coarse position puts them, as before.
+- **Not checked with the language model running.** As in §4.

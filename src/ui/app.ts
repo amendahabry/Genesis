@@ -147,6 +147,35 @@ export class App {
   /** People thinking for themselves through the model, in worlds lived day by day. */
   cog?: Cognition;
   aloud = new Voices();
+  /** Where the observer's ear is, between the middle of the view (0) and the camera (1). */
+  static readonly EAR_AT = 0.2;
+  /** When each person last said a line, and about how long it takes to say: who is speaking when no voice is heard. */
+  private spoke = new Map<number, { at: number; dur: number }>();
+  /** Talks in the 3D town: voices placed at the speakers and heard from the camera, and the figures' turns. */
+  private spatial() {
+    const r = this.r;
+    if (!(r instanceof GlRenderer)) { this.aloud.space = undefined; return; }
+    const L = r.life, MPT = 36; // metres in a tile
+    this.aloud.space ??= {
+      // the observer is in the town only while people are drawn as figures. They listen from near what they look at:
+      // a fifth of the way from the middle of the view to the camera (about 6 m away, close in among the houses),
+      // so a talk brought to the middle of the view is heard close, and pulling back takes the ear up and away.
+      listener: () => {
+        if (!(this.r instanceof GlRenderer) || !this.r.showCitizens || this.r.cam.zoom < 12) return undefined;
+        const c = this.r.camera, e = c.matrixWorld.elements, t = this.r.looking, k = App.EAR_AT; // the camera looks down its -z, +y up
+        const at = (a: number, b: number) => (a + (b - a) * k) * MPT;
+        return { pos: [at(t.x, c.position.x), at(t.y, c.position.y) + 1.6, at(t.z, c.position.z)], fwd: [-e[8], -e[9], -e[10]], up: [e[4], e[5], e[6]] };
+      },
+      where: (id) => { const p = (this.r as GlRenderer).life?.where.get(id); return p && [p[0] * MPT, p[1] * MPT, p[2] * MPT]; },
+    };
+    L.talkPart ??= (id) => {
+      const p = this.aloud.part(id);
+      if (p || (this.aloud.enabled && this.aloud.speaker !== undefined)) return p;
+      const s = this.spoke.get(id); // no voice: the one who last said a line speaks for as long as it takes to say
+      return s && performance.now() - s.at < s.dur ? { speaking: true } : undefined;
+    };
+    this.aloud.tick();
+  }
   private liveDirty = 0;
   /** The talk the player is holding in their own words. */
   private free?: { id: number; from: number; to: number };
@@ -275,7 +304,12 @@ export class App {
         if (!v) return;
         refreshTurn(this.w, v);
         const watched = !!document.querySelector(`[data-turn="${v.id}"]`) || talkers(v).some((x) => this.cog?.watch.has(x));
-        if (n.what === 'turn' && n.ok && watched) this.aloud.follow(this.w, v);
+        if (n.what === 'turn' && n.ok) {
+          const l = v.lines[v.lines.length - 1];
+          if (l) this.spoke.set(l.who, { at: performance.now(), dur: Math.max(1500, l.txt.split(/\s+/).length * 380) });
+          // a talk followed in a panel is heard wherever the observer is; others only within earshot in the 3D town
+          if (watched) this.aloud.follow(this.w, v); else if (this.aloud.space?.listener()) this.aloud.follow(this.w, v, false);
+        }
         if (this.free?.id === v.id && ((n.what === 'turn' && n.ok) || n.what === 'close')) document.dispatchEvent(new CustomEvent('mind-turn', { detail: { conv: v, failed: n.what === 'close' } }));
       });
       this.cog.hour = () => this.hour ?? 12;
@@ -1357,6 +1391,7 @@ export class App {
     const hour = this.hour;
     if (hour !== undefined && this.r instanceof GlRenderer && !this.r.hourHeld) this.r.setHour(hour);
     if (this.town) this.livedTown(hour);
+    try { this.spatial(); } catch (e) { console.warn('voices in space:', e); } // sound never stops a frame
     this.director?.frame(t);
     if (this.town?.isOpen) {
       const marked = [playerCitizen(this.w)?.id, this.sel.kind === 'citizen' ? this.sel.id : undefined].filter((x): x is number => x !== undefined);

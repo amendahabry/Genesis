@@ -17,9 +17,9 @@
 // town's ways (routeBetween), at a walking pace in metres an hour. People leave a building by its door and go in
 // by it; while inside they are not seen.
 
-import { CELLS, routeBetween, type Lot, type TownPlan } from './townplan';
+import { CELLS, routeBetween, townPlan, type Lot, type TownPlan } from './townplan';
 import type { World } from './world';
-import type { Citizen } from './types';
+import type { Citizen, Settlement } from './types';
 import type { Slot } from './mind/types';
 import type { Interest } from './mind/awaken';
 import { weatherOf } from './mind/awaken';
@@ -253,12 +253,26 @@ export function presenceDay(w: World, plan: TownPlan, talks: TalkAt[] = []): Pre
 
   // 4. talks under way: the one who spoke first goes to where the other is, and they stay together
   for (const t of talks) {
-    const host = t.to, at = placeAt(host, t.h0);
+    const host = t.to, at = whereAt(host, t.h0);
     if (!at) continue;
     const meet: Place = at.inside && homeOf(host) ? doorstep(plan, homeOf(host)!, `${name(host)}’s doorstep`) : at;
     for (const id of t.ids) put(id, { h0: t.h0, h1: t.h1 ?? Math.min(24, t.h0 + 1.5), at: { ...meet, key: `talk${t.conv}` }, act: 'talk', doing: id === host ? 'talks' : `talks with ${name(host)}`, cause: 'talk', with: t.ids.filter((x) => x !== id), ref: t.conv });
   }
+  /**
+   * Where someone actually is at an hour, as their legs so far have it (they set off a little after an intention's
+   * hour, and walk): the place they are at, or the one they are walking to. Talks before this one count.
+   */
+  function whereAt(id: number, h: number): Place | undefined {
+    const c = w.cById.get(id), L = c ? splice(base.get(id), windows.get(id) ?? []) : [];
+    if (!c || !L.length) return placeAt(id, h);
+    const legs = legsOf(w, plan, c, L);
+    const g = legs.find((x) => h >= x.h0 && h < x.h1) ?? (h < legs[0].h0 ? legs[0] : legs[legs.length - 1]);
+    return g.k === 'walk' ? g.to : g.at;
+  }
+  /** Where someone is at an hour: in a window laid over their day (a gathering, going along with someone, a talk), else where their day has them. */
   function placeAt(id: number, h: number): Place | undefined {
+    const W = windows.get(id)?.filter((x) => h >= x.h0 && h < x.h1).at(-1);
+    if (W) return W.at;
     const L = base.get(id);
     if (L) return [...L].reverse().find((y) => y.h <= h)?.at ?? L[0].at;
     const l = homeOf(id);
@@ -282,7 +296,10 @@ function splice(day: Plan1[] | undefined, win: { h0: number; h1: number; at: Pla
   const L: (Plan1 & { h1?: number })[] = (day ?? []).map((x) => ({ ...x }));
   for (const x of win.sort((a, b) => a.h0 - b.h0)) {
     const resume = day ? [...day].reverse().find((y) => y.h <= x.h1) : undefined;
+    // a window from the first moment of the day: they are first where they woke, and go from there
+    const woke = L.length && L[0].h >= x.h0 && L[0].h < x.h1 && L[0].at.key !== x.at.key ? { ...L[0], h: Math.max(0, x.h0 - 0.01) } : undefined;
     for (let i = L.length - 1; i >= 0; i--) if (L[i].h >= x.h0 && L[i].h < x.h1) L.splice(i, 1);
+    if (woke) L.push(woke);
     L.push({ h: x.h0, h1: day ? undefined : x.h1, at: x.at, act: x.act, doing: x.doing, cause: x.cause, with: x.with, ref: x.ref });
     // the day resumes, unless what was meant for that hour has less than half an hour left
     const next = day?.find((y) => y.h > x.h1)?.h ?? 24;
@@ -304,8 +321,9 @@ function legsOf(w: World, plan: TownPlan, c: Citizen, L: (Plan1 & { h1?: number 
       const pts: [number, number][] = [[at.x, at.y], ...route.map((k) => cellXY(plan, k)), [x.at.x, x.at.y]];
       const len = [0];
       for (let j = 1; j < pts.length; j++) len.push(len[j - 1] + Math.hypot(pts[j][0] - pts[j - 1][0], pts[j][1] - pts[j - 1][1]));
-      // people do not all set off on the hour: up to a quarter of an hour later, by who they are and when
-      const h0 = Math.max(t, x.h + h32(c.id, Math.round(x.h * 10)) * 0.25), dur = len[len.length - 1] / pace;
+      // people do not all set off on the hour: up to a quarter of an hour later, by who they are and when; but one
+      // going to speak to someone goes at once
+      const h0 = Math.max(t, x.h + (x.cause === 'talk' ? 0 : h32(c.id, Math.round(x.h * 10)) * 0.25)), dur = len[len.length - 1] / pace;
       if (h0 > t) out.push({ k: 'stay', h0: t, h1: h0, at, act: out.length ? (out[out.length - 1] as Stay).act ?? 'stand' : 'stand', doing: out.length ? out[out.length - 1].doing : x.doing, cause: out.length ? out[out.length - 1].cause : x.cause, with: [] });
       out.push({ k: 'walk', h0, h1: h0 + dur, from: at, to: x.at, pts, len, doing: `${verbTo(x)} ${x.at.name}`, cause: x.cause });
       t = h0 + dur;
@@ -372,18 +390,45 @@ export function posesAt(day: PresenceDay, hour: number): Map<number, Pose> {
   return out;
 }
 
-/** Talks under way in a town, as presence needs them: who, the one first spoken to, from what hour. */
+/** How long two stay together after a talk's last line (hours): a word of leave-taking, then each goes on. */
+export const LINGER = 0.1;
+
+/** Talks of the day in a town, as presence needs them: who, the one first spoken to, from what hour, and until when
+ *  for those over. Talks over stay in, so the two are not snatched back into their day when a talk ends. */
 export function talksAt(w: World, sid: number, hour: number): TalkAt[] {
   const M = w.ext.mind;
   if (!M) return [];
   const out: TalkAt[] = [];
   for (const v of M.convs.slice(-30)) {
-    if (!v.live || v.set !== sid || v.t !== w.tick) continue;
-    const h0 = v.lines[0]?.h ?? hour;
-    out.push({ conv: v.id, ids: talkers(v).filter((x) => x > 0 && !v.gone?.includes(x)), to: v.b, h0: Math.min(h0, hour) });
+    if (v.set !== sid || v.t !== w.tick || v.kind !== 'own') continue;
+    const ids = talkers(v).filter((x) => x > 0 && !v.gone?.includes(x));
+    if (v.live) { out.push({ conv: v.id, ids, to: v.b, h0: Math.min(v.lines[0]?.h ?? hour, hour) }); continue; }
+    // a talk over today: they stayed together until its last line, and a little after, then went on with their day
+    const h0 = v.lines[0]?.h, h1 = v.lines[v.lines.length - 1]?.h;
+    if (h0 !== undefined && h1 !== undefined) out.push({ conv: v.id, ids, to: v.b, h0, h1: Math.min(24, h1 + LINGER) });
   }
   return out;
 }
 
 /** The slot of someone's day at an hour, for views that want only the words. */
 export const slotNow = (day: Slot[], hour: number) => slotAt(day, hour);
+
+/**
+ * A town's presence as a view keeps it: the plan and the day's presence, made again only when the day changes or a
+ * talk begins or ends; the poses for any hour are then a lookup. Shared by the town view and the 3D town.
+ */
+export class TownPresence {
+  plan: TownPlan | null = null;
+  day: PresenceDay | null = null;
+  private key = '';
+  /** The poses at an hour, or none when the town is not the thinking town of a world lived day by day. */
+  poses(w: World, s: Settlement, hour: number, plan?: TownPlan): Map<number, Pose> {
+    const M = w.ext.mind;
+    if (!M?.life || M.set !== s.id) { this.day = null; this.plan = null; this.key = ''; return new Map(); }
+    if (plan) this.plan = plan;
+    else if (!this.plan || this.plan.sid !== s.id || this.plan.tick !== w.tick) this.plan = townPlan(w, s);
+    const talks = talksAt(w, s.id, hour), key = `${this.plan.sid}:${this.plan.tick}:${talks.map((t) => `${t.conv}/${t.ids.join('.')}/${t.h1 ?? ''}`).join(',')}`;
+    if (key !== this.key || !this.day) { this.day = presenceDay(w, this.plan, talks); this.key = key; }
+    return posesAt(this.day, hour);
+  }
+}

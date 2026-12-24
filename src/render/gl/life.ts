@@ -30,6 +30,12 @@ import type { Elevation } from './elevation';
 import type { Emitter } from './towns';
 import { appearanceOf } from '../../sim/appearance';
 import { animate, buildFigure, disposeFigure, type Figure } from './figure';
+import type { Act } from '../../sim/presence';
+
+/** Where presence puts a person this frame (in tiles), what they are doing, and which way they face (as `face`). */
+export interface Posed { x: number; z: number; face: number; act: Act; inside: boolean; look?: 'up' | 'down' }
+/** How someone in a talk takes part at this moment: speaking, or answering what was said. */
+export interface TalkPart { speaking: boolean; react?: 'nod' | 'shake' | 'think'; reactT?: number }
 
 /** A part of a mesh: tinted per instance (0) or keeping its own colour (1). */
 function part(g: THREE.BufferGeometry, own: number, hex: number) {
@@ -192,6 +198,12 @@ export class Life {
   nearGroup = new THREE.Group();
   /** The most people drawn as themselves (the graphics setting `figures`). */
   nearMax = 32;
+  /** The thinking town's people where presence puts them (src/sim/presence.ts), set by the renderer each frame. */
+  posed = new Map<number, Posed>();
+  /** Who is speaking in a talk, and how the others take it (from the voices, or the talk's last line). */
+  talkPart?: (id: number) => TalkPart | undefined;
+  /** Where each person was drawn this frame (tiles: x, height, z), for sound placed in space. */
+  where = new Map<number, [number, number, number]>();
   private shadows: boolean;
   private m4 = new THREE.Matrix4();
   private q = new THREE.Quaternion();
@@ -304,7 +316,9 @@ varying float vSeed;`)
     const cam = this.uniforms.uCamPos.value as THREE.Vector3, k = this.uniforms.uPxK.value as number;
     const out: { id: number; d: number }[] = [];
     for (const c of people) {
-      const x = c._rx ?? c.x, z = c._ry ?? c.y, d = Math.hypot(cam.x - x, cam.y - this.el.at(x, z), cam.z - z);
+      const P = this.posed.get(c.id);
+      if (P?.inside) continue;
+      const x = P ? P.x : c._rx ?? c.x, z = P ? P.z : c._ry ?? c.y, d = Math.hypot(cam.x - x, cam.y - this.el.at(x, z), cam.z - z);
       if ((k / Math.max(0.01, d)) * PERSON_H >= NEAR_PX) out.push({ id: c.id, d });
     }
     out.sort((a, b) => a.d - b.d);
@@ -347,11 +361,15 @@ varying float vSeed;`)
     const close = showPeople && this.nearMax > 0 ? this.closest(people) : new Set<number>();
     let built = 0;
     if (showPeople) {
+      this.where.clear();
       for (const c of people) {
         if (np >= this.people.instanceMatrix.count) break;
-        const x = c._rx ?? c.x, y = c._ry ?? c.y;
+        const P = this.posed.get(c.id);
+        if (P?.inside) continue; // indoors: unseen, as in the town view
+        const x = P ? P.x : c._rx ?? c.x, y = P ? P.z : c._ry ?? c.y;
         const st = this.stand(x, y);
-        const a = this.face(c.id, c.x - x, c.y - y);
+        const a = P ? P.face : this.face(c.id, c.x - x, c.y - y);
+        this.where.set(c.id, [x, st.y, y]);
         const child = c.prof === 'child';
         const hex = c.disease ? 0x8fcf5a : parseInt(PROF_COLOR[c.prof].slice(1), 16);
         if (st.wet && nb < this.boats.instanceMatrix.count) { this.put(this.boats, nb++, x, st.y, y, a, 1, 0xffffff); }
@@ -380,7 +398,9 @@ varying float vSeed;`)
             n.fig.root.visible = true;
             n.fig.root.position.set(x, st.y, y);
             n.fig.root.rotation.y = a + Math.PI / 2; // the figure faces +z; instanced figures face +x
-            animate(n.fig, { act: gt.amt > 0.3 ? 'walk' : 'stand', t, moved: Math.min(moved, 3.2 * dt) });
+            const act: Act = P && P.act !== 'walk' && P.act !== 'sleep' ? P.act : gt.amt > 0.3 ? 'walk' : 'stand';
+            const part = act === 'talk' ? this.talkPart?.(c.id) : undefined;
+            animate(n.fig, { act, t, moved: Math.min(moved, 3.2 * dt), look: P?.look, speaking: part?.speaking, react: part?.react, reactT: part?.reactT, seated: P?.act === 'gaze' ? 'ground' : undefined });
             continue;
           }
         }

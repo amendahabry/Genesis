@@ -408,6 +408,9 @@ export interface Motion {
   act: Act; t: number; speaking?: boolean; look?: 'up' | 'down'; seated?: 'stool' | 'ground';
   /** Metres walked since the last frame, when the figure is placed in a world not measured in metres. */
   moved?: number;
+  /** A listener's answer to what was just said, and how long ago it began (s): a nod, a shake of the head, or a
+   *  pause to think (a hand to the chin). Each lasts a moment and fades. */
+  react?: 'nod' | 'shake' | 'think'; reactT?: number;
 }
 const TWO_HANDS = new Set<Tool>(['hoe', 'axe', 'pick']);
 
@@ -472,6 +475,7 @@ export function animate(fig: Figure, m: Motion) {
     case 'talk': case 'stand': {
       idle(fig, t, 1);
       if (m.act === 'talk') talk(fig, t, !!m.speaking);
+      if (m.react && !m.speaking) react(fig, m.react, m.reactT ?? 0);
       if (m.look === 'up') { K[B.neck].rotation.x = -0.3; K[B.head].rotation.x = -0.45; }
       break;
     }
@@ -511,6 +515,19 @@ function talk(fig: Figure, t: number, speaking: boolean) {
     // hands clasped in front, or arms folded
     if (id % 2) { K[B.lUp].rotation.x = K[B.rUp].rotation.x = -0.3; K[B.lFore].rotation.x = K[B.rFore].rotation.x = -1.2; K[B.lUp].rotation.z = 0.2; K[B.rUp].rotation.z = -0.2; K[B.lFore].rotation.y = 0.6; K[B.rFore].rotation.y = -0.6; }
     else { K[B.lUp].rotation.x = K[B.rUp].rotation.x = -0.15; K[B.lFore].rotation.x = K[B.rFore].rotation.x = -0.5; K[B.lUp].rotation.z = 0.25; K[B.rUp].rotation.z = -0.25; }
+  }
+}
+
+/** A listener's answer: a nod (agreeing), a shake of the head (disagreeing), or a hand to the chin (doubt). */
+function react(fig: Figure, k: 'nod' | 'shake' | 'think', since: number) {
+  const K = fig.bones, dur = k === 'think' ? 2.6 : 1.3;
+  if (since < 0 || since > dur) return;
+  const fade = Math.sin((since / dur) * Math.PI); // in and out
+  if (k === 'nod') K[B.head].rotation.x = Math.max(0, Math.sin(since * 9)) * 0.28 * fade + 0.04;
+  else if (k === 'shake') { K[B.head].rotation.y = Math.sin(since * 11) * 0.32 * fade; K[B.head].rotation.z = 0; }
+  else {
+    K[B.rUp].rotation.x = -0.9 * fade; K[B.rUp].rotation.z = -0.1; K[B.rFore].rotation.x = -2.1 * fade; K[B.rHand].rotation.z = -0.3;
+    K[B.head].rotation.x = 0.1 * fade; K[B.head].rotation.z = -0.08 * fade;
   }
 }
 

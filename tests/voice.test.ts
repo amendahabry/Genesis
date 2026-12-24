@@ -66,3 +66,10 @@ test('how a line is meant changes its delivery; marks the engine reads badly are
   assert.ok(grief.speed < calm.speed && grief.pitch < calm.pitch, 'grief is slower and lower');
   assert.equal(speakable('“The sky — it is tired,” she said. *sighs*'), 'The sky, it is tired, she said. sighs');
 });
+
+test('voices heard from further off are muffled more, and never below what speech needs', async () => {
+  const { muffle, EARSHOT } = await import('../src/ui/voices');
+  let prev = Infinity;
+  for (const m of [0, 4, 8, 15, 25, EARSHOT, 100]) { const f = muffle(m); assert.ok(f <= prev && f >= 1200, `${m} m: ${f} Hz`); prev = f; }
+  assert.equal(muffle(2), 20000, 'close by, every sound');
+});

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createWorld, type World } from '../src/sim/world';
 import { deserializeWorld, serializeWorld } from '../src/sim/serialize';
 import { townPlan } from '../src/sim/townplan';
-import { CELL_M, WALK_CELLS_H, poseOf, posesAt, presenceDay, type PresenceDay, type Stay } from '../src/sim/presence';
+import { CELL_M, WALK_CELLS_H, poseOf, posesAt, talksAt, TownPresence, LINGER, presenceDay, type PresenceDay, type Stay } from '../src/sim/presence';
 import { slotAt } from '../src/sim/mind/life';
 import { mindOf } from '../src/sim/mind/mind';
 import { run, stateHash } from './helpers';
@@ -108,4 +108,60 @@ test('a town meeting brings its people to the square; a talk brings the one who 
   const T = posesAt(withTalk, 9.9), pa = T.get(a)!, pb = T.get(b)!;
   assert.equal(pa.act, 'talk'); assert.equal(pb.act, 'talk');
   assert.ok(metres(pa, pb) > 0.6 && metres(pa, pb) < 2.5, `talking distance (${metres(pa, pb).toFixed(2)} m)`);
+});
+
+test('the views share one presence: the same poses as the day itself, made once a day and again only when a talk begins', () => {
+  const w = lived(), s = w.sById.get(w.ext.mind!.set)!, P = new TownPresence(), before = stateHash(w);
+  const p = P.poses(w, s, 10), day = P.day!;
+  assert.deepEqual([...p.entries()], [...posesAt(today(w), 10).entries()], 'the same poses as presence for the hour');
+  P.poses(w, s, 15);
+  assert.equal(P.day, day, 'another hour of the same day is a lookup, not made again');
+  assert.equal(stateHash(w), before, 'nothing in the world changes');
+  const other = [...w.sById.values()].find((x) => x.id !== s.id)!;
+  assert.equal(P.poses(w, other, 10).size, 0, 'a town that is not the thinking town has no presence');
+});
+
+test('a talk that begins the moment the day does: the one who opens it is first where they woke, and walks over', () => {
+  const w = lived(), day0 = today(w);
+  const ids = [...day0.who.values()].filter((x) => !x.partial).map((x) => x.id);
+  // two who wake in different places
+  const first = (id: number) => day0.who.get(id)!.legs[0];
+  const a = ids.find((id) => ids.some((b) => b !== id && metres(posesAt(day0, first(id).h0 + 0.02).get(id)!, posesAt(day0, first(id).h0 + 0.02).get(b)!) > 10))!;
+  const b = ids.find((x) => x !== a && metres(posesAt(day0, first(a).h0 + 0.02).get(a)!, posesAt(day0, first(a).h0 + 0.02).get(x)!) > 10)!;
+  const h0 = first(a).h0;
+  const legs = today(w, [{ conv: 7, ids: [a, b], to: b, h0 }]).who.get(a)!.legs;
+  const i = legs.findIndex((g) => g.k === 'stay' && g.ref === 7);
+  assert.ok(i > 0, 'the talk is not the first thing in their day');
+  assert.equal(legs[i - 1].k, 'walk', 'they walk to it');
+  assert.equal(legs[i - 1].cause, 'talk');
+});
+
+test('a talk over today: the two stay together a moment after its last line, then walk on, without a jump', () => {
+  const w = deserializeWorld(serializeWorld(lived())), M = w.ext.mind!, s = w.sById.get(M.set)!;
+  const ids = [...today(w).who.values()].filter((x) => !x.partial).map((x) => x.id), [a, b] = ids;
+  const line = (who: number, h: number) => ({ who, act: 'say', txt: 'Well.', h });
+  M.convs.push({ id: M.next++, t: w.tick, set: s.id, a, b, kind: 'own', topic: 'trade' as never, lines: [line(a, 10), line(b, 10.3), line(a, 10.6)], out: [], sig: 0.3, by: 'model', x: s.x, y: s.y, live: false, fin: 'done' } as never);
+  const talks = talksAt(w, s.id, 14);
+  assert.equal(talks.length, 1, 'an ended talk of today is still known');
+  assert.ok(Math.abs(talks[0].h1! - (10.6 + LINGER)) < 1e-9, 'it ends a little after its last line');
+  const day = today(w, talks);
+  const at = (h: number) => posesAt(day, h);
+  assert.equal(at(10.5).get(a)!.act, 'talk'); assert.equal(at(10.5).get(b)!.act, 'talk');
+  // sampled every half minute across the end, nobody moves faster than a walk
+  for (const id of [a, b]) for (let h = 10.4; h < 11.5; h += 1 / 120) {
+    const p = at(h).get(id), q = at(h + 1 / 120).get(id);
+    if (p && q) assert.ok(Math.hypot(p.x - q.x, p.y - q.y) <= (WALK_CELLS_H / 120) * 1.05 + 0.01 + 1.2 / CELL_M, `${id} at ${h.toFixed(2)}: no jump`);
+  }
+});
+
+test('the one spoken to is met where they really are: at a town meeting, not where their day alone would have them', () => {
+  const w = deserializeWorld(serializeWorld(lived())), M = w.ext.mind!, day0 = today(w);
+  const ids = [...day0.who.values()].filter((x) => !x.partial).map((x) => x.id), who = ids.slice(0, 4), a = ids[5];
+  (M.gatherings ??= []).push({ id: M.next++, t: w.tick, k: 'assembly', who, about: 'the stores', lines: [] });
+  const met = today(w), h0 = 17.7, b = who[0], there = posesAt(met, h0).get(b)!;
+  assert.match(there.place, /town meeting/);
+  const withTalk = today(w, [{ conv: 9, ids: [a, b], to: b, h0, h1: h0 + 0.5 }]);
+  const pa = posesAt(withTalk, h0 + 0.45).get(a)!;
+  assert.equal(pa.act, 'talk');
+  assert.ok(metres(pa, there) < 4, `they talk at the meeting (${metres(pa, there).toFixed(1)} m from where b stood)`);
 });
