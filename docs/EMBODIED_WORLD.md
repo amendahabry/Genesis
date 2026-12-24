@@ -8,7 +8,7 @@ The rules of the earlier stages hold. The simulation stays authoritative and det
 person is derived from what the simulation holds about them. Nothing here writes to the world, so saves, replays
 and the course of the world are unchanged. A model only proposes words, as before.
 
-Status: Phase 0 done. Phase 1 (physical presence) has its core and a first view; see §2.
+Status: Phase 0 done. Phase 1 (physical presence) has its core and a first view; see §2. Phase 2 (character representation) has its characters, gallery and close-up drawing in the 3D town; see §3.
 
 ## 0. The foundation
 
@@ -49,7 +49,21 @@ offered: a promise is an easy way to close, and a promise already kept invites "
 Only what the model is asked changes. The engine's promises, their keeping and breaking, and replay are as before.
 Test: `tests/mind-own.test.ts`, "promises are offered once a talk turns to doing something…".
 
-Measured with the model, the same town, seed and pace as aw2 (`aw3`): *pending, see §0 results below*.
+Measured with the model (Qwen3.5-4B on the GTX 1050), the same town, seed and pace as aw2, one hour (`aw3`):
+
+| Run | Talks | Ended on a plan | Ended with a bye | Ended on the matter | "my word" / "ten coins" lines | Endings alike another |
+|---|---|---|---|---|---|---|
+| aw2 | 18 | 15 (83%) | 1 (6%) | 2 (11%) | 18 (16%) | 3 (17%) |
+| aw3 | 18 | 11 (61%) | 0 | 7 (39%) | 4 (3%) | 0 |
+
+Talks now often end where the matter stands: "Wind can push a seed. It cannot pull a bone to mend itself."
+/ "The rain brings mud that trips the feet." / "The sky is bright, Keia. It does not get tired like the ground."
+Promises are still made where the talk was about work (11 in the hour), and the plans that remain are about the
+work in hand ("I'll have you help me with the plow"). What talk is about held as before (`tools/diversity.ts`):
+21 talks on 21 subjects, a spread of 2.72 bits over questions and 2.60 over ideas. Over the hour: 346 model
+calls, none failed; 62 lines refused as unfounded (23 times the speaker then said something they had grounds
+for); lines adding almost nothing 10.5%; no line repeated. The
+replay without the model gave the same world to the last byte.
 
 ### Group talks with the model
 
@@ -68,7 +82,20 @@ These are left for Phase 5 (gatherings), where they matter most: mourners, guest
 include people who do not think with the model, present and drawn, even if only those who do think speak.
 
 A real-model session was resumed from a save made on day 780 of that run, one day before a town meeting and with two
-circle meetings in the following fortnight: *pending, see §0 results below*.
+circle meetings in the following fortnight. It ran for 16 minutes of real time, one day a minute, days 780 to 795 (`gr1`):
+
+- **Both meetings of the star-watchers' circle became group talks** (days 785 and 792), each with three people
+  speaking (5 and 6 lines). They spoke to and about each other, and they disagreed: one held that the black storm was
+  night, another had never seen it. The talks left marks: trust lost where one "knew otherwise", a 12-day watch
+  begun, someone resolved to give more time to thinking. In the second talk, "Hot words, cold hearth" was a
+  proverb that did not fit what was being said.
+- **No town meeting was held.** In autumn a meeting over the coming winter is a chance each day. Once the model
+  speaks, the run is no longer the rules-only run, and the draw that gave a meeting on day 781 there did not
+  come here. A session that has to see a town meeting voiced needs a hardship meeting (empty stores or sickness),
+  which is decided by the town's state, not by chance.
+- The rest of the session was as in the hours before: 5 talks of their own, 84 model calls with none failed,
+  1 of 29 lines adding almost nothing, no line repeated, and the replay without the model gave the same world to
+  the last byte.
 
 ### The 24-hour soak
 
@@ -167,3 +194,112 @@ view does so now. The 3D village will do the same with Phase 2's characters, at 
 
 Building a day's presence for a town of 21 covered people takes about 6 ms, once a day, and again when a talk begins or
 ends; the poses each frame are a lookup and a small arrangement.
+
+## 3. Character representation
+
+### Choices
+
+**Original procedural characters, no downloaded models.** Every person is built from what the simulation holds
+about them, in code (`src/render/gl/figure.ts`), with no outside meshes, textures or rigs. The reasons:
+- a person has to age continuously from birth to old age, and children have to resemble their parents. A fixed set of
+  bought or downloaded models cannot do either;
+- the figure has to match the portrait already shown in the panels (`src/ui/dom.ts`), which is drawn from the same
+  hashes;
+- there is no licence to track or to get wrong. Nothing here comes from outside the project, so §Licences has
+  nothing to add for characters.
+
+**One style throughout.** The figures are softly shaded and modelled smooth, and their colours are taken from the
+portrait. They are stylized rather than realistic: no textures, and the proportions are close to life but simplified.
+At the distances the town is watched from, the silhouette, the clothes and the colouring are what make a person
+recognizable, and the face matters close up.
+
+### What a person looks like (`src/sim/appearance.ts`)
+
+`appearanceOf(w, c, atAge?)` is pure: it reads the person and returns everything a figure needs, with a `key` that
+changes when the look does. It writes nothing.
+
+- **The portrait's colouring, exactly.** Skin, hair colour, greying (from 55, white from 68), hair style, beard
+  and headwear are worked out with the same hashes and thresholds as the portrait. A test compares the two for
+  200 people of a world.
+- **Inherited features.** Eighteen features (jaw, cheekbones, chin, nose width, length and bridge, brow, eye size and
+  spacing, lips, ears, forehead, height, build, eye colour, how early they grey and go bald, freckles) are each the
+  parents' mean, drawn 72% of the way toward it, plus some of the person's own. A test shows that children are closer
+  to their parents than to others, by more than half.
+- **Age.** Stature follows a growth curve: a third of adult height at two, half at five, three quarters at ten,
+  full by eighteen. A child's head is larger for its body. From middle age come wrinkles, then a stoop; greying and
+  balding follow the portrait. Small children wear a smock and carry nothing. Elders past 66 walk with a staff.
+- **Clothing by era, trade, wealth and season.** Hide and wraps in the first ages, then wool and linen, later
+  dyed cloth with trims. Each trade has its garment and cloth: a farmer's tunic, a straw hat in summer, a soldier's
+  spear and cloak, a priest's robe, a merchant's dyed coat. Wealth adds dye, trim and fewer patches. Winter adds a
+  cloak or hood.
+- **The tool of their trade**: hoe, axe, pick, hammer, net, basket, scroll, spear or staff.
+
+### The figure (`src/render/gl/figure.ts`)
+
+One skinned mesh per person, about 9,000 to 14,000 triangles, in one draw call, with 20 bones and vertex colours.
+- **The face is modelled.** The skull is shaped by the jaw, cheekbone, chin and forehead features. The eyes (white,
+  iris in the person's eye colour, pupil, a lid that droops a little more with age), brows, nose, lips and ears all
+  sit on the face's own surface. The nose is one smooth wedge, and the lower lip is on the jaw so the mouth opens to
+  speak. Lines of age are added at the mouth and the forehead.
+- **Hair and beards grow on the head's own shape.** Hair is a shell over the skull. Outside the hair, the shell sinks
+  under the skin, so the hairline is where two smooth surfaces meet. The same is done for beards over jaw and cheeks,
+  leaving the mouth bare.
+- **Animations**, procedural, on the same skeleton:
+  - walking: the stride follows the distance moved, so feet do not slide;
+  - standing idle: breathing, weight shifts and glances;
+  - working with their tool, by trade;
+  - sitting (on a stool where there is none to sit on) and eating;
+  - kneeling in prayer;
+  - sitting on the ground looking up at the sky;
+  - talking: the speaker gestures and moves the jaw, and the listener holds still with the head a little to one side.
+- Age shows in motion too: the old stoop, take shorter strides and swing their arms less.
+
+### In the town (`src/render/gl/life.ts`)
+
+Close to the camera, the people drawn taller than 36 pixels are drawn as themselves, nearest first. Everyone else
+stays the instanced figure in the trade colour, as before. A figure is built at most two a frame and rebuilt when
+the person's look changes (they age, change trade or season). It is freed four seconds after leaving the view. How
+many people are drawn this way is a graphics setting, "Close-up characters": low 8, medium 16, high 32, ultra 48,
+cinematic 64, or none.
+
+Measured on the Intel UHD 630 at 1920×1080, in the reference settlement's street views (`tools/gfx-gallery.mjs
+--scenes tools/slice-scenes.json`):
+
+| Scene | No close-up characters | 32 |
+|---|---|---|
+| v02-street | 15.0 fps (1% low 12.0) | 14.3 fps (1% low 12.0) |
+| v03-lane | 13.9 fps (1% low 11.8) | 13.6 fps (1% low 11.8) |
+
+The characters cost about 2–5% there. That machine's frame rate in these views is set by the town and the land,
+not the people.
+
+### The gallery (`characters.html`, `tools/characters-gallery.mjs`)
+
+A page for judging the characters by eye, served by the dev server. It is not part of the game. It makes a world
+(seed 42, 900 days) and shows real people of its town:
+- ten thinking people in a line, each at something their days hold;
+- a family: two parents and their children;
+- one person at seven ages, 4 to 82;
+- faces close up.
+
+`node tools/characters-gallery.mjs [outdir] [seed] [days]` takes the pictures (default `test-output/characters/`),
+writes who was shown and their triangle counts, and times the frame rate with everyone moving: 60 fps, the
+display's limit, with 23 people on the Intel UHD 630.
+
+### Tests (`tests/appearance.test.ts`)
+
+- colouring matches the portrait for 200 people of a world (skin and hair, read from the portrait's own SVG);
+- the look is the same asked twice and after a save and load, looking changes nothing in the world, and no two of
+  60 people share a key;
+- children are closer to their parents than to others;
+- age: growth, wrinkles, stoop, greying, balding, the small child's smock, no tool for a child;
+- the tools and garments of each trade.
+
+### What it does not do (yet)
+
+- **The 3D view does not place people by presence.** It still puts them where the simulation's day puts them, so
+  its people walk and stand but do not yet sit, kneel, work or talk there. Those poses are seen in the gallery.
+  Joining presence to the 3D town is the observer's work (Phase 6).
+- **Close up, the figures are still simple**: no fingers, cloth that does not move, hair as one shell. They are
+  meant to be watched at the distance of a street, not a portrait.
+- **Expressions** beyond speaking (smiles, grief, anger) are not yet shown.

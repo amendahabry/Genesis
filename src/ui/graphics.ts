@@ -72,6 +72,7 @@ export function graphicsDialog(host: GfxHost, results?: BenchResult) {
       <section><h4>Atmosphere</h4>
         ${sel('dayLength', 'A day of the picture', [[0, 'Held (early afternoon)'], [240, '4 minutes'], [720, '12 minutes'], [1800, '30 minutes']], 'the hour is the picture’s own: a step of the simulation is a whole day')}
         ${sel('post', 'Bloom and colour grade', [['off', 'Off'], ['night', 'At dusk and night'], ['always', 'Always']])}
+        ${sel('figures', 'Close-up characters', [[0, 'None'], [8, '8'], [16, '16'], [32, '32'], [48, '48'], [64, '64']], 'people near the camera drawn with their own face, build and clothes')}
         ${sel('precip', 'Rain and snow', [[0, 'None'], [800, 'Light'], [2500, 'Full'], [6000, 'Dense']], 'where the simulation’s weather is wet')}
       </section>
       <section><h4>This computer</h4>

@@ -33,6 +33,9 @@ All numbers below were measured on this machine (Windows 11, Node via `tsx`, Edg
 | `npx tsx tools/mind-demo.ts [seed]` | Finds one spontaneous conversation that changed what someone did, and replays the day without it |
 | `npx tsx tools/mind-report.ts [seed] [years] [minds]` | What a thinking town did on its own |
 | `npx tsx --expose-gc tools/mind-bench.ts [seed] [years]` | What minds cost: speed, longest day, memory, save size |
+| `npx tsx tools/endings.ts <run.json> ...` | How real-model talks end: on a plan, a goodbye or the matter, with lines and endings that repeat |
+| `node tools/presence-test.mjs <outdir>` | Physical presence in the real town view: poses at six hours of the day, drawn where presence puts them, none drawn indoors, a visit followed from its walk to the doorstep |
+| `node tools/characters-gallery.mjs [outdir] [seed] [days]` | Pictures of a town's people as 3D characters (line-up at their activities, a family, one person at seven ages, faces), triangle counts and frame rate |
 | `node tools/replay-test.mjs <outdir>` | Presets, world codes, starting conditions; marks a Moment, returns to it and checks the same history replays |
 
 ## Milestones (local commits only, nothing pushed)
@@ -68,6 +71,9 @@ All numbers below were measured on this machine (Windows 11, Node via `tsx`, Edg
 | fa3e70e | Why the throne falls in the test's war; a throne lost with its capital now says so |
 | 7811923 | The self-declared war: not the civil war; the test's check now matches by realm, not name |
 | (this commit) | `tools/ruler-test.mjs` plays on when a reign ends; an abdicated ruler is not chosen again; only a realm's own people are offered as spymaster or general; a new realm's court is not bound by the old court's waits |
+| a0f4ded | The Embodied World 0: talks no longer all end in plans |
+| 202f236 | The Embodied World 1: each thinking person has a body in their town |
+| (this commit) | The Embodied World 2: each person looks like themselves |
 
 ## Features by area
 
@@ -1135,7 +1141,29 @@ getting by 80% → 43%, questions 74% → 27%, ideas 81% → 37%; spread of subj
 nothing 13% → 6%; testimony wrongly doubted 12% → 1%; replay exact. A star-watchers' circle talked as a group
 under the sky. Open: gatherings voiced over a long run (the 24-hour soak), plans as the commonest ending.
 
+## The Embodied World (in progress)
+
+Design and measurements: `docs/EMBODIED_WORLD.md`.
+
+- **Phase 0 (a0f4ded)**: 184 of 184 tests and the typecheck at the start. Talks mostly ended on a plan because every
+  talk was offered promises from its second line, whatever it was about. Promises are now offered only once a talk
+  turns to doing something, and no more after one is made; only current promises are told. Measured with the
+  model (aw2 → aw3, same town and seed): talks ending on a plan 83% → 61%, on the matter itself 11% → 39%,
+  "my word"/"ten coins" lines 16% → 3%, endings alike another 17% → 0%. Group talks come only from circles and
+  town meetings; funerals and weddings almost never gather enough thinking people (left for Phase 5). In a
+  16-minute model session from a save, both circle meetings became group talks of three; no town meeting fell in it.
+- **Phase 1 (202f236)**: physical presence (`src/sim/presence.ts`): where each thinking person is, at any minute of
+  the day, from their lived day: walks at a walking pace along the town's ways, stays at places with a pose
+  (stand, sit, work, kneel, gaze, talk, eat, sleep), companions and visits, gatherings, talks; read-only and
+  deterministic. The town view draws them there.
+- **Phase 2 (this commit)**: character representation: `src/sim/appearance.ts` (the portrait's colouring,
+  inherited features, growth and aging, clothing by era, trade, wealth and season, tools); `src/render/gl/figure.ts`
+  (an original procedural skinned figure with a modelled face and procedural animations); the 3D town draws the
+  people nearest the camera as themselves (graphics setting "Close-up characters"); a gallery page
+  (`characters.html`).
+
 ## Continuation point
+The Embodied World: Phases 0 to 2 done (docs/EMBODIED_WORLD.md). Next: Phase 3, individual voices (a local text-to-speech engine, licences documented), then spatial conversations, gatherings and the observer.
 The Awakening: A1–A7 and four fixes from three real-model runs (docs/THE_AWAKENING.md §10–11). Next: the 24-hour soak, `bash tools/soak.sh soak 24`, overnight, which now also exercises circles, works and group talks; then offering promises less often in talk.
 The Human Condition: two real-model hours done (docs/HUMAN_CONDITION.md); the fixes after the second (fa0e893) are tested but not yet measured with the model. Next: the 24-hour soak, `bash tools/soak.sh soak 24` (checked end to end with `LEG=3 bash tools/soak.sh trial 1 1`), then read its transcripts and life stories (`tools/life-stories.ts`).
 Project Ultra milestones 0 to 7 and the visual-quality slice V1 are done. Visual quality next, after V1's pictures are reviewed (docs/GRAPHICS.md §13.8): far-tree impostors are done (§13.9); next screen-space AO, KTX2 textures, then the village builder for eras 2 and above. Remaining performance work is listed under open issues in `docs/PERFORMANCE.md`: single simulation steps of 90 to 140 ms in the largest worlds, and the GPU-bound world view at 25,000 people. GENESIS 3.0: Phases 0 to 6, Ruler Mode depth, the founding-line wording, town view depth, the first steps of each mode, Ruler Mode generals, the spymaster abroad, the director-test failure, the ruler-test spymaster and war sections, the cause of the war-time falls, the self-declared war check and surviving the end of a reign in the ruler test are done. Next, in order:

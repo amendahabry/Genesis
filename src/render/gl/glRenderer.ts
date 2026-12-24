@@ -261,6 +261,7 @@ export class GlRenderer extends Renderer {
     this.scene.add(this.towns.group);
     this.life = new Life(w, this.el, this.uniforms, this.gfx.shadows);
     this.scene.add(this.life.group);
+    this.life.nearMax = this.gfx.figures;
     this.objects3d = true;
     this.people3dFrom = 12;
     this.sky = new Sky(T.W, T.H, this.rainTex, this.uniforms.uRainSize.value as THREE.Vector2, this.uniforms.uTime);
@@ -477,6 +478,7 @@ export class GlRenderer extends Renderer {
     this.forest.setShadows(g.shadows);
     this.towns.setShadows(g.shadows);
     this.life.setShadows(g.shadows);
+    this.life.nearMax = g.figures;
     this.forest.budget = g.trees;
     if (this.sun.shadow.mapSize.x !== g.shadowSize) {
       this.sun.shadow.mapSize.set(g.shadowSize, g.shadowSize);

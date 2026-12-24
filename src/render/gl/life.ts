@@ -15,6 +15,11 @@
 //
 // People are their real size (1.7 m, a child less) up close; from far, figures grow
 // (up to 5.5 times) so a crowd, a caravan or an army stays visible at the kingdom view.
+//
+// Close to the camera (a person drawn taller than NEAR_PX pixels), up to `nearMax` people (graphics: figures), the nearest first,
+// are drawn as themselves (figure.ts): their face, build, age, hair and clothes from appearanceOf, walking as far
+// as they move; the others stay instanced figures. A figure is built at most two a frame, rebuilt when the
+// person's look changes (they age, change trade or season), and freed a few seconds after leaving the view.
 
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -23,6 +28,8 @@ import type { Citizen } from '../../sim/types';
 import { PROF_COLOR } from '../renderer';
 import type { Elevation } from './elevation';
 import type { Emitter } from './towns';
+import { appearanceOf } from '../../sim/appearance';
+import { animate, buildFigure, disposeFigure, type Figure } from './figure';
 
 /** A part of a mesh: tinted per instance (0) or keeping its own colour (1). */
 function part(g: THREE.BufferGeometry, own: number, hex: number) {
@@ -40,6 +47,8 @@ const merged = (parts: THREE.BufferGeometry[]) => { const g = mergeGeometries(pa
 
 /** Metres, in tiles (a tile is 36 m). */
 const M = 1 / 36;
+/** People are drawn as themselves when taller than this many pixels on screen (at most `nearMax` at once). */
+export const NEAR_PX = 36;
 /** A person's height, in tiles. */
 const PERSON_H = 1.72 * M;
 
@@ -178,6 +187,12 @@ export class Life {
   /** Each walker's stride: its phase, how much it walks now, and where it was last frame. */
   private gait = new Map<number, { ph: number; amt: number; x: number; y: number; t: number }>();
   private now = 0;
+  /** The people drawn as themselves, close to the camera (see the head of this file). */
+  private near = new Map<number, { fig: Figure; key: string; seen: number; checked: number }>();
+  nearGroup = new THREE.Group();
+  /** The most people drawn as themselves (the graphics setting `figures`). */
+  nearMax = 32;
+  private shadows: boolean;
   private m4 = new THREE.Matrix4();
   private q = new THREE.Quaternion();
   private v = new THREE.Vector3();
@@ -186,9 +201,11 @@ export class Life {
   private up = new THREE.Vector3(0, 1, 0);
   uniforms: Record<string, THREE.IUniform>;
   /** How many figures of each kind are drawn (for tests and stats). */
-  counts = { people: 0, soldiers: 0, carts: 0, boats: 0, smoke: 0 };
+  counts = { people: 0, soldiers: 0, carts: 0, boats: 0, smoke: 0, near: 0 };
 
   constructor(private w: World, private el: Elevation, shared: Record<string, THREE.IUniform>, shadows: boolean) {
+    this.shadows = shadows;
+    this.group.add(this.nearGroup);
     this.uniforms = { uCamPos: shared.uCamPos, uPxK: shared.uPxK, uMinPx: { value: 5 } };
     // people and soldiers are sized by their height; the carts and boats keep their old measure (0.06)
     const figU = { ...this.uniforms, uFigH: { value: PERSON_H } }, oldU = { ...this.uniforms, uFigH: { value: 0.06 } };
@@ -280,7 +297,19 @@ varying float vSeed;`)
     this.group.add(this.smoke);
   }
 
-  setShadows(on: boolean) { for (const m of [this.people, this.soldiers, this.carts]) m.castShadow = on; }
+  setShadows(on: boolean) { this.shadows = on; for (const m of [this.people, this.soldiers, this.carts]) m.castShadow = on; for (const n of this.near.values()) n.fig.mesh.castShadow = on; }
+
+  /** Who is drawn as themselves this frame: the nearest people the camera sees taller than NEAR_PX, at most `nearMax`. */
+  private closest(people: Citizen[]) {
+    const cam = this.uniforms.uCamPos.value as THREE.Vector3, k = this.uniforms.uPxK.value as number;
+    const out: { id: number; d: number }[] = [];
+    for (const c of people) {
+      const x = c._rx ?? c.x, z = c._ry ?? c.y, d = Math.hypot(cam.x - x, cam.y - this.el.at(x, z), cam.z - z);
+      if ((k / Math.max(0.01, d)) * PERSON_H >= NEAR_PX) out.push({ id: c.id, d });
+    }
+    out.sort((a, b) => a.d - b.d);
+    return new Set(out.slice(0, this.nearMax).map((o) => o.id));
+  }
 
   /** The height a figure stands at: the ground, or the water's surface (a fisher in a boat). */
   private stand(x: number, y: number) {
@@ -315,6 +344,8 @@ varying float vSeed;`)
     const t = performance.now() / 1000, dt = Math.min(0.25, Math.max(0, t - this.now));
     this.now = t;
     const walk = this.people.geometry.attributes.aWalk as THREE.InstancedBufferAttribute;
+    const close = showPeople && this.nearMax > 0 ? this.closest(people) : new Set<number>();
+    let built = 0;
     if (showPeople) {
       for (const c of people) {
         if (np >= this.people.instanceMatrix.count) break;
@@ -334,6 +365,25 @@ varying float vSeed;`)
         gt.amt += ((speed > 0.15 && !st.wet ? Math.min(1, 0.4 + speed / 2.5) : 0) - gt.amt) * Math.min(1, dt * 8);
         gt.x = x; gt.y = y; gt.t = t;
         this.gait.set(c.id, gt);
+        if (close.has(c.id) && !st.wet) {
+          // drawn as themselves
+          let n = this.near.get(c.id);
+          if (n && t - n.checked > 2) { n.checked = t; if (appearanceOf(this.w, c).key !== n.key) { disposeFigure(n.fig); this.near.delete(c.id); n = undefined; } }
+          if (!n && built < 2) {
+            const ap = appearanceOf(this.w, c), fig = buildFigure(ap);
+            fig.root.scale.setScalar(M); fig.mesh.castShadow = this.shadows;
+            this.nearGroup.add(fig.root);
+            n = { fig, key: ap.key, seen: t, checked: t }; this.near.set(c.id, n); built++;
+          }
+          if (n) {
+            n.seen = t;
+            n.fig.root.visible = true;
+            n.fig.root.position.set(x, st.y, y);
+            n.fig.root.rotation.y = a + Math.PI / 2; // the figure faces +z; instanced figures face +x
+            animate(n.fig, { act: gt.amt > 0.3 ? 'walk' : 'stand', t, moved: Math.min(moved, 3.2 * dt) });
+            continue;
+          }
+        }
         walk.setXY(np, gt.ph % (Math.PI * 2), gt.amt);
         this.put(this.people, np++, x, st.y + (st.wet ? 0.008 : 0), y, a, sz, hex);
       }
@@ -402,13 +452,22 @@ varying float vSeed;`)
         a.clearUpdateRanges(); a.addUpdateRange(0, Math.max(1, k) * size); a.needsUpdate = true;
       }
     }
-    this.counts = { people: np, soldiers: ns, carts: nc, boats: nb, smoke: this.smoke.count };
+    // figures not drawn this frame are hidden, and freed after a while out of view
+    let nn = 0;
+    for (const [id, n] of this.near) {
+      if (n.seen === t) { nn++; continue; }
+      n.fig.root.visible = false;
+      if (t - n.seen > 4) { disposeFigure(n.fig); this.near.delete(id); }
+    }
+    this.counts = { people: np, soldiers: ns, carts: nc, boats: nb, smoke: this.smoke.count, near: nn };
     // forget the headings of those no longer about (bounded memory)
     if (this.heading.size > 20000) this.heading.clear();
     if (this.gait.size > 20000) this.gait.clear();
   }
 
   dispose() {
+    for (const n of this.near.values()) disposeFigure(n.fig);
+    this.near.clear();
     for (const m of [this.people, this.soldiers, this.carts, this.boats, this.smoke]) {
       m.geometry.dispose();
       (m.material as THREE.Material).dispose();
