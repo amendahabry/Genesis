@@ -243,6 +243,13 @@ function opener(w: World, m: Mind, c: Citizen, o: number, rnd: () => number): st
   return ways[0][0];
 }
 
+/** Words of doing: needing a hand, work, food, coins, going somewhere together. */
+const DOING = /\b(help|helps|helping|hand|work|working|need|needs|lend|borrow|owe|owes|pay|repay|coins?|food|hungry|starv\w*|grain|stores?|harvest|carry|build|fix|mend|dig|plant|field|fields|together|come with|go with|meet|tomorrow|tonight)\b/i;
+/** Whether the talk has turned to doing something: the last line, or one of the two before it, speaks of it. */
+export function turnedToDoing(v: Conversation, n = v.lines.length): boolean {
+  return v.lines.slice(Math.max(0, n - 2), n).some((l) => DOING.test(l.txt));
+}
+
 /** One person's next line. They know their own mind and what has been said aloud, and nothing of what the other is thinking. */
 /** `warn`: what they were about to say last time with no ground for it; they are told so, once. */
 export function turnTask(w: World, v: Conversation, who: number, rnd: () => number, warn?: string): Task<Extract<Incoming, { k: 'turn' }>> | undefined {
@@ -263,14 +270,19 @@ export function turnTask(w: World, v: Conversation, who: number, rnd: () => numb
         : `${joins ? `You are close by and overhear ${others.map((o) => person(w, o)).join(' and ')} talking. You break in.` : `You are talking with ${others.map((o) => `${person(w, o)} (${o > 0 ? feelFor(w, m, c, o) : 'a stranger'})`).join(' and ')}.`}\n\nSaid so far:\n${heard(w, v, who)}\n\nAnswer ${person(w, last.who)}.`;
       // what is between them, what they keep to themselves, and what they could give their word to
       const to = others.length === 1 && others[0] > 0 ? others[0] : undefined;
-      const between = to === undefined ? [] : pledgesOf(M, who).filter((p) => (p.by === to || p.to === to) && (p.st === 'open' || w.tick - (p.end ?? 0) < 30)).slice(0, 2)
+      // only what is still current between them: an open promise falling due within days, or one let down lately.
+      // Older or kept promises are left out: offered every turn, they turned many talks into "I keep my word".
+      const between = to === undefined ? [] : pledgesOf(M, who).filter((p) => (p.by === to || p.to === to) && (p.st === 'open' ? p.due - w.tick <= 3 : p.st !== 'kept' && w.tick - (p.end ?? 0) < 15)).slice(0, 2)
         .map((p) => p.by === who ? `You promised to ${p.txt}${p.st === 'open' ? '' : p.st === 'kept' ? ', and did' : p.st === 'failed' ? ', and could not' : ', and did not'}.` : `They promised to ${p.txt.replace(c.name, 'you')}${p.st === 'open' ? '' : p.st === 'kept' ? ', and did' : p.st === 'failed' ? ', and could not' : ', and did not'}.`);
       const sec = M.life ? secretText(M, who) : undefined;
       // whether they would lie to keep it: the unkind, the proud and the frightened would sooner deny it
       const deny = !!sec && m.psy !== undefined && (c.traits.kind < 0.4 || (m.psy.p.esteem > 0.7 && m.psy.p.recognition > 0.6) || m.emo.fear > 0.5);
       // gossip comes from who they are: the disloyal, or those with a grudge, are tempted to pass on what they were told in confidence
       const told = M.life && m.psy ? secretsKnown(M, who).find((s) => !others.includes(s.by) && !s.knows.includes(others[0]) && (m.psy!.p.loyalty < 0.4 || (m.soc[String(s.by)]?.resent ?? 0) > 0.4)) : undefined;
-      offers = to !== undefined && M.life && n >= 1 ? canPromise(w, M, m, c, to, v.id).map((x) => x.txt).sort(() => rnd() - 0.5).slice(0, 3) : [];
+      // promises are offered only once the talk has turned to doing something, and one promise per talk is enough:
+      // offered on every turn, they became the commonest way to close a talk (docs/EMBODIED_WORLD.md §0)
+      const pledged = (M.pledges ?? []).some((p) => p.conv === v.id);
+      offers = to !== undefined && M.life && n >= 1 && !pledged && turnedToDoing(v, n) ? canPromise(w, M, m, c, to, v.id).map((x) => x.txt).sort(() => rnd() - 0.5).slice(0, 3) : [];
       const more = [...between, sec ? `Something you have told no one: ${sec}. ${deny ? 'If it comes up, you would sooner deny it than admit it.' : 'Keep it, unless you trust them enough to confide it.'}` : '', told ? `${person(w, told.by)} told you in confidence: ${told.txt.replace(/\bI\b/g, 'they').replace(/\bmy\b/g, 'their')}. You are tempted to pass it on.` : '', offers.length ? `If it fits what is said, you could give your word to: ${offers.join('; ')}. Only if you mean it.` : ''].filter(Boolean).join('\n');
       const careful = (more ? `\n${more}` : '') + (warn ? `\n\nYou were about to say: ${warn}. But you never saw that or heard it from anyone. Say only what you know; a guess must sound like a guess.` : '');
       return {

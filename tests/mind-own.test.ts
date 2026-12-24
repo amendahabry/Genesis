@@ -226,3 +226,21 @@ test('words that ran into their length limit end at a whole sentence or a whole 
   assert.equal(str(`${'the grain and '.repeat(9)}the ri`), `${'the grain and '.repeat(9)}the…`);
   assert.equal(str(' A short  one '), 'A short one');
 });
+
+test('promises are offered once a talk turns to doing something, and one promise ends the offers in that talk', () => {
+  const w = run(town(), 60), [a, b] = here(w);
+  const v = submit(w, { k: 'open', a: a.id, b: b.id, why: 'The red star sat low over the hills.', subj: 'the red star', refs: ['n:season'] }).conv!;
+  submit(w, { k: 'turn', conv: v.id, who: a.id, txt: 'Did you see the red star last night?', refs: ['n:season'] });
+  const idle = turnTask(w, v, b.id, seeded())!.build()!;
+  assert.equal((idle.schema as { properties: Record<string, unknown> }).properties.promise, undefined, 'talk of the sky offers no promise');
+  assert.doesNotMatch(idle.user, /give your word/);
+  submit(w, { k: 'turn', conv: v.id, who: b.id, txt: 'I saw it. My fields need work and I could use a hand.', refs: [] });
+  const t = turnTask(w, v, a.id, seeded())!, q = t.build()!;
+  const offer = (q.schema as { properties: Record<string, { enum?: string[] }> }).properties.promise?.enum?.find((x) => x !== 'nothing');
+  assert.ok(offer, 'once help is wanted, a promise is offered');
+  const r = t.read({ from: [1], stance: 'agree', say: `I will ${offer!.replace(/^(\w+) \S+/, '$1 you')}.`, subject: 'the fields', promise: offer });
+  assert.ok('ok' in r); submit(w, r.ok);
+  submit(w, { k: 'turn', conv: v.id, who: b.id, txt: 'Good, then come tomorrow and help me with the work.', refs: [] });
+  const after = turnTask(w, v, a.id, seeded())!.build()!;
+  assert.equal((after.schema as { properties: Record<string, unknown> }).properties.promise, undefined, 'no second promise in the same talk');
+});
