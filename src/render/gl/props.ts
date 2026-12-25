@@ -17,8 +17,30 @@ export class Props {
   private flames: THREE.Mesh[] = [];
   /** How many of each are in the town now (for tests and stats). */
   counts = { grave: 0, fire: 0 };
+  /**
+   * The light of the fire nearest the camera, after dark (Phase 8): warm, flickering, reaching some 15 m. One light
+   * only, always in the scene (dark by day) so the materials are not rebuilt when a fire is lit.
+   */
+  readonly light = new THREE.PointLight(0xff9a48, 0, 15 * M, 2);
+  /** How bright the fire's light is now (0 by day or with no fire), for tests. */
+  glowNow = 0;
 
-  constructor(private shadows: boolean) { this.group.name = 'gathering-props'; }
+  constructor(private shadows: boolean) { this.group.name = 'gathering-props'; this.group.add(this.light); }
+
+  /** Where the fires are now (tiles: x, height, z). */
+  fires(): [number, number, number][] { return [...this.shown.values()].filter((o) => o.userData.k === 'fire').map((o) => [o.position.x, o.position.y, o.position.z]); }
+
+  /** Lights the fire nearest `cam` (tiles) by how dark it is (`night` 0..1), flickering at time `t` (s). */
+  glow(cam: THREE.Vector3, night: number, t: number) {
+    let best: THREE.Object3D | undefined, bd = Infinity;
+    for (const o of this.shown.values()) if (o.userData.k === 'fire') { const d = o.position.distanceToSquared(cam); if (d < bd) { bd = d; best = o; } }
+    const k = best ? Math.min(1, night * 1.4) : 0;
+    if (best) this.light.position.set(best.position.x, best.position.y + 0.7 * M, best.position.z);
+    const flick = 1 + Math.sin(t * 11) * 0.08 + Math.sin(t * 27.3) * 0.05;
+    this.glowNow = k;
+    // (a light's intensity in three's units, a candela, over distances in tiles: about 1 lux at 3 m)
+    this.light.intensity = k * flick * 0.006;
+  }
 
   /** This frame's props: new ones put down, gone ones taken away; the fires flicker. */
   update(list: Placed3[], t: number) {

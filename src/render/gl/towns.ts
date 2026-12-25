@@ -24,6 +24,7 @@ import { Biome, type Settlement } from '../../sim/types';
 import { townPlan, CELLS, type Lot, type TownPlan } from '../../sim/townplan';
 import { eraOf } from '../../sim/tech';
 import { countB } from '../../sim/economy';
+import { USUAL, householdHours, hoursCode, HOURS_GLSL } from '../../sim/routine';
 import type { Elevation } from './elevation';
 
 const C = 1 / CELLS; // a cell, in tiles
@@ -209,7 +210,7 @@ function styleOf(w: World, s: Settlement): Style {
 }
 
 /** A building's chimney, workshop forge or hearth: smoke rises where people live and work. */
-export interface Emitter { x: number; y: number; z: number; strength: number }
+export interface Emitter { x: number; y: number; z: number; strength: number; /** a hearth's household's hours (routine.ts hoursCode) */ hours?: number }
 
 /** Below this size (in tiles: a tenth, under a pixel from afar) a polygon is left out of the far version of a town. */
 const FAR_MIN = 0.1;
@@ -252,7 +253,7 @@ export class Towns {
   constructor(private w: World, private el: Elevation, shared: Record<string, THREE.IUniform>, shadows: boolean) {
     this.shadows = shadows;
     this.built = new Uint8Array(w.T.W * CELLS * w.T.H * CELLS);
-    const uniforms = { uClim: shared.uClim, uMapSize: shared.uMapSize, uSeason: shared.uSeason, uWarm: shared.uWarm, uCamPos: shared.uCamPos, uPxK: shared.uPxK, uNight: shared.uNight };
+    const uniforms = { uClim: shared.uClim, uMapSize: shared.uMapSize, uSeason: shared.uSeason, uWarm: shared.uWarm, uCamPos: shared.uCamPos, uPxK: shared.uPxK, uNight: shared.uNight, uHour: shared.uHour };
     const VERT = /* glsl */`
 attribute vec3 aAnchor;
 attribute float aRoof;
@@ -278,16 +279,17 @@ vec3 townShape(vec3 p) {
   float temp = texture(uClim, aAnchor.xz / uMapSize).g - uWarm * 0.35;
   vSnow = aRoof * uSeason.w * smoothstep(0.0, 0.15, 0.5 - temp);
   vUp = normal.y;
-  vLit = aLit * (1.0 - aRoof);
+  vLit = aRoof > 0.5 ? 0.0 : aLit;
   vLocal = position - aAnchor;
   vN = normal;`);
       sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform float uNight;\nvarying float vSnow;\nvarying float vUp;\nvarying float vLit;\nvarying vec3 vLocal;\nvarying vec3 vN;')
+        .replace('#include <common>', '#include <common>\nuniform float uNight;\nuniform float uHour;\nvarying float vSnow;\nvarying float vUp;\nvarying float vLit;\nvarying vec3 vLocal;\nvarying vec3 vN;' + HOURS_GLSL)
         .replace('#include <color_fragment>', `#include <color_fragment>
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.80, 0.84, 0.89), vSnow * smoothstep(0.15, 0.5, vUp));`)
         .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-  // lit windows at night, on the walls of homes someone sleeps in
-  if (uNight > 0.01 && vLit > 0.5 && abs(vUp) < 0.3) {
+  // lit windows at night, on the walls of homes while someone of the household is up
+  float upHere = upNow(vLit, uHour);
+  if (uNight > 0.01 && upHere > 0.01 && abs(vUp) < 0.3) {
     vec3 n = normalize(vN);
     float along = dot(vLocal.xz, vec2(-n.z, n.x));
     float u = fract(along / 0.07 + 0.5), v = fract((vLocal.y - 0.02) / 0.085);
@@ -295,7 +297,7 @@ vec3 townShape(vec3 p) {
     // not every window: a hash of the window's place decides which rooms are lit
     float cell = floor(along / 0.07 + 0.5) * 7.1 + floor((vLocal.y - 0.02) / 0.085) * 13.7 + dot(vLocal.xz, vec2(3.1, 5.3));
     float on = step(0.35, fract(sin(cell) * 43758.5453));
-    totalEmissiveRadiance += vec3(1.0, 0.48, 0.13) * 2.6 * win * on * uNight;
+    totalEmissiveRadiance += vec3(1.0, 0.48, 0.13) * 2.6 * win * on * uNight * upHere;
   }`);
     };
     this.material.customProgramCacheKey = () => 'genesis-town-2';
@@ -345,7 +347,8 @@ vec3 townShape(vec3 p) {
   private life(s: Settlement) {
     let away = 0;
     for (const c of s._res ?? []) if (c.army !== undefined || c.migration !== undefined || c.trip) away++;
-    return `${s._res?.length ?? 0}|${away}`;
+    // the thinking town's households keep the hours of the day each member laid out: a new day may change them
+    return `${s._res?.length ?? 0}|${away}|${this.w.ext.mind?.life && this.w.ext.mind.set === s.id ? this.w.tick : ''}`;
   }
   /** Its buildings (and, in a capital, who rules there): a new one begun or finished, redrawn at most every BUILT_EVERY near the view (BUILT_FAR elsewhere). */
   private works(s: Settlement) { const f = this.w.fById.get(s.faction); return `${s.buildings.length}|${s.building?.type ?? '-'}|${f?.capital === s.id ? f.ruler : -1}`; }
@@ -466,8 +469,12 @@ vec3 townShape(vec3 p) {
     }
     for (const l of plan.lots) {
       for (let y = 0; y < l.size; y++) for (let x = 0; x < l.size; x++) mark(l.gx + x, l.gy + y);
+      const n = emitters.length;
       this.lot(g, l, plan, st, s, cx, cy, emitters);
       g.lit = 0;
+      // a hearth keeps its household's hours (src/sim/routine.ts); a forge (strength over 1) its smith's working day
+      const hc = hoursCode(householdHours(this.w, l.residents) ?? USUAL);
+      for (let i = n; i < emitters.length; i++) if (emitters[i].strength <= 1) emitters[i].hours = hc;
     }
     if (countB(s, 'walls') > 0) this.walls(g, plan, st, s, countB(s, 'walls'));
     const mesh = new THREE.Mesh(g.geometry(), this.material);
@@ -492,8 +499,9 @@ vec3 townShape(vec3 p) {
   private lot(g: Geo, l: Lot, plan: TownPlan, st: Style, s: Settlement, cx: number, cy: number, emitters: Emitter[]) {
     const X0 = cx + l.gx * C, Z0 = cy + l.gy * C, S = l.size * C;
     const h = (a: number, b: number) => hash(strHash(l.id) + s.id * 131, a * 17 + b);
-    // lit at night: a home where at least one of the household sleeps tonight (not away with an army, settlers or a caravan)
-    g.lit = l.residents.some((id) => { const c = this.w.cById.get(id); return !!c && c.army === undefined && c.migration === undefined && !c.trip; }) ? 1 : 0;
+    // lit after dark while someone of the household is still up, and before dawn once someone is (src/sim/routine.ts);
+    // dark all night where no one of it sleeps at home tonight (away with an army, settlers or a caravan)
+    g.lit = hoursCode(householdHours(this.w, l.residents));
     // which side the door faces: towards the lot's street cell
     let face: 'n' | 's' | 'e' | 'w' = 's';
     if (l.door !== undefined) {

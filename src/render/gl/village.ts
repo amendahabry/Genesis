@@ -29,6 +29,7 @@ import type { Elevation } from './elevation';
 import { Mesher, type RGB, type V3 } from './mesher';
 import { METRE, type AssetSet, type MaterialId } from './assets';
 import type { Emitter } from './towns';
+import { USUAL, householdHours, hoursCode, HOURS_GLSL } from '../../sim/routine';
 
 const C = 1 / CELLS; // a cell, in tiles
 const CELL_M = C / METRE; // a cell, in metres (12)
@@ -167,19 +168,19 @@ export class Village {
     return mat;
   }
 
-  /** Window panes: dark by day; at dusk and night, warm light where someone sleeps tonight (aLit). */
+  /** Window panes: dark by day; at dusk and night, warm light while someone of the household is up (aLit: their hours). */
   private windowMaterial() {
     const mat = new THREE.MeshStandardMaterial({ color: 0x1a1612, roughness: 0.35, metalness: 0 });
     const u = this.uniforms;
     mat.onBeforeCompile = (sh) => {
-      Object.assign(sh.uniforms, { uNight: u.uNight });
+      Object.assign(sh.uniforms, { uNight: u.uNight, uHour: u.uHour });
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aLit;\nvarying float vLit;\nvarying vec2 vWinUv;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vLit = aLit; vWinUv = uv;');
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uNight;\nvarying float vLit;\nvarying vec2 vWinUv;')
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uNight;\nuniform float uHour;\nvarying float vLit;\nvarying vec2 vWinUv;' + HOURS_GLSL)
         .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
   // a hearth's flicker through small panes (the light inside is warmest at the bottom)
   float flick = 0.85 + 0.15 * sin(vWinUv.x * 37.0 + vWinUv.y * 11.0);
-  totalEmissiveRadiance += vec3(1.0, 0.5, 0.16) * 2.4 * vLit * uNight * flick;`);
+  totalEmissiveRadiance += vec3(1.0, 0.5, 0.16) * 2.4 * upNow(vLit, uHour) * uNight * flick;`);
     };
     mat.customProgramCacheKey = () => 'genesis-village-window';
     return mat;
@@ -329,7 +330,13 @@ float gDecalRough; vec3 gDecalN;`)
     const cx = Math.floor(s.x), cy = Math.floor(s.y);
     const ground = (x: number, z: number) => this.el.at(x, z);
     const placed: Placed[] = [];
-    for (const l of plan.lots) this.lot(M, l, plan, st, s, cx, cy, ground, props, emitters, placed);
+    for (const l of plan.lots) {
+      const n = emitters.length;
+      this.lot(M, l, plan, st, s, cx, cy, ground, props, emitters, placed);
+      // a hearth keeps its household's hours (src/sim/routine.ts); a forge (strength over 1) its smith's working day
+      const hc = hoursCode(householdHours(this.w, l.residents) ?? USUAL);
+      for (let i = n; i < emitters.length; i++) if (emitters[i].strength <= 1) emitters[i].hours = hc;
+    }
     const O = this.outline(plan, s, cx, cy);
     if (countB(s, 'walls') > 0) this.palisade(M, O, s, ground, countB(s, 'walls'));
     const group = new THREE.Group();
@@ -371,8 +378,9 @@ float gDecalRough; vec3 gDecalN;`)
       const dz = cy + (((l.door / G.span) | 0) - G.off + 0.5) * C - (cy + (l.gy + l.size / 2) * C);
       yaw = Math.atan2(dx, dz) + (h(4) - 0.5) * 0.36;
     }
-    // lit at night: a home where someone of the household sleeps tonight
-    M.lit = l.residents.some((id) => { const c = this.w.cById.get(id); return !!c && c.army === undefined && c.migration === undefined && !c.trip; }) ? 1 : 0;
+    // lit after dark while someone of the household is still up, and before dawn once someone is (src/sim/routine.ts);
+    // dark all night where no one of it sleeps at home tonight
+    M.lit = hoursCode(householdHours(this.w, l.residents));
     const home = l.present.length > 0;
     const local = (lx: number, lz: number) => { const c = Math.cos(yaw), sn = Math.sin(yaw); return { x: ox + (lx * c + lz * sn) * METRE, z: oz + (-lx * sn + lz * c) * METRE }; };
     /** The ground under a footprint (metres, local): the floor stands on the highest corner, the footing reaches the lowest. */

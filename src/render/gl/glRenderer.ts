@@ -10,9 +10,11 @@
 import * as THREE from 'three';
 import { Renderer } from '../renderer';
 import type { World } from '../../sim/world';
-import { DAYS_PER_YEAR, type Citizen } from '../../sim/types';
+import { Biome, DAYS_PER_YEAR, type Citizen } from '../../sim/types';
 import { CELLS } from '../../sim/townplan';
 import { TownPresence, propsAt, talksAt } from '../../sim/presence';
+import { fieldWeather, weatherHere, type Weather } from '../../sim/weather';
+import type { Body, Heard, V3 } from '../../ui/ambience';
 import { Props } from './props';
 import { Elevation } from './elevation';
 import { TerrainMesh } from './terrainMesh';
@@ -152,6 +154,8 @@ export class GlRenderer extends Renderer {
    * snow scenes), or null. It changes only the picture: the world's weather, crops and people are untouched.
    */
   weatherShown: { rain: number; cold?: boolean } | null = null;
+  /** The weather where the camera is this frame (src/sim/weather.ts), for the sky, the trees and the sound. */
+  weatherHere: Weather = { fall: 0, storm: 0, snow: false, wind: 0.3, cloud: 0 };
   /** The ground cover near the view (grass, crops, bushes, stones), once the asset library has loaded. */
   flora: Flora | null = null;
   /** The asset library in use (null until loaded, or when the preset uses none). */
@@ -210,6 +214,7 @@ export class GlRenderer extends Renderer {
       uMapSize: { value: new THREE.Vector2(T.W, T.H) },
       uTime: { value: 0 },
       uNight: { value: 0 },
+      uHour: { value: 12 }, // the picture's hour (lit windows and hearth smoke keep their households' hours)
       uSeason: { value: new THREE.Vector4(0, 1, 0, 0) },
       uWarm: { value: 0 },
       uOverlayMix: { value: 0 },
@@ -394,13 +399,6 @@ export class GlRenderer extends Renderer {
       m.renderOrder = 2;
       this.lakes.add(m);
     });
-  }
-
-  /** The simulation's rain at a point (about 1 is ordinary weather, above 1.3 a storm). */
-  private rainAt(x: number, y: number) {
-    const cs = this.atmo.cloudScale, cw = this.atmo.clouds.width, ch = this.atmo.clouds.height;
-    const i = Math.max(0, Math.min(cw - 1, Math.floor(x / cs))), j = Math.max(0, Math.min(ch - 1, Math.floor(y / cs)));
-    return this.atmo.rainGrid[j * cw + i] ?? 0;
   }
 
   private fillRain() {
@@ -786,16 +784,20 @@ export class GlRenderer extends Renderer {
     this.sun.castShadow = g.shadows && light.day > 0.05;
     this.sun.visible = light.day > 0.01;
     u.uNight.value = light.night;
+    u.uHour.value = this.hour;
     for (const [m, base] of this.envMats) m.envMapIntensity = base * (0.1 + 0.9 * light.day) * (1 - 0.5 * light.dusk);
     const ov = this.weatherShown;
-    const rainHere = ov ? ov.rain : this.rainAt(this.cam.x, this.cam.y);
     const ti = Math.max(0, Math.min(w.T.N - 1, Math.floor(this.cam.y) * w.T.W + Math.floor(this.cam.x)));
     const tHere = w.T.temp[ti] - w.climate.temp * 0.35, winter = (u.uSeason.value as THREE.Vector4).w;
-    const cold = ov?.cold ?? (tHere < 0.25 || (winter > 0.4 && tHere < 0.45));
+    const coldField = ov?.cold ?? (tHere < 0.25 || (winter > 0.4 && tHere < 0.45));
+    // one weather (src/sim/weather.ts): in and about a town, the day its people live by; elsewhere the rain field's
+    // (a photograph's chosen weather is the rain field's weather it names)
+    const here = this.weatherHere = ov ? fieldWeather(ov.rain, coldField) : weatherHere(w, this.cam.x, this.cam.y, coldField);
+    const cold = here.snow;
     const windV = this.forest.uniforms.uWind.value as THREE.Vector3;
-    const wx = new THREE.Vector2(windV.x || 0.8, windV.y || 0.6).normalize().multiplyScalar(0.6 + smoothstep(1.2, 1.55, rainHere));
+    const wx = new THREE.Vector2(windV.x || 0.8, windV.y || 0.6).normalize().multiplyScalar(0.6 + here.storm);
     // the information maps (realms, faiths, moods…) stay clear of clouds and rain
-    const wea = this.sky.update(time, this.showWeather && this.mode === 'terrain', rainHere, cold, this.cam.zoom, new THREE.Vector3(this.cam.x, this.groundY, this.cam.y), this.camera.position, this.viewW, this.viewH, g.precip, wx);
+    const wea = this.sky.update(time, this.showWeather && this.mode === 'terrain', here, cold, this.cam.zoom, new THREE.Vector3(this.cam.x, this.groundY, this.cam.y), this.camera.position, this.viewW, this.viewH, g.precip, wx);
     // haze: thicker in the morning mist and in the rain; a lightning flash lights the land
     const thick = 1 - 0.45 * mist - 0.4 * wea.amount;
     fog.near *= thick; fog.far *= Math.max(0.5, thick);
@@ -814,9 +816,8 @@ export class GlRenderer extends Renderer {
     u.uTrees.value = this.gfx.trees > 0 ? 1 : 0;
     this.forest.group.visible = this.gfx.trees > 0;
     if (this.gfx.trees > 0) {
-      const rain = this.rainAt(this.cam.x, this.cam.y);
       const wind = this.forest.uniforms.uWind.value as THREE.Vector3;
-      wind.z = 0.3 + 1.1 * smoothstep(0.9, 1.6, rain); // a breeze, a gale in a storm
+      wind.z = 0.15 + 1.25 * here.wind; // still air, a breeze, a gale in a storm (the day's wind)
       this.forest.update(time, this.camera.position, frustum, u.uPxK.value, (u.uGrow.value as THREE.Vector2).x, w.terrainVersion);
     }
     // from afar (a house a pixel or two) towns cast no shadow and chimneys no smoke: neither could be seen
@@ -857,6 +858,7 @@ export class GlRenderer extends Renderer {
       this.preparedTraders = this.prepareCitizens(inView, this.frameDt);
       const show = this.showCitizens && this.cam.zoom >= this.people3dFrom, extra = this.posePeople(show, vb);
       this.life.update(extra.length ? [...this.onScreen, ...extra] : this.onScreen, this.preparedTraders, show, this.towns.emitters, this.towns.emittersVersion, vb);
+      this.cartsShown = this.preparedTraders ?? [];
     }
     if (time - this.dataAt < 1) this.patchSky(); // once with each data refresh: materials made since get the clouds' shadows
     const t0 = performance.now();
@@ -902,10 +904,11 @@ export class GlRenderer extends Renderer {
     // in view, or the camera in or near it (looking along a street the view begins a few metres ahead: the town's
     // middle may well be behind the camera, its people all about it)
     const inTown = !!s && Math.hypot(this.camera.position.x - s.x, this.camera.position.z - s.y) < 8;
-    if (!s || (!inTown && (s.x < vb.x0 - 4 || s.x > vb.x1 + 4 || s.y < vb.y0 - 4 || s.y > vb.y1 + 4))) { this.props.update([], 0); return []; }
+    if (!s || (!inTown && (s.x < vb.x0 - 4 || s.x > vb.x1 + 4 || s.y < vb.y0 - 4 || s.y > vb.y1 + 4))) { this.props.update([], 0); this.props.glow(this.camera.position, 0, 0); return []; }
     const P = this.presence3d.poses(this.w, s, this.hour), plan = this.presence3d.plan!;
     // what the gatherings bring: a grave, a fire
     this.props.update(propsAt(this.presence3d.day!, this.hour).map((p) => { const x = plan.cx + p.x / CELLS, z = plan.cy + p.y / CELLS; return { k: p.k, key: p.key, x, z, y: this.el.at(x, z) }; }), performance.now() / 1000);
+    this.props.glow(this.camera.position, this.sky.light.night, performance.now() / 1000);
     const on = new Set(this.onScreen.map((c) => c.id)), extra: Citizen[] = [];
     for (const p of P.values()) {
       // plan cells to tiles as the village builds them (village.ts); the grid's angle to the figures' (face = -angle)
@@ -927,6 +930,58 @@ export class GlRenderer extends Renderer {
     const day = this.presence3d.day;
     if (day && day.sid === M.set) for (const g of day.inPlace ?? []) if (g.h0 <= h && h <= g.h1) out.push({ key: `g${g.h0.toFixed(2)}:${g.ids.join(',')}`, ids: g.ids });
     return out;
+  }
+
+  /** The merchants whose carts were drawn this frame. */
+  private cartsShown: Citizen[] = [];
+  /** The land about the ear (the river, the sea, woods and game), found again only when the ear has moved 4 m. */
+  private landHeard?: { key: string; river?: Heard['river']; sea?: Heard['sea']; wood: number; game: number };
+
+  /**
+   * What there is to hear about the ear (metres, y up), for the town's sound (src/ui/ambience.ts): the people drawn
+   * near it and what they are doing, the gatherings' fires, forges, carts, the drawn river and the sea, the woods
+   * and game of the land, and the weather, light and ground where one stands.
+   */
+  heard(ear: V3, fwd: V3, up: V3): Heard {
+    const MPT = 36, w = this.w, T = w.T, ex = ear[0] / MPT, ez = ear[2] / MPT, u = this.uniforms;
+    const R = 60 / MPT, near = (x: number, z: number, r = R) => Math.abs(x - ex) <= r && Math.abs(z - ez) <= r;
+    const people: Body[] = [];
+    for (const [id, p] of this.life.where) {
+      const mv = this.life.moving.get(id), c = w.cById.get(id);
+      if (!mv || !c || !near(p[0], p[2])) continue;
+      people.push({ id, at: [p[0] * MPT, p[1] * MPT, p[2] * MPT], act: mv.act, amt: mv.amt, ph: mv.ph, prof: c.prof, child: c.prof === 'child' });
+    }
+    const m3 = (x: number, y: number, z: number): V3 => [x * MPT, y * MPT, z * MPT];
+    const fires = this.props.fires().filter((f) => near(f[0], f[2])).map((f) => m3(f[0], f[1], f[2]));
+    const forges = this.towns.emitters.filter((e) => e.strength > 1 && near(e.x, e.z)).map((e) => m3(e.x, e.y, e.z));
+    const carts = this.cartsShown.filter((c) => c.trip && near(c._rx ?? c.x, c._ry ?? c.y)).map((c) => { const x = c._rx ?? c.x, z = c._ry ?? c.y; return m3(x, this.el.at(x, z), z); });
+    // the land: the nearest point of a drawn river (150 m), of the sea (400 m), and the woods and game about
+    const key = `${Math.round(ear[0] / 4)},${Math.round(ear[2] / 4)},${w.terrainVersion}`;
+    if (this.landHeard?.key !== key) {
+      let river: Heard['river'], bd = (150 / MPT) ** 2;
+      for (const L of this.el.rivers) for (let i = 0; i < L.x.length; i++) {
+        const dx = L.x[i] - ex, dz = L.y[i] - ez, d = dx * dx + dz * dz;
+        if (d < bd) { bd = d; river = { at: m3(L.x[i], Math.max(0, L.level[i]), L.y[i]), hw: L.hw[i] * MPT, steep: L.steep[i] }; }
+      }
+      let sea: Heard['sea'], sd = (400 / MPT) ** 2, wood = 0, game = 0, n = 0;
+      const cx = Math.floor(ex), cz = Math.floor(ez), r = Math.ceil(400 / MPT);
+      for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) {
+        const x = cx + dx, z = cz + dz;
+        if (!T.inb(x, z)) continue;
+        const i = T.idx(x, z), b = T.biome[i];
+        if ((b === Biome.Ocean || b === Biome.DeepOcean) && (dx * dx + dz * dz) < sd) { sd = dx * dx + dz * dz; sea = { at: m3(x + 0.5, 0, z + 0.5) }; }
+        if (Math.abs(dx) <= 2 && Math.abs(dz) <= 2) { wood += Math.min(1, T.wood[i]); game += Math.min(1, T.game[i]); n++; }
+      }
+      this.landHeard = { key, river, sea, wood: n ? wood / n : 0, game: n ? game / n : 0 };
+    }
+    const L = this.landHeard, ti = T.idx(Math.max(0, Math.min(T.W - 1, Math.floor(ex))), Math.max(0, Math.min(T.H - 1, Math.floor(ez))));
+    return {
+      ear, fwd, up, above: ear[1] - this.el.at(ex, ez) * MPT,
+      hour: this.hour, season: w.seasonIdx, night: this.sky.light.night,
+      weather: this.weatherHere, flash: this.sky.weather.flash, snowCover: u.uSnowCover.value as number, wet: u.uWetness.value as number,
+      temp: T.temp[ti] - w.climate.temp * 0.35,
+      people, fires, forges, carts, river: L.river, sea: L.sea, wood: L.wood, game: L.game,
+    };
   }
 
   /** The ground point in the middle of the view, which the camera looks at (tiles). */

@@ -53,6 +53,7 @@ import { BUDGET, MindService } from '../ai/service';
 import { Cognition, LIVE_BUDGET } from '../ai/cognition';
 import { hourOf } from './lives';
 import { Voices } from './voices';
+import { Ambience } from './ambience';
 import { slotAt } from '../sim/mind/life';
 import { speakerFor } from '../sim/mind/player';
 import { OpenAICompatible, cleanUrl, isLocal } from '../ai/provider';
@@ -154,6 +155,8 @@ export class App {
   /** People thinking for themselves through the model, in worlds lived day by day. */
   cog?: Cognition;
   aloud = new Voices();
+  /** The sound of the place about the observer in the 3D town (Phase 8, src/ui/ambience.ts). */
+  amb = new Ambience();
   /** Where the observer's ear is, between the middle of the view (0) and the camera (1). */
   static readonly EAR_AT = 0.2;
   /** When each person last said a line, and about how long it takes to say: who is speaking when no voice is heard. */
@@ -183,6 +186,12 @@ export class App {
       return s && performance.now() - s.at < s.dur ? { speaking: true } : undefined;
     };
     this.aloud.tick();
+  }
+  /** The sound of the place, heard from the same ear as the voices: only in the 3D town, people drawn, the 2D town view shut. */
+  private ambient() {
+    if (this.sound.ctx && this.sound.master) this.amb.attach(this.sound.ctx, this.sound.master);
+    const r = this.r, L = r instanceof GlRenderer && !this.town?.isOpen ? this.aloud.space?.listener() : undefined;
+    this.amb.update(L && r instanceof GlRenderer ? r.heard(L.pos, L.fwd, L.up) : undefined);
   }
   // ─── the observer: following someone, from behind or through their eyes, and watching a talk ───────────────
   /** F: following someone from above (the map), then (3D) from behind them, then through their eyes, then not. */
@@ -377,6 +386,7 @@ export class App {
     this.settings = s;
     if (store) storeSettings(s);
     this.sound.apply(s);
+    this.amb.enabled = s.ambience; this.amb.vol = s.ambVol;
     document.body.classList.toggle('reduce-motion', s.reduceMotion);
     if (this.r) this.r.instant = s.reduceMotion;
     if (this.speech) { this.speech.enabled = s.minds; }
@@ -1572,6 +1582,7 @@ export class App {
     if (hour !== undefined && this.r instanceof GlRenderer && !this.r.hourHeld) this.r.setHour(hour);
     if (this.town) this.livedTown(hour);
     try { this.spatial(); } catch (e) { console.warn('voices in space:', e); } // sound never stops a frame
+    try { this.ambient(); } catch (e) { console.warn('ambience:', e); }
     this.director?.frame(t);
     if (this.town?.isOpen) {
       const marked = [playerCitizen(this.w)?.id, this.sel.kind === 'citizen' ? this.sel.id : undefined].filter((x): x is number => x !== undefined);

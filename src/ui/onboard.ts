@@ -150,6 +150,8 @@ export function settingsDialog(s: Settings, onChange: (s: Settings) => void, ext
       ${rng('musicVol', 'Music volume')}
       ${chk('sfx', 'Sounds of events', 'wars, deaths of the great, discoveries, disasters')}
       ${rng('sfxVol', 'Sound volume')}
+      ${chk('ambience', 'Sounds of the place', 'in the town: wind and rain, footsteps, tools at work, voices, fires, rivers, birds')}
+      ${rng('ambVol', 'Place volume')}
       <div class="actions"><button data-sx="test">🔔 Test sound</button></div>
     </section>
     <section><h4>Play</h4>

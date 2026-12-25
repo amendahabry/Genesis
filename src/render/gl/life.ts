@@ -31,6 +31,7 @@ import type { Emitter } from './towns';
 import { appearanceOf } from '../../sim/appearance';
 import { animate, buildFigure, disposeFigure, type Figure } from './figure';
 import type { Act } from '../../sim/presence';
+import { HOURS_GLSL, FORGE } from '../../sim/routine';
 
 /** Where presence puts a person this frame (in tiles), what they are doing, and which way they face (as `face`). */
 export interface Posed { x: number; z: number; face: number; act: Act; inside: boolean; look?: 'up' | 'down'; talking?: boolean; seated?: 'ground' }
@@ -186,6 +187,7 @@ export class Life {
   smoke: THREE.InstancedMesh;
   private phase: THREE.InstancedBufferAttribute;
   private strength: THREE.InstancedBufferAttribute;
+  private hours: THREE.InstancedBufferAttribute;
   private smokeVersion = -1;
   /** The ground the smoke was last filled for: puffs are placed only near the view. */
   private smokeBox = { x0: 0, y0: 0, x1: -1, y1: -1 };
@@ -204,6 +206,9 @@ export class Life {
   talkPart?: (id: number) => TalkPart | undefined;
   /** Where each person was drawn this frame (tiles: x, height, z), for sound placed in space. */
   where = new Map<number, [number, number, number]>();
+  /** What each person drawn was doing this frame: their act, how much they walk (0..1) and their stride's phase (a
+   * foot comes down at each half turn), for the sound of the town (src/ui/ambience.ts). */
+  moving = new Map<number, { act: Act; amt: number; ph: number }>();
   /** The way each person drawn faced this frame (the figure's angle: facing (cos a, −sin a)), for the observer. */
   facing = new Map<number, number>();
   /** Someone not drawn: the one whose eyes the camera looks through (−1: no one). */
@@ -254,17 +259,22 @@ export class Life {
     const cap = 6400;
     this.phase = new THREE.InstancedBufferAttribute(new Float32Array(cap), 1);
     this.strength = new THREE.InstancedBufferAttribute(new Float32Array(cap), 1);
+    this.hours = new THREE.InstancedBufferAttribute(new Float32Array(cap), 1);
     puff.setAttribute('aPhase', this.phase);
     puff.setAttribute('aStr', this.strength);
+    puff.setAttribute('aHours', this.hours);
     const sm = new THREE.MeshLambertMaterial({ color: 0xcfcdca, transparent: true, depthWrite: false });
-    const smokeU = { uTime: shared.uTime, uSeason: shared.uSeason, uCamPos: shared.uCamPos, uPxK: shared.uPxK, uWindDir: { value: new THREE.Vector2(0.8, 0.6) } };
+    const smokeU = { uTime: shared.uTime, uHour: shared.uHour, uSeason: shared.uSeason, uCamPos: shared.uCamPos, uPxK: shared.uPxK, uWindDir: { value: new THREE.Vector2(0.8, 0.6) } };
     sm.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, smokeU);
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', `#include <common>
 attribute float aPhase;
 attribute float aStr;
+attribute float aHours;
 uniform float uTime;
+uniform float uHour;
+${HOURS_GLSL}
 uniform vec4 uSeason;
 uniform vec3 uCamPos;
 uniform float uPxK;
@@ -280,7 +290,11 @@ varying float vSeed;`)
   float big = clamp(22.0 / ppt, 1.0, 1.7);
   // a hearth smokes more in the cold months; a forge (strength over 1) the same all year
   float season = aStr > 1.0 ? 1.0 : 0.55 + 0.45 * uSeason.w + 0.2 * uSeason.z;
-  vAlpha = (1.0 - t) * smoothstep(0.0, 0.1, t) * 0.42 * min(aStr, 1.2) * season;
+  // and by the hour (src/sim/routine.ts): a hearth fed for the morning and evening meals, kept up while the household
+  // is up, banked low while it sleeps; a forge worked through the smith's working day, embers otherwise
+  float now = aStr > 1.0 ? 0.06 + 0.94 * smoothstep(${(FORGE[0] - 0.5).toFixed(2)}, ${FORGE[0].toFixed(2)}, uHour) * (1.0 - smoothstep(${FORGE[1].toFixed(2)}, ${(FORGE[1] + 0.5).toFixed(2)}, uHour))
+    : 0.2 + 0.45 * upNow(aHours, uHour) + 0.55 * mealNow(aHours, uHour) * upNow(aHours, uHour);
+  vAlpha = (1.0 - t) * smoothstep(0.0, 0.1, t) * 0.42 * min(aStr, 1.2) * season * now;
   vPuff = uv; vSeed = aPhase * 17.0;
   // a puff leaves the chimney about 0.6 m across and spreads to 3 m as it rises some 9 m and drifts downwind
   float M = 1.0 / 36.0;
@@ -366,7 +380,7 @@ varying float vSeed;`)
     const walk = this.people.geometry.attributes.aWalk as THREE.InstancedBufferAttribute;
     const close = showPeople && this.nearMax > 0 ? this.closest(people) : new Set<number>();
     let built = 0;
-    this.where.clear(); this.facing.clear(); // no one is where they were last drawn once they are no longer drawn
+    this.where.clear(); this.facing.clear(); this.moving.clear(); // no one is where they were last drawn once they are no longer drawn
     if (showPeople) {
       for (const c of people) {
         if (np >= this.people.instanceMatrix.count) break;
@@ -377,10 +391,9 @@ varying float vSeed;`)
         const met = this.faceTo?.id === c.id ? this.faceTo : null;
         const a = met ? Math.atan2(-(met.y - y), met.x - x) : P ? P.face : this.face(c.id, c.x - x, c.y - y);
         this.where.set(c.id, [x, st.y, y]); this.facing.set(c.id, a);
-        if (c.id === this.hide) continue; // looked through, not at
         const child = c.prof === 'child';
         const hex = c.disease ? 0x8fcf5a : parseInt(PROF_COLOR[c.prof].slice(1), 16);
-        if (st.wet && nb < this.boats.instanceMatrix.count) { this.put(this.boats, nb++, x, st.y, y, a, 1, 0xffffff); }
+        if (st.wet && c.id !== this.hide && nb < this.boats.instanceMatrix.count) { this.put(this.boats, nb++, x, st.y, y, a, 1, 0xffffff); }
         // the stride: the phase moves with the ground covered (a step is 0.75 m, a stride two), at most a brisk pace
         let gt = this.gait.get(c.id);
         if (!gt || t - gt.t > 1) gt = { ph: (c.id * 1.7) % 6.28, amt: 0, x, y, t };
@@ -391,6 +404,8 @@ varying float vSeed;`)
         gt.amt += ((speed > 0.15 && !st.wet ? Math.min(1, 0.4 + speed / 2.5) : 0) - gt.amt) * Math.min(1, dt * 8);
         gt.x = x; gt.y = y; gt.t = t;
         this.gait.set(c.id, gt);
+        this.moving.set(c.id, { act: P && P.act !== 'walk' && P.act !== 'sleep' ? P.act : gt.amt > 0.3 ? 'walk' : 'stand', amt: st.wet ? 0 : gt.amt, ph: gt.ph });
+        if (c.id === this.hide) continue; // looked through, not at (but their steps are heard: they are the one walking)
         if (close.has(c.id) && !st.wet) {
           // drawn as themselves
           let n = this.near.get(c.id);
@@ -476,10 +491,11 @@ varying float vSeed;`)
           this.smoke.setMatrixAt(k, this.m4);
           this.phase.array[k] = p / per + ((e.x * 7.31 + e.z * 3.17) % 1);
           this.strength.array[k] = e.strength;
+          this.hours.array[k] = e.hours ?? 0;
         }
       }
       this.smoke.count = k;
-      for (const [a, size] of [[this.smoke.instanceMatrix, 16], [this.phase, 1], [this.strength, 1]] as const) {
+      for (const [a, size] of [[this.smoke.instanceMatrix, 16], [this.phase, 1], [this.strength, 1], [this.hours, 1]] as const) {
         a.clearUpdateRanges(); a.addUpdateRange(0, Math.max(1, k) * size); a.needsUpdate = true;
       }
     }

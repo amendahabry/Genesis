@@ -3,6 +3,7 @@ export interface Settings {
   volume: number; // master, 0..1
   music: boolean; musicVol: number;
   sfx: boolean; sfxVol: number;
+  ambience: boolean; ambVol: number; // the sound of the place in the 3D town: wind, rain, footsteps, tools, voices' murmur
   reduceMotion: boolean; // no camera flights or entrance animations
   autosaveMin: number; // 0 = off
   eventToasts: boolean; // pop-ups for great events
@@ -32,7 +33,7 @@ export const AUTOSAVE_CHOICES = [0, 1, 3, 10];
 export function defaults(): Settings {
   const reduce = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
   return {
-    volume: 0.6, music: true, musicVol: 0.5, sfx: true, sfxVol: 0.7,
+    volume: 0.6, music: true, musicVol: 0.5, sfx: true, sfxVol: 0.7, ambience: true, ambVol: 0.7,
     reduceMotion: reduce, autosaveMin: 3, eventToasts: true, pauseOnWar: false, startSpeed: 2, askMode: true, toured: false, minds: true, llm: false, llmUrl: DEFAULT_URL, llmModel: '', liveDay: 120, speak: false, localVoices: true, voiceUrl: DEFAULT_VOICE_URL, subtitles: true, guided: [],
   };
 }
@@ -42,9 +43,9 @@ export function sanitize(raw: unknown, base: Settings = defaults()): Settings {
   const out = { ...base };
   if (!raw || typeof raw !== 'object') return out;
   const r = raw as Record<string, unknown>;
-  const num = (k: 'volume' | 'musicVol' | 'sfxVol') => { const v = r[k]; if (typeof v === 'number' && Number.isFinite(v)) out[k] = Math.min(1, Math.max(0, v)); };
-  num('volume'); num('musicVol'); num('sfxVol');
-  for (const k of ['music', 'sfx', 'reduceMotion', 'eventToasts', 'pauseOnWar', 'askMode', 'toured', 'minds', 'llm', 'speak', 'localVoices', 'subtitles'] as const) if (typeof r[k] === 'boolean') out[k] = r[k] as boolean;
+  const num = (k: 'volume' | 'musicVol' | 'sfxVol' | 'ambVol') => { const v = r[k]; if (typeof v === 'number' && Number.isFinite(v)) out[k] = Math.min(1, Math.max(0, v)); };
+  num('volume'); num('musicVol'); num('sfxVol'); num('ambVol');
+  for (const k of ['music', 'sfx', 'ambience', 'reduceMotion', 'eventToasts', 'pauseOnWar', 'askMode', 'toured', 'minds', 'llm', 'speak', 'localVoices', 'subtitles'] as const) if (typeof r[k] === 'boolean') out[k] = r[k] as boolean;
   if (typeof r.autosaveMin === 'number' && AUTOSAVE_CHOICES.includes(r.autosaveMin)) out.autosaveMin = r.autosaveMin;
   if (Array.isArray(r.guided)) out.guided = [...new Set(r.guided.filter((m): m is string => m === 'mortal' || m === 'ruler' || m === 'director'))];
   if (typeof r.llmUrl === 'string') out.llmUrl = cleanUrl(r.llmUrl) ?? base.llmUrl;

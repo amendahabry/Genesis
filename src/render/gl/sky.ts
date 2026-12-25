@@ -231,18 +231,19 @@ void main() {
   }
 
   /**
-   * The weather around the camera: `rain` is the simulation's rain field there (about 1 is ordinary, above 1.3 a
-   * storm), `cold` whether it would fall as snow, `zoom` the camera's pixels per tile.
+   * The weather around the camera (src/sim/weather.ts: the town's day there, or the rain field's weather away from
+   * towns): how hard rain or snow falls and how much of a storm it is, 0..1; `cold` whether it falls as snow, `zoom`
+   * the camera's pixels per tile.
    */
-  update(time: number, show: boolean, rain: number, cold: boolean, zoom: number, center: THREE.Vector3, camPos: THREE.Vector3, viewW: number, viewH: number, cap: number, wind: THREE.Vector2) {
+  update(time: number, show: boolean, here: { fall: number; storm: number }, cold: boolean, zoom: number, center: THREE.Vector3, camPos: THREE.Vector3, viewW: number, viewH: number, cap: number, wind: THREE.Vector2) {
     // clouds: seen from far; the camera passes below them as it comes down
     const far = 1 - smoothstep(9, 20, zoom);
     this.clouds.visible = show && far > 0.01;
     this.cloudMat.uniforms.uOpacity.value = 0.55 * far;
     (this.uniforms.uSkyWind.value as THREE.Vector2).copy(wind);
     // rain or snow where it falls around the camera, from the town view in
-    const amount = show ? smoothstep(1.08, 1.4, rain) * smoothstep(10, 18, zoom) : 0;
-    const storm = show ? smoothstep(1.3, 1.55, rain) : 0;
+    const amount = show ? here.fall * smoothstep(10, 18, zoom) : 0;
+    const storm = show ? here.storm : 0;
     this.weather = { amount, snow: cold, storm, flash: 0 };
     const n = Math.round(Math.min(cap, this.precip.instanceMatrix.count) * amount);
     this.precip.count = n;

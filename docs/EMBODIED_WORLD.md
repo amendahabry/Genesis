@@ -8,7 +8,7 @@ The rules of the earlier stages hold. The simulation stays authoritative and det
 person is derived from what the simulation holds about them. Nothing here writes to the world, so saves, replays
 and the course of the world are unchanged. A model only proposes words, as before.
 
-Status: Phase 0 done. Phase 1 (physical presence) has its core and a first view; see §2. Phase 2 (character representation) has its characters, gallery and close-up drawing in the 3D town; see §3. Phase 3 (individual voices) has its engines compared, a voice for each person and a local voice server; see §4. Phase 4 (spatial conversations): talks happen between bodies in the 3D town and are heard from where the observer stands; see §5. Phase 5 (group gatherings): each kind of gathering arranged its own way, with its grave or fire; see §6. Phase 6 (the observer camera): turning, the street at a person's height, following from behind and through someone's eyes, watching a talk, glides; see §7.  Phase 7 (meeting the inhabitants): in the street, face to face; name, doing, family, troubles; no name known until given; see §8.
+Status: Phase 0 done. Phase 1 (physical presence) has its core and a first view; see §2. Phase 2 (character representation) has its characters, gallery and close-up drawing in the 3D town; see §3. Phase 3 (individual voices) has its engines compared, a voice for each person and a local voice server; see §4. Phase 4 (spatial conversations): talks happen between bodies in the 3D town and are heard from where the observer stands; see §5. Phase 5 (group gatherings): each kind of gathering arranged its own way, with its grave or fire; see §6. Phase 6 (the observer camera): turning, the street at a person's height, following from behind and through someone's eyes, watching a talk, glides; see §7.  Phase 7 (meeting the inhabitants): in the street, face to face; name, doing, family, troubles; no name known until given; see §8. Phase 8 (the physical environment and the day's atmosphere): one weather, the households' hours in their windows and smoke, a fire's light, and the sound of the place; see §9.
 
 ## 0. The foundation
 
@@ -892,3 +892,137 @@ Earlier tests still pass: unit 228 of 228; `observer-test.mjs`, `spatial-test.mj
 - **They do not start it.** People of the town do not come up to the observer of their own accord.
 - **Not judged by ear or by players.** The words are the rules' own; how they read over a long talk, and how the
   voices sound saying them, is not yet tried by people.
+
+## 9. The physical environment and the day's atmosphere
+
+The aim: a town that feels lived in, in the light and the sound of the place, and only from what the simulation holds.
+Most of the visual atmosphere was already there before this phase: the time of day, clouds, rain, snow and storms,
+wet ground, chimney smoke, lit windows, trees in the wind and the seasons' colours. What was missing was sound
+(there was music and event stings only), and a closer tie between what was drawn and what the people live.
+
+### One weather (`src/sim/weather.ts`)
+
+The 3D town drew its rain from the climate's rain field (World.rainAt). That field changes over months, so a wet
+region showed rain for weeks, and a dry one never did. The people meanwhile live each day's own weather (weatherOf):
+on a rainy day they stay indoors rather than sit out on their doorsteps (presence), and asked, they say it rains.
+The two disagreed: rain was drawn over people sitting outdoors who said the sky was clear.
+
+Now, in and about a town (within 3 tiles, about 110 m, blending to the field's by 6 tiles) the weather drawn and
+heard is the town's day:
+- **Rain, snow and storm**: rain falls on the days they say it rains, a downpour with lightning when they speak of
+  thunder, snow when they say snow is falling. No rain on their dry days. The wet ground and fresh snow follow it.
+- **The wind**: as they say it blows (still, a breeze, strong), in the trees and in the sound. A downpour with thunder
+  in still air is still air.
+- Away from towns, where no one lives a day, the rain field's weather is drawn as before. A photograph's chosen
+  weather (the gallery) still picks the rain field's value it names.
+
+Every day for 120 days, rain is drawn exactly on the days weatherOf says it rains (unit test).
+
+### A household's hours (`src/sim/routine.ts`)
+
+When a household is up and when it goes to bed today: from the 'wake' and 'sleep' of its thinking members' own day
+(life.ts); for others, from layDay's own ranges (up between 5:45 and 7:15 by drive, later when ill; to bed between 21:00
+and 21:50 by curiosity). A household's hours are its first grown member up and its last to bed.
+- **Lit windows** (village and later-era towns): warm light after dark only while someone of the household is up, and
+  again before dawn once someone is. Before, a home was lit all night if anyone slept there. Dark all night where
+  everyone is away (an army, settlers, a caravan).
+- **Hearth smoke**: most at the morning meal (just after rising) and the evening meal (18:30, layDay's), kept up while
+  they are up, banked low while they sleep. A forge smokes through the working day (7:30 to 16:30, layDay's working
+  hours) and is embers otherwise.
+- The hours go to the shaders as one number per home (rise and bed to a quarter hour), and the hour as a uniform. So
+  the light changes with the hour without rebuilding the town, which happens once a new day lays out new hours.
+
+### A fire's light
+
+A gathering's fire (a circle meets round one in the evening, Phase 5) lights the ground and the people about it
+after dark: warm and flickering, reaching some 15 m. There is one light, at the fire nearest the camera, always in
+the scene (dark by day), so no material is rebuilt when a fire is lit.
+
+### The sound of the place (`src/ui/ambience.ts`)
+
+All of it is made in the browser (WebAudio, from noise and oscillators), with no recordings, no files and nothing
+fetched or licensed. It is heard from the same ear as the voices (§5): in the 3D town, people drawn, the 2D town
+view shut. Each sound is placed: louder near, to the side it is on, muffled further off. A pure function
+(`soundscape`) turns what is there into the mix, and the engine plays it. The mix is tested without a browser.
+
+| Sound | From | When |
+|---|---|---|
+| Footsteps | each drawn figure walking within 20 m | a step each time its foot comes down as drawn (the stride's phase); on earth, wet ground or snow as the ground is drawn; children lighter. The one whose eyes the camera looks through is heard walking too; the free camera, being no one, makes no sound |
+| Tools | someone whose day has them at work there (presence's 'work'), within 45 m | by trade: a farmer's hoe, a woodcutter's axe, a miner's pick, a craftsman's hammer, each at their own beat. Other trades work quietly |
+| A murmur | two or more people standing, sitting, eating or talking together within earshot | from where they are; louder the more they are. A market crowd, a circle at its fire, a meeting; none for one alone, for passers-by or for those at prayer |
+| A fire's crackle | a gathering's fire (presence's props) | while the gathering is there |
+| A forge's roar | a workshop's forge within 50 m | in the working day (the hours its smoke keeps) |
+| Carts | merchants' carts drawn within 60 m | creaking and rumbling |
+| A river, the sea | the nearest point of a drawn river (150 m), of the sea (400 m) | a river louder the wider it is, splashing where it falls steeply; the surf swelling, more in a wind |
+| Wind, leaves | the weather where one stands | the day's wind, gusting; leaves where there are trees (less in winter) |
+| Rain, a storm, thunder | the weather where one stands | rain on rainy days, a heavier roar in a storm, thunder a moment after each flash of the drawn lightning; snow falls silently and fresh snow hushes the town |
+| Birds | the hour, the season, the land, the weather | a dawn chorus, quieter by day, a little at dusk, none at night; more in spring, few in winter; more where the land has woods and game (the tiles' wood and game); none on rainy days, fewer in a strong wind |
+| Crickets, an owl | the night, the season, warmth, woods | crickets on warm nights out of winter; an owl now and then near woods |
+
+Birds, crickets and owls are not simulated one by one. They stand for the land's life in general, placed at random
+about the listener, and never for anything that happened. That is the only decoration. High above the land only
+the wind is heard: the ground's sounds fade out between 60 m and 500 m up.
+
+Settings (Sound): **Sounds of the place** (on by default) and its volume; the master volume covers it.
+
+### Tests
+
+- `tests/ambience.test.ts` (10):
+  - the town's weather against weatherOf for 120 days (rain, snow, thunder and wind as they say), and the mix towards
+    the rain field away from towns, without changing the world;
+  - the rain field's own weather;
+  - a household's hours from its members' days or layDay's ranges; the shaders' code for them;
+  - placed sounds (distance, side, muffle);
+  - footsteps and tools;
+  - the murmur;
+  - fire, forge and carts;
+  - birds, crickets and owls by hour, season, land and weather;
+  - wind, rain, storm, snow and height;
+  - rivers and the sea.
+- `tools/ambience-test.mjs` (port 4199): a lived town in the real app, by the rules alone. It checks:
+  - in the street the place is heard, and sound comes out (the ambience's own output measured);
+  - beside a farmer at work, their hoe; beside someone walking, their steps; where people stand together, a murmur,
+    and none beside one alone;
+  - over several days, rain drawn and heard exactly on the days they say it rains, and the birds quiet;
+  - the households' windows and hearths keeping their hours;
+  - no birds and crickets at night;
+  - a circle's fire crackling and lighting the night;
+  - silence from high above and with the setting off.
+  
+  Pictures in `test-output/ambience`.
+
+### Results
+
+- Unit tests 238 of 238.
+- `ambience-test.mjs`: all checks pass. The final version passed its run, and the three runs before it (the same
+  test, without the arranged circle) passed too. Earlier failures were the test's own, and each was fixed:
+  - hours too near a threshold;
+  - a rainy morning taken for a dry one;
+  - pairs looked for at hours when the town had none.
+- Also pass: `presence-test.mjs`, `spatial-test.mjs`, `gatherings-test.mjs`, `observer-test.mjs`, `meeting-test.mjs`,
+  `polish-test.mjs`, `replay-test.mjs`, `browser-test.mjs`, `lives-test.mjs`, `town-test.mjs`.
+
+In the run (seed 42, a Stone Age town of 16 thinking people and 40 homes):
+- Households up: 40 at 20:18, 31 at 21:18, 2 at 21:36, none from midnight to 5:00, 11 at 6:00, 40 at 6:54.
+- Over each of the last three runs: 85 to 173 footsteps, 15 to 19 strokes of the hoe, 4 to 12 of the hammer, 40
+  to 46 birds, 3 thunderclaps, and 32 crackles at the circle's fire.
+- In a small town a whole day can pass without two people standing together out of doors: the noon meal is eaten
+  in each one's field. The murmur then stays silent; the test looks across days (17:00 on the third day, four together).
+
+Fixed on the way:
+- **Thunder in still air.** The first version blew a gale through the trees on a day the people called a downpour
+  in still air. The wind now follows their words.
+- **Birds in the rain.** The first version left some birdsong on a rainy morning. They are now silent on rainy days.
+
+### What it does not do (yet)
+
+- **Not heard by a person.** The mix's levels are set by reasoning and measured only as output. How it sounds (too
+  loud, too thin, the tools' timbre, the murmur's likeness to speech) is not yet judged by ear.
+- **The day's weather is the whole day's.** It rains from midnight to midnight on a rainy day, as the people's day
+  has it, with no showers that come and go within the day.
+- **No animals of the town.** Dogs, livestock and poultry are not simulated, so none are heard or drawn.
+- **Hours only where people live.** Non-thinking households keep layDay's ranges by their traits; the fire's light
+  is one light, at the fire nearest the camera.
+- **Market ambience is people only.** No calls of traders, coins or goods. A market is heard as its crowd.
+- **Windows in the first era.** Stone Age round houses have no windows, so their households' hours show only in
+  their smoke.
