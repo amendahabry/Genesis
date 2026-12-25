@@ -2,7 +2,7 @@ import { talkers, VOICE, type Conversation } from '../sim/mind/types';
 import { archiveDialog, type ArchiveTab } from './archive';
 import { World, createWorld } from '../sim/world';
 import { stories } from '../sim/mind/society';
-import { DAYS_PER_YEAR, BIOME_NAMES, type WorldEvent, type WorldSettings, type EventCat } from '../sim/types';
+import { DAYS_PER_YEAR, BIOME_NAMES, isWater, type Settlement, type WorldEvent, type WorldSettings, type EventCat } from '../sim/types';
 import { serializeWorld, serializeWorldAsync, deserializeWorld } from '../sim/serialize';
 import { applyPower, POWERS, BRUSH_POWERS, type PowerId } from '../sim/powers';
 import { encodeWorldCode } from '../sim/worldcode';
@@ -54,6 +54,7 @@ import { Cognition, LIVE_BUDGET } from '../ai/cognition';
 import { hourOf } from './lives';
 import { Voices } from './voices';
 import { Ambience } from './ambience';
+import { VIEWS, lifeNow, lifeSheet, townNow, townSheet, type View } from './observe';
 import { slotAt } from '../sim/mind/life';
 import { speakerFor } from '../sim/mind/player';
 import { OpenAICompatible, cleanUrl, isLocal } from '../ai/provider';
@@ -112,6 +113,18 @@ export class App {
   private watching: { key: string; ids: number[]; from: { x: number; y: number }; t0: number; lost: number } | null = null;
   /** The map's marks (names, borders, markers) as they were before a shot took them away; null outside a shot. */
   private shotMarks: boolean | null = null;
+  /** How the world is being watched (Phase 9): the map, a settlement's streets, or one life followed. */
+  view: View = 'world';
+  /** The settlement watched, in the settlement view. */
+  obsSid?: number;
+  /** Whether the life view was chosen (its button, ` or , .): F then goes round its cameras without leaving it. */
+  private lifeChosen = false;
+  /** Someone the camera is gliding down to, to follow their life once there. */
+  private lifeArrive?: number;
+  private obsT = 0;
+  private obsHtml = '';
+  /** The map's marks as they were before the interface was hidden (Z, the third time). */
+  private marksBeforeHidden: boolean | null = null;
   feedFilter = 'all';
   feedDirty = true;
   insDirty = true;
@@ -201,12 +214,16 @@ export class App {
     this.watching = null;
     if (!this.follow) { this.follow = true; this.followView = 'map'; toast(`Following ${name}${gl ? ' · F again: walk behind them' : ''}`); }
     else if (gl && this.followView === 'map') { this.followView = 'behind'; toast(`Walking behind ${name} · F again: through their eyes`); }
-    else if (gl && this.followView === 'behind') { this.followView = 'eyes'; toast(`Through ${name}'s eyes · F again: stop`); }
+    else if (gl && this.followView === 'behind') { this.followView = 'eyes'; toast(`Through ${name}'s eyes · F again: ${this.lifeChosen ? 'from above' : 'stop'}`); }
+    else if (gl && this.lifeChosen) { this.followView = 'map'; toast(`${name}, from above · F again: walk behind them`); } // a life chosen is left by Esc or another view
     else { this.follow = false; this.followView = 'map'; toast('Stopped following'); }
   }
 
+  /** A talk named by its key (from the settlement's panel), watched and heard from beside it, as X does. */
+  listenTo(key: string) { this.watchNextTalk(key); }
+
   /** X: a talk being held in the thinking town, watched and heard from beside it; X again, the next one. */
-  watchNextTalk() {
+  watchNextTalk(key?: string) {
     const r = this.r;
     if (!(r instanceof GlRenderer)) { toast('Talks are watched in the 3D map'); return; }
     const M = this.w.ext.mind;
@@ -218,7 +235,8 @@ export class App {
     const near = talks.map((t) => ({ t, m: mid(t.ids) })).filter((x) => x.m).sort((a, b) => Math.hypot(a.m!.x - r.cam.x, a.m!.y - r.cam.y) - Math.hypot(b.m!.x - r.cam.x, b.m!.y - r.cam.y));
     if (!near.length) { toast('No one is talking in the town just now'); return; }
     // the nearest first; X again, the next
-    const i = this.watching ? (near.findIndex((x) => x.t.key === this.watching!.key) + 1) % near.length : 0;
+    const i = key !== undefined ? near.findIndex((x) => x.t.key === key) : this.watching ? (near.findIndex((x) => x.t.key === this.watching!.key) + 1) % near.length : 0;
+    if (i < 0) { toast('That talk is over', 'dim'); return; }
     const { t, m } = near[i];
     this.follow = false;
     this.watching = { key: t.key, ids: t.ids, from: { x: r.camera.position.x, y: r.camera.position.z }, t0: performance.now(), lost: 0 };
@@ -290,7 +308,147 @@ export class App {
     gl.life.faceTo = face;
     // in a shot the map's own marks (names, borders, markers) are put away: the town alone, as one standing in it sees it
     if (shot && this.shotMarks === null && !this.photo?.open) { this.shotMarks = r.drawOverlay; r.drawOverlay = false; }
-    else if (!shot && this.shotMarks !== null) { if (!this.photo?.open) r.drawOverlay = this.shotMarks; this.shotMarks = null; }
+    else if (!shot && this.shotMarks !== null) {
+      if (document.body.classList.contains('ui-none')) this.marksBeforeHidden = this.shotMarks; // kept hidden till the interface is back
+      else if (!this.photo?.open) r.drawOverlay = this.shotMarks;
+      this.shotMarks = null;
+    }
+  }
+
+  // ─── Phase 9: seamless observation (src/ui/observe.ts) ──────────────────────────────────────────────────────
+  renderViews() {
+    const el = document.getElementById('views');
+    if (el) el.innerHTML = VIEWS.map((v) => `<button data-view="${v.id}" class="${v.id === this.view ? 'on' : ''}" title="${v.label}: ${v.desc} (\` cycles)"><span>${v.icon}</span><em>${v.label}</em></button>`).join('');
+  }
+  /** The settlement to go down into: the one selected, the home of the one selected, one's own, the thinking town, the nearest. */
+  private settlementFor(): number | undefined {
+    const w = this.w, s = this.sel, ok = (id?: number) => id !== undefined && id >= 0 && w.sById.has(id);
+    const tries = [s.kind === 'settlement' ? s.id : undefined, s.kind === 'citizen' ? w.cById.get(s.id)?.home : undefined, this.obsSid, playerCitizen(w)?.home, w.ext.mind?.life ? w.ext.mind.set : undefined];
+    for (const t of tries) if (ok(t)) return t;
+    return w.nearestSettlement(this.r.cam.x, this.r.cam.y, (x) => (x._pop ?? 0) > 0)?.id;
+  }
+  /** The person whose life to follow: the one selected, one's own, someone met about the camera, a thinking person of the town. */
+  private lifeFor(): number | undefined {
+    const w = this.w;
+    if (this.sel.kind === 'citizen' && w.cById.has(this.sel.id)) return this.sel.id;
+    const p = playerCitizen(w);
+    if (p) return p.id;
+    if (this.nearby !== undefined && w.cById.has(this.nearby)) return this.nearby;
+    const sid = this.view === 'settlement' ? this.obsSid : undefined, M = w.ext.mind;
+    const m = M?.minds.find((x) => x.awake && w.cById.get(x.id)?.home === (sid ?? M.set) && w.cById.get(x.id)?.prof !== 'child');
+    return m?.id ?? (sid !== undefined ? w.sById.get(sid)?._res?.[0]?.id : undefined);
+  }
+  /** Switches how the world is watched: the same world, running on, the selection kept where it fits. */
+  setView(v: View) {
+    if (!this.w || this.gameMode === 'director') return;
+    const gl = this.r instanceof GlRenderer ? this.r : null;
+    if (this.meeting) { closeModal(); this.meeting = null; }
+    this.lifeArrive = undefined;
+    if (v === 'world') {
+      this.follow = false; this.watching = null;
+      if (this.town?.isOpen) this.closeTown();
+      if (gl && this.r.cam.zoom > 60) this.r.flyTo(this.r.cam.x, this.r.cam.y, 24);
+    } else if (v === 'settlement') {
+      const sid = this.settlementFor(), s = sid !== undefined ? this.w.sById.get(sid) : undefined;
+      if (!s) { toast('There is no town to go down into', 'dim'); return; }
+      this.follow = false; this.watching = null; this.obsSid = s.id;
+      if (gl) {
+        if (this.town?.isOpen) this.closeTown();
+        // down among its people (the middle of where they are), not on the town's mark, which may lie on its river
+        const xs = (s._res ?? []).map((c) => c._rx ?? c.x).sort((a, b) => a - b), ys = (s._res ?? []).map((c) => c._ry ?? c.y).sort((a, b) => a - b);
+        const mid = (v: number[], d: number) => (v.length ? v[v.length >> 1] : d), cx = mid(xs, s.x), cy = mid(ys, s.y);
+        gl.flyTo(cx, cy, 2600); // just above the street, the town in view: W and the wheel go on down
+        gl.headingTo = this.streetHeading(s, cx, cy);
+      }
+      else this.openTown(s.id);
+      toast(`${esc(s.name)} · W A S D to walk, click someone to see them · \` for a life`, 'dim');
+    } else {
+      const id = this.lifeFor(), c = id !== undefined ? this.w.cById.get(id) : undefined;
+      if (!c) { toast('Click someone first, then follow their life', 'dim'); return; }
+      if (this.town?.isOpen) this.closeTown();
+      this.select({ kind: 'citizen', id: c.id }, true);
+      this.followLife(c.id);
+    }
+    this.view = v; this.obsT = 0; this.lifeChosen = v === 'life'; this.renderViews();
+  }
+  /** The way to look on coming down into a town: standing on dry ground (not over its river), most of its people ahead. */
+  private streetHeading(s: Settlement, cx: number, cy: number): number {
+    const T = this.w.T, wet = (x: number, y: number) => { const i = Math.floor(y) * T.W + Math.floor(x); return i < 0 || i >= T.W * T.H || isWater(T.biome[i]) || !!T.river[i]; };
+    let best = 0, top = -Infinity;
+    for (let k = 0; k < 16; k++) {
+      const h = (k / 16) * Math.PI * 2, f = { x: Math.sin(h), y: -Math.cos(h) };
+      let score = 0;
+      for (const d of [0.25, 0.5, 0.8]) if (wet(cx - f.x * d, cy - f.y * d)) score -= 50;
+      for (const c of s._res ?? []) {
+        const dx = (c._rx ?? c.x) - cx, dy = (c._ry ?? c.y) - cy, r = Math.hypot(dx, dy);
+        if (r > 0.05 && r < 2.5 && (dx * f.x + dy * f.y) / r > 0.5) score++;
+      }
+      if (score > top) { top = score; best = h; }
+    }
+    return best;
+  }
+  /** Follows someone's life: from behind them in the 3D town (gliding down to them first if they are far), else from above. */
+  private followLife(id: number) {
+    const gl = this.r instanceof GlRenderer ? this.r : null, c = this.w.cById.get(id);
+    this.watching = null;
+    if (gl && c && !gl.life.where.has(id)) { this.follow = false; this.lifeArrive = id; gl.flyTo(c._rx ?? c.x, c._ry ?? c.y, 2400); return; }
+    this.follow = true; this.followView = gl ? 'behind' : 'map';
+  }
+  /** , and . in the life view: the previous or next person of their town. */
+  nextLife(dir: number) {
+    const cur = this.sel.kind === 'citizen' ? this.w.cById.get(this.sel.id) : undefined, s = cur && this.w.sById.get(cur.home);
+    if (!cur || !s) return;
+    const M = this.w.ext.mind, think = new Set((M?.minds ?? []).filter((m) => m.awake).map((m) => m.id));
+    const list = (s._res ?? []).filter((c) => c.prof !== 'child').sort((a, b) => Number(think.has(b.id)) - Number(think.has(a.id)) || a.id - b.id);
+    if (list.length < 2) return;
+    const i = list.findIndex((c) => c.id === cur.id), nx = list[(i + dir + list.length) % list.length];
+    this.select({ kind: 'citizen', id: nx.id }, true);
+    this.followLife(nx.id);
+    toast(`Following ${esc(nx.name)}`, 'dim');
+  }
+  /**
+   * Each frame: the view follows what the camera does (down in a town's street, the settlement; back up over the map,
+   * the world; following someone, their life), and its panel is kept up to date (a few times a second).
+   */
+  private viewFrame(t: number) {
+    if (!this.w) return;
+    const gl = this.r instanceof GlRenderer ? this.r : null, was = this.view;
+    if (this.lifeArrive !== undefined && gl && !gl.gliding) { const id = this.lifeArrive; this.lifeArrive = undefined; if (this.sel.kind === 'citizen' && this.sel.id === id) { this.follow = true; this.followView = 'behind'; } }
+    if (this.gameMode === 'director') this.view = 'world';
+    else if ((this.follow && this.sel.kind === 'citizen') || this.lifeArrive !== undefined) this.view = 'life';
+    else if (this.town?.isOpen) { this.view = 'settlement'; this.obsSid = this.town.sid; } // the flat town view is a settlement watched
+    else if (gl) {
+      const z = this.r.cam.zoom, s = this.w.nearestSettlement(this.r.cam.x, this.r.cam.y, (x) => (x._pop ?? 0) > 0);
+      const d = s ? Math.hypot(s.x - this.r.cam.x, s.y - this.r.cam.y) : Infinity;
+      if (!gl.gliding) {
+        if (s && z >= 1500 && d < 3) { this.view = 'settlement'; this.obsSid = s.id; }
+        else if (this.view !== 'world' && (z < 700 || d > 4.5)) this.view = 'world';
+      }
+    } else this.view = 'world';
+    if (this.view !== was) { this.renderViews(); this.obsT = 0; if (this.view !== 'life') this.lifeChosen = false; }
+    // the panel
+    const el = document.getElementById('obs');
+    if (!el) return;
+    const show = this.view !== 'world' && !this.town?.isOpen && !document.querySelector('.modal.meet') && !modalOpen();
+    el.classList.toggle('on', show);
+    if (!show || t - this.obsT < 400) return;
+    this.obsT = t;
+    let html = '';
+    const hour = gl ? gl.hour : this.hour;
+    if (this.view === 'settlement' && this.obsSid !== undefined) {
+      const at = gl ? { x: gl.looking.x, y: gl.looking.z } : undefined;
+      const n = townNow(this.w, this.obsSid, {
+        hour: this.w.ext.mind?.life ? hour : undefined, at, poses: gl?.posesNow, talks: gl?.talksNow(),
+        pos: (id) => { const p = gl?.life.where.get(id); return p && { x: p[0], y: p[2] }; },
+        weather: gl?.weatherHere.town === this.obsSid ? gl.weatherHere.words : undefined,
+      });
+      if (n) html = townSheet(n, this.sel.kind === 'citizen' ? this.sel.id : undefined);
+    } else if (this.view === 'life' && this.sel.kind === 'citizen') {
+      const n = lifeNow(this.w, this.sel.id, this.w.ext.mind?.life ? hour : undefined, gl?.posesNow.get(this.sel.id));
+      const how = this.lifeArrive !== undefined ? 'Going to them' : this.followView === 'behind' ? 'From behind' : this.followView === 'eyes' ? 'Through their eyes' : 'From above';
+      if (n) html = lifeSheet(n, how);
+    }
+    if (html !== this.obsHtml) { el.innerHTML = html; this.obsHtml = html; }
   }
 
   private liveDirty = 0;
@@ -584,6 +742,32 @@ export class App {
     window.dispatchEvent(new Event('resize'));
     this.renderViewBtns();
   }
+  /** Z: the whole interface, then the map and its top bar alone, then nothing at all but the world; then back. */
+  cycleHud() {
+    const b = document.body.classList;
+    if (b.contains('ui-none')) this.hideUi(false);
+    else if (b.contains('hud-min')) this.hideUi(true);
+    else this.toggleHud(true);
+  }
+  /** Hides the interface entirely (the world alone, its names and marks too), or brings it back as it was. */
+  hideUi(on: boolean) {
+    const b = document.body.classList;
+    if (on === b.contains('ui-none')) return;
+    b.toggle('ui-none', on);
+    if (on) {
+      b.add('hud-min');
+      this.marksBeforeHidden = this.shotMarks ?? this.r.drawOverlay;
+      if (this.r instanceof GlRenderer) this.r.drawOverlay = false; // (in the flat map the marks are the map)
+      const tip = document.getElementById('ui-back')!;
+      tip.classList.remove('on'); void tip.offsetWidth; tip.classList.add('on');
+    } else {
+      b.remove('hud-min');
+      if (this.marksBeforeHidden !== null) { if (this.shotMarks !== null) this.shotMarks = this.marksBeforeHidden; else this.r.drawOverlay = this.marksBeforeHidden; }
+      this.marksBeforeHidden = null;
+    }
+    window.dispatchEvent(new Event('resize'));
+    this.renderViewBtns();
+  }
   /** A picture of the map as it is now, names and markers included, without the interface (Shift+S). */
   quickPicture() {
     if (!this.w || this.town?.isOpen) return;
@@ -703,6 +887,7 @@ export class App {
     if (m !== 'god') this.setPower('inspect');
     if (m !== 'director') this.director?.stop();
     this.renderGameModes();
+    this.renderViews();
     this.insDirty = true;
     this.hudHtml = '';
     this.renderHud();
@@ -1028,6 +1213,21 @@ export class App {
       const b = (e.target as HTMLElement).closest('[data-open]') as HTMLElement | null;
       if (b) this.open(b.dataset.open!);
     });
+    // how the world is watched (Phase 9), and what the observation panel offers
+    $('#views').addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest('[data-view]') as HTMLElement | null;
+      if (b) { this.setView(b.dataset.view as View); this.sound.sfx('click'); }
+    });
+    $('#obs').addEventListener('click', (e) => {
+      const el = e.target as HTMLElement, cit = el.closest('[data-cit]') as HTMLElement | null, talk = el.closest('[data-listen]') as HTMLElement | null, conv = el.closest('[data-conv]') as HTMLElement | null;
+      if (talk) { this.listenTo(talk.dataset.listen!); return; }
+      if (conv && this.r instanceof GlRenderer && this.r.talksNow().some((t) => t.key === `c${conv.dataset.conv}`)) { this.listenTo(`c${conv.dataset.conv}`); return; }
+      if (cit) {
+        const id = +cit.dataset.cit!;
+        this.select({ kind: 'citizen', id }, true);
+        if (this.view === 'life') this.followLife(id); // in a life, someone of it is followed in turn
+      }
+    });
     // entity links anywhere
     document.addEventListener('click', (e) => {
       const ar = (e.target as HTMLElement).closest('[data-archive]') as HTMLElement | null;
@@ -1219,7 +1419,10 @@ export class App {
       else if (k === '0') this.setSpeed(0);
       else if (k === 'escape' && this.photo?.open) this.photo.close();
       else if (k === 'o' && !this.town?.isOpen && this.gameMode !== 'ruler') this.photo?.toggle();
-      else if (k === 'z' && !this.photo?.open) this.toggleHud();
+      else if (k === 'z' && !this.photo?.open) this.cycleHud();
+      else if (k === 'escape' && document.body.classList.contains('ui-none')) this.hideUi(false);
+      else if (k === '`' || e.code === 'Backquote') this.setView(VIEWS[(VIEWS.findIndex((v) => v.id === this.view) + 1) % VIEWS.length].id);
+      else if ((k === ',' || k === '.') && this.view === 'life') this.nextLife(k === '.' ? 1 : -1);
       else if (k === 'escape' && this.town?.isOpen) this.closeTown();
       else if (k === 'v') { if (this.town?.isOpen) this.closeTown(); else this.openTown(); }
       else if (k === 'escape') {
@@ -1452,7 +1655,7 @@ export class App {
     if (what === 'help') helpDialog();
     if (what === 'menu') this.openMenu();
     if (what === 'graphics') graphicsDialog(this);
-    if (what === 'hud') this.toggleHud();
+    if (what === 'hud') this.cycleHud();
     if (what === 'fullscreen') toggleFullscreen();
     if (what === 'picture') this.quickPicture();
     if (what === 'save') this.openSaves();
@@ -1575,6 +1778,7 @@ export class App {
     const qe = this.gameMode === 'director' ? 0 : mv('e', 'e') - mv('q', 'q');
     if (gl3 && qe) { gl3.headingTo = null; gl3.heading += qe * 1.3 * dt; this.watching = null; }
     this.observe(dt);
+    try { this.viewFrame(t); } catch (e) { console.warn('observation:', e); }
     this.lookNearby(t);
     this.r.clampCam();
     const r0 = performance.now();

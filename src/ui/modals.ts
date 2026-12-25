@@ -281,7 +281,8 @@ export function helpDialog() {
   <tr><td>Director: <kbd>N</kbd> <kbd>K</kbd> <kbd>E</kbd></td><td>Next shot · hold this shot · the reel and story export (<kbd>Shift+D</kbd> enters Director mode)</td></tr>
   <tr><td><kbd>V</kbd></td><td>Walk the streets of the selected town (or the selected person's, or your own); its own clock runs the town's day, and the ⏸ Hours button holds it; <kbd>Esc</kbd> back to the map</td></tr>
   <tr><td><kbd>O</kbd></td><td>Photo mode: the map alone; set the picture's hour and depth of field, save pictures up to 8K, and record camera paths (the menu's 🖥 Graphics has the presets, every setting and a benchmark). In Ruler mode <kbd>O</kbd> is the War tab: use the clock on the map</td></tr>
-  <tr><td><kbd>Z</kbd> · <kbd>Shift</kbd>+<kbd>F</kbd> · <kbd>Shift</kbd>+<kbd>S</kbd></td><td>Minimal interface (the map and the top bar) · full screen · save a picture of the map as it is, without the interface</td></tr>
+  <tr><td><kbd>Z</kbd> · <kbd>Shift</kbd>+<kbd>F</kbd> · <kbd>Shift</kbd>+<kbd>S</kbd></td><td>The interface: minimal (the map and the top bar), then none at all, the world alone (Esc or Z brings it back) · full screen · save a picture of the map as it is, without the interface</td></tr>
+  <tr><td><kbd>&#96;</kbd> · <kbd>,</kbd> <kbd>.</kbd></td><td>Watch the world, a settlement (down in its streets: who is about, the talks under way) or a life (one person followed through their day) · in a life, the previous or next person of their town</td></tr>
   <tr><td>Ruler: <kbd>J</kbd> <kbd>B</kbd> <kbd>U</kbd> <kbd>O</kbd> <kbd>N</kbd> <kbd>I</kbd> <kbd>L</kbd></td><td>Treasury · Posts · Towns · War (generals, army orders, splitting armies, peace terms) · Foreign · Court (spymaster, plots, agents abroad) · Reign; <kbd>Enter</kbd> shows the capital</td></tr></table>
   <h4>Ways to play</h4>
   <p>One world, several ways to take part. Switch at any time with the buttons at the top; the world does not restart.</p>

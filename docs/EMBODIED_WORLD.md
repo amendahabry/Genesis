@@ -8,7 +8,7 @@ The rules of the earlier stages hold. The simulation stays authoritative and det
 person is derived from what the simulation holds about them. Nothing here writes to the world, so saves, replays
 and the course of the world are unchanged. A model only proposes words, as before.
 
-Status: Phase 0 done. Phase 1 (physical presence) has its core and a first view; see §2. Phase 2 (character representation) has its characters, gallery and close-up drawing in the 3D town; see §3. Phase 3 (individual voices) has its engines compared, a voice for each person and a local voice server; see §4. Phase 4 (spatial conversations): talks happen between bodies in the 3D town and are heard from where the observer stands; see §5. Phase 5 (group gatherings): each kind of gathering arranged its own way, with its grave or fire; see §6. Phase 6 (the observer camera): turning, the street at a person's height, following from behind and through someone's eyes, watching a talk, glides; see §7.  Phase 7 (meeting the inhabitants): in the street, face to face; name, doing, family, troubles; no name known until given; see §8. Phase 8 (the physical environment and the day's atmosphere): one weather, the households' hours in their windows and smoke, a fire's light, and the sound of the place; see §9.
+Status: Phase 0 done. Phase 1 (physical presence) has its core and a first view; see §2. Phase 2 (character representation) has its characters, gallery and close-up drawing in the 3D town; see §3. Phase 3 (individual voices) has its engines compared, a voice for each person and a local voice server; see §4. Phase 4 (spatial conversations): talks happen between bodies in the 3D town and are heard from where the observer stands; see §5. Phase 5 (group gatherings): each kind of gathering arranged its own way, with its grave or fire; see §6. Phase 6 (the observer camera): turning, the street at a person's height, following from behind and through someone's eyes, watching a talk, glides; see §7.  Phase 7 (meeting the inhabitants): in the street, face to face; name, doing, family, troubles; no name known until given; see §8. Phase 8 (the physical environment and the day's atmosphere): one weather, the households' hours in their windows and smoke, a fire's light, and the sound of the place; see §9. Phase 9 (seamless observation): the world, a settlement and a life, watched in turn on one world, and the interface hidden entirely; see §10.
 
 ## 0. The foundation
 
@@ -1026,3 +1026,132 @@ Fixed on the way:
 - **Market ambience is people only.** No calls of traders, coins or goods. A market is heard as its crowd.
 - **Windows in the first era.** Stone Age round houses have no windows, so their households' hours show only in
   their smoke.
+
+## 10. Seamless observation (`src/ui/observe.ts`)
+
+The spec asks for three ways of watching: the world, a settlement and a life. You switch between them without
+restarting or duplicating the world, and you can hide the interface entirely and simply watch.
+
+### One world, three views
+The views are a state of the app (`view: 'world' | 'settlement' | 'life'`), not separate screens. Switching changes
+where the camera is and which panel is open. The world object, the clock and the live day are untouched. Switching
+never pauses, reloads or copies anything. The browser test checks that the world object is the same one throughout
+and that the day keeps advancing across every switch.
+
+How you switch:
+- the three buttons on the top bar (🗺️ World · 🏘️ Settlement · 👤 Life);
+- the backquote key, which cycles the views;
+- the camera itself. Zoom down into a town and the view becomes the settlement. Rise back over the map and it
+  becomes the world. Follow someone (F, or the Follow button) and it becomes their life. Open the flat town view (V)
+  and it is the settlement.
+
+The view never decides anything for the world. It only reads the world.
+
+### The world
+This view is the strategic map and the histories as they were. Choosing it stops any follow or talk being watched,
+closes the town view and, if the camera is down in a street, takes it back up over the map.
+
+### A settlement
+The settlement chosen is the one selected, else the selected person's home, then your own, then the thinking town,
+then the town nearest the camera.
+
+In 3D the camera glides down to the middle of where the town's people are, not to the town's mark, which may lie on
+its river. It stops just above the street (zoom 2600) and faces the people from dry ground. Sixteen headings are
+tried. Each one is scored by whether the camera would stand over water or a river, and by how many residents lie
+ahead within 2.5 tiles. W A S D walk and Q E turn, as before. In 2D, the flat town view opens.
+
+A docked panel (`townNow` → `townSheet`) shows:
+- the town, its people and the hour;
+- the weather in its people's words, when the 3D view is drawing that town's own weather (§9);
+- **About you**: people out of doors near the observer, nearest first, with what each is doing ("walking to the
+  well", "works the field") and a 💬 for those talking, plus how many are indoors. In the thinking town this comes
+  from presence's poses at the drawn hour, with distances measured from where each body is drawn. Elsewhere it
+  comes from the simulation's residents and their trades.
+- **Talks under way**: the 3D view's `talksNow`. Clicking one watches it from beside it and hears it, as X does.
+  X can now be sent to a named talk.
+- **Today**: the day's gatherings of the town.
+- the keys that apply.
+
+Clicking a person selects them. The panel refreshes a few times a second and only rewrites its HTML when the
+content changes.
+
+### A life
+The person chosen is the one selected, else your own, else the one in front of the camera, else a thinking person
+of the town.
+
+In 3D the camera follows them from behind. If they are far away, it glides down to them first, and the follow
+begins when it arrives. In 2D it follows them on the map.
+
+The panel (`lifeNow` → `lifeSheet`) shows:
+- **what they are doing now**, where, with whom, and a strong feeling, if any. This comes from their pose at the hour
+  when they are in the thinking town, else from their day's slot.
+- **Today**: their day hour by hour (`m.life.day.slots`), with the slot now marked: the last one begun. Before they
+  wake, it is still last night's sleep.
+- **Talks**: their latest four, newest first, with whom, about what, when, and the last words said. A talk under way
+  can be clicked to listen to it.
+- **People**: family first (spouse, parents, children), then the people they feel most about. A bond of their own
+  (friend, rival, courting…) counts extra. Each person is named by what they are to them, and warm or cold
+  relationships are marked.
+- **Lately**: what has happened to them. This is their mind's episodes (not talks), memories and life events,
+  merged, newest first, with duplicates removed.
+
+F goes round the cameras: from behind, through their eyes, from above. When the life view was chosen deliberately,
+F never drops the follow; Esc or another view leaves it. When the follow came from F in another view, F behaves as
+before (the third press stops). Comma and period go to the previous or next adult of their town, thinking people
+first, and follow them in turn. Clicking someone in their People list follows that person instead.
+
+### Watching with no interface
+Z now goes in three steps:
+1. the whole interface;
+2. the map and its top bar (`hud-min`, as before);
+3. nothing at all (`ui-none`).
+
+The third step hides the top bar, the side panels, the feed, the minimap, the legend, the hints, toasts, the
+observation panel and the clock. In 3D it also hides the map's own marks (names, borders and markers). The world
+fills the window, keeps living, and the camera keeps doing what its view does, for example following a life. A hint
+shows for three seconds and fades. Z again, or Esc, brings everything back as it was, the map's marks included. If a
+shot ends while the interface is hidden, the marks it put away stay hidden until the interface returns. Spoken
+subtitles are not hidden, since they are part of hearing the people.
+
+### Not done
+- The ruler and mortal modes keep their own panels (the realm, the life HUD). The views sit beside them and do not
+  replace them.
+- Where to land in a town is judged by water and people alone. In a crowded town the first frame may face a wall.
+- There is no touch or gamepad control for the views.
+
+### Verification
+- `tests/observation.test.ts` (3):
+  - a settlement's panel: everyone the day covers is either about or indoors, the nearest first, those talking
+    marked, distances within a radius, a town with no thinking people told from the simulation, and an unknown town
+    giving nothing;
+  - a life's panel: their day with the slot now marked, what they are doing now from that slot without a pose and
+    from presence with one, talks newest first, family first, something lately;
+  - when things happened, in words.
+
+  Both panel tests check that reading the world leaves its state hash unchanged.
+- `tools/observation-test.mjs` (port 4200), in a lived town at the live pace, by the rules alone:
+  - three views on the bar;
+  - down into the town: the panel names it, gives the hour and who is about, and its list changes as the observer
+    walks;
+  - a talk under way appears in the panel and is listened to from it. Without a model no talk begins in the hours
+    tested, so one is arranged, as the earlier tests do;
+  - the life view follows from behind, shows their day with the slot now marked, what they are doing and their
+    people; F goes through their eyes and from above while staying in their life; `.` follows the next person;
+  - back to the world over the map, with the panel put away;
+  - the camera alone switching between settlement and world;
+  - Z in three steps: everything hidden, the canvas filling the window, the day going on, then Esc bringing it all
+    back with the map's marks;
+  - a life still followed while everything is hidden;
+  - the flat town view counting as a settlement;
+  - one world from first to last, with no errors.
+
+  Pictures: `test-output/observation/o1`–`o6`.
+- Unit tests: 241/241.
+- Also pass: `observer-test.mjs`, `meeting-test.mjs`, `presence-test.mjs`, `spatial-test.mjs`,
+  `gatherings-test.mjs`, `ambience-test.mjs`, `polish-test.mjs`, `browser-test.mjs`, `director-test.mjs`,
+  `mortal-test.mjs`, `ruler-test.mjs`, `lives-test.mjs`, `replay-test.mjs`, `guide-test.mjs`, `powers-test.mjs`.
+  `presence-test.mjs` and `ambience-test.mjs` each failed one timing check on the first run and passed on a rerun.
+- `town-test.mjs` fails on this machine at varying points. The causes are a button rebuilt under a click ("Node is
+  detached"), or a home or field not found where it was a moment before. The world runs on at speed 2 while the test
+  clicks. A build of the Phase 8 commit, with the uncommitted source changes, fails it the same way, so it is not
+  from this phase.

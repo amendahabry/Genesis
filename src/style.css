@@ -64,7 +64,7 @@ kbd { background: var(--panel-3); border: 1px solid var(--line-2); border-bottom
 .topnav button:hover { border-color: var(--gold); color: var(--text); }
 /* the top bar keeps every control on screen: labels give way first, then the less used buttons (all are in the ☰ menu or have keys) */
 @media (max-width: 2299px) { .topnav button span { display: none; } .topnav button { padding: 6px 9px; } }
-@media (max-width: 1799px) { #gamemodes button:not(.on) em { display: none; } #topbar { gap: 12px; } }
+@media (max-width: 1799px) { #gamemodes button:not(.on) em, #views button:not(.on) em { display: none; } #topbar { gap: 12px; } }
 @media (max-width: 1599px) { .wordmark { display: none; } .topnav button[data-open="save"], .topnav button[data-open="new"] { display: none; } .speed button { min-width: 27px; padding: 5px 6px; } #tps { min-width: 0; } .date { min-width: 0; } }
 @media (max-width: 1399px) { #tps, .topstats span:nth-child(3) { display: none; } .topnav { gap: 3px; } .topnav button { padding: 5px 7px; } #topbar { gap: 9px; padding: 0 10px; } }
 @media (max-width: 1250px) { .topstats span:not(.era):nth-child(n+3) { display: none; } #app { grid-template-columns: 64px 1fr 340px; } #tools em, #tools h4, .pgl, #layers { display: none !important; } }
@@ -350,6 +350,12 @@ button.primary { background: linear-gradient(180deg, #ecc574, #c99a3f) !importan
 #gamemodes button em { font-style: normal; }
 #gamemodes button:hover { background: var(--panel-3); color: var(--text); }
 #gamemodes button.on { background: linear-gradient(180deg, #2b3a5c, #22304d); color: var(--gold-2); box-shadow: inset 0 0 0 1px rgba(226,180,90,.55); }
+#views { display: flex; gap: 2px; background: var(--panel); border: 1px solid var(--line); border-radius: 9px; padding: 3px; }
+#views button { background: none; border: 0; border-radius: 6px; padding: 4px 9px; color: var(--text-2); display: flex; gap: 5px; align-items: center; font-size: 12px; }
+#views button em { font-style: normal; }
+#views button:hover { background: var(--panel-3); color: var(--text); }
+#views button.on { background: linear-gradient(180deg, #24414a, #1c333b); color: #bfe6dc; box-shadow: inset 0 0 0 1px rgba(120,200,180,.5); }
+body.gm-director #views { display: none; }
 body:not(.gm-god) .powers-group, body:not(.gm-god) .god-only { display: none; }
 body.gm-observer #mapwrap::after { content: '👁 Observer'; position: absolute; top: 12px; right: 12px; font: 600 11px var(--sans); letter-spacing: .08em; text-transform: uppercase; color: var(--text-2); background: rgba(12,17,28,.7); border: 1px solid var(--line); border-radius: 20px; padding: 3px 10px; pointer-events: none; }
 .live-btn { border-color: rgba(226,180,90,.5) !important; color: var(--gold-2) !important; }
@@ -403,7 +409,7 @@ body.gm-mortal #minimap { bottom: 12px; }
 .lifepick .portrait { border-radius: 8px; flex: none; }
 .epitaph { display: flex; gap: 14px; align-items: center; margin-bottom: 8px; }
 .epitaph .portrait { filter: grayscale(.7); border-radius: 10px; }
-@media (max-width: 1100px) { #gamemodes em { display: none; } .cols2 { grid-template-columns: 1fr; } }
+@media (max-width: 1100px) { #views em { display: none; } #gamemodes em { display: none; } .cols2 { grid-template-columns: 1fr; } }
 body.gm-mortal #toasts { left: calc(50% + 160px); width: min(560px, calc(100% - 340px)); }
 
 /* ─── Ruler Mode: the throne card and the council ────────────────────────── */
@@ -661,6 +667,38 @@ body.reduce-motion .ld-mark { animation: none; }
 /* ── minimal interface (Z) ── */
 body.hud-min #app { grid-template-columns: 0 1fr 0; grid-template-rows: 56px 1fr 0; }
 body.hud-min #tools, body.hud-min #inspector, body.hud-min #feed { display: none; }
+/* ── no interface at all (Z, the third time): the world alone ── */
+body.ui-none #app { grid-template-rows: 0 1fr 0; }
+body.ui-none #topbar, body.ui-none #minimap, body.ui-none #modelegend, body.ui-none #lifehud, body.ui-none #toasts, body.ui-none #meet-hint, body.ui-none #obs, body.ui-none #skyclock, body.ui-none #maptip { display: none !important; }
+#ui-back { position: absolute; left: 50%; top: 18px; transform: translateX(-50%); padding: 6px 14px; border-radius: 18px; background: rgba(8,12,20,.72); border: 1px solid rgba(255,255,255,.12); color: #ece6d4; font-size: 13px; pointer-events: none; opacity: 0; z-index: 30; display: none; }
+body.ui-none #ui-back { display: block; }
+#ui-back.on { animation: uiback 3.2s ease forwards; }
+@keyframes uiback { 0% { opacity: 0; } 12% { opacity: 1; } 70% { opacity: 1; } 100% { opacity: 0; } }
+/* ── the observation panel (Phase 9): a settlement's streets, or a life followed ── */
+#obs { position: absolute; top: 46px; right: 12px; width: 300px; max-height: calc(100% - 150px); overflow: auto; display: none; z-index: 3; background: rgba(13,19,32,.86); border: 1px solid rgba(120,200,180,.35); border-radius: 12px; padding: 10px 12px; box-shadow: 0 10px 28px rgba(0,0,0,.45); font-size: 13px; color: var(--text); backdrop-filter: blur(3px); }
+#obs.on { display: block; }
+#obs .obs-h { display: flex; flex-direction: column; gap: 1px; margin-bottom: 4px; }
+#obs .obs-h b { font-size: 15px; color: #d8efe8; }
+#obs .obs-now { margin: 4px 0 6px; padding: 6px 8px; border-radius: 8px; background: rgba(120,200,180,.1); }
+#obs .obs-wx { margin: 2px 0 4px; }
+#obs h5 { margin: 8px 0 3px; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--text-2); }
+#obs ul, #obs ol { list-style: none; margin: 0; padding: 0; }
+#obs .obs-list li { padding: 3px 4px; border-radius: 6px; line-height: 1.35; }
+#obs .obs-list li em { margin-left: 4px; font-style: normal; }
+#obs .obs-list li q { display: block; color: var(--text-2); font-size: 12px; margin-top: 1px; }
+#obs li[data-cit], #obs li[data-listen], #obs li[data-conv] { cursor: pointer; }
+#obs li[data-cit]:hover, #obs li[data-listen]:hover, #obs li[data-conv]:hover { background: var(--panel-3); }
+#obs li.on { box-shadow: inset 0 0 0 1px rgba(226,180,90,.55); }
+#obs .obs-day li { padding: 1px 4px; color: var(--text-2); font-size: 12px; }
+#obs .obs-day li em { font-style: normal; font-variant-numeric: tabular-nums; margin-right: 6px; opacity: .8; }
+#obs .obs-day li.cur { color: var(--gold-2); background: rgba(226,180,90,.1); border-radius: 5px; }
+#obs .obs-ppl { display: flex; flex-wrap: wrap; gap: 4px; }
+#obs .obs-ppl li { padding: 2px 7px; border-radius: 10px; background: var(--panel-3); font-size: 12px; }
+#obs .obs-ppl li span { color: var(--text-2); }
+#obs .obs-ppl li.warm { box-shadow: inset 0 0 0 1px rgba(140,200,120,.45); }
+#obs .obs-ppl li.cold { box-shadow: inset 0 0 0 1px rgba(220,120,100,.45); }
+#obs .obs-keys { margin: 8px 0 0; }
+body.town-open #obs { display: none; }
 .topnav button.on { border-color: rgba(226, 180, 90, .7); color: var(--gold-2); background: var(--panel-3); }
 .lh-arms { margin-left: auto; align-self: center; }
 

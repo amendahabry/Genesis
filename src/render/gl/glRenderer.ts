@@ -897,6 +897,8 @@ export class GlRenderer extends Renderer {
   props!: Props;
   /** The thinking town of a world lived day by day: its people where presence puts them at the picture's hour. */
   private presence3d = new TownPresence();
+  /** The thinking town's poses at the picture's hour, as last drawn (empty when it is not in view). */
+  posesNow = new Map<number, import('../../sim/presence').Pose>();
   private posePeople(show: boolean, vb: { x0: number; y0: number; x1: number; y1: number }): Citizen[] {
     const L = this.life, M = this.w.ext.mind;
     L.posed.clear();
@@ -904,8 +906,9 @@ export class GlRenderer extends Renderer {
     // in view, or the camera in or near it (looking along a street the view begins a few metres ahead: the town's
     // middle may well be behind the camera, its people all about it)
     const inTown = !!s && Math.hypot(this.camera.position.x - s.x, this.camera.position.z - s.y) < 8;
-    if (!s || (!inTown && (s.x < vb.x0 - 4 || s.x > vb.x1 + 4 || s.y < vb.y0 - 4 || s.y > vb.y1 + 4))) { this.props.update([], 0); this.props.glow(this.camera.position, 0, 0); return []; }
+    if (!s || (!inTown && (s.x < vb.x0 - 4 || s.x > vb.x1 + 4 || s.y < vb.y0 - 4 || s.y > vb.y1 + 4))) { this.props.update([], 0); this.props.glow(this.camera.position, 0, 0); this.posesNow = new Map(); return []; }
     const P = this.presence3d.poses(this.w, s, this.hour), plan = this.presence3d.plan!;
+    this.posesNow = P;
     // what the gatherings bring: a grave, a fire
     this.props.update(propsAt(this.presence3d.day!, this.hour).map((p) => { const x = plan.cx + p.x / CELLS, z = plan.cy + p.y / CELLS; return { k: p.k, key: p.key, x, z, y: this.el.at(x, z) }; }), performance.now() / 1000);
     this.props.glow(this.camera.position, this.sky.light.night, performance.now() / 1000);
