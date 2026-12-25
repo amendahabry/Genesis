@@ -140,9 +140,13 @@ test('a talk over today: the two stay together a moment after its last line, the
   const w = deserializeWorld(serializeWorld(lived())), M = w.ext.mind!, s = w.sById.get(M.set)!;
   const ids = [...today(w).who.values()].filter((x) => !x.partial).map((x) => x.id), [a, b] = ids;
   const line = (who: number, h: number) => ({ who, act: 'say', txt: 'Well.', h });
-  M.convs.push({ id: M.next++, t: w.tick, set: s.id, a, b, kind: 'own', topic: 'trade' as never, lines: [line(a, 10), line(b, 10.3), line(a, 10.6)], out: [], sig: 0.3, by: 'model', x: s.x, y: s.y, live: false, fin: 'done' } as never);
+  // (the rules' own talks of the day are set aside: they have hours of their own, tested in tests/reference.test.ts)
+  for (const v of M.convs) if (v.t === w.tick && v.kind !== 'own') v.t--;
+  const conv = M.next++;
+  M.convs.push({ id: conv, t: w.tick, set: s.id, a, b, kind: 'own', topic: 'trade' as never, lines: [line(a, 10), line(b, 10.3), line(a, 10.6)], out: [], sig: 0.3, by: 'model', x: s.x, y: s.y, live: false, fin: 'done' } as never);
   const talks = talksAt(w, s.id, 14);
   assert.equal(talks.length, 1, 'an ended talk of today is still known');
+  assert.equal(talks[0].conv, conv);
   assert.ok(Math.abs(talks[0].h1! - (10.6 + LINGER)) < 1e-9, 'it ends a little after its last line');
   const day = today(w, talks);
   const at = (h: number) => posesAt(day, h);

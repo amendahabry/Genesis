@@ -25,7 +25,8 @@ export function modalOpen() { return !!document.querySelector('.modal-bg'); }
 // ─── new world ──────────────────────────────────────────────────────────────
 const WORLD_NAMES = ['Aurelia', 'Terravast', 'Elyndor', 'Hespera', 'Ostrava', 'Valdren', 'Morwen', 'Caladh', 'Ishkara', 'Thessaly', 'Nymira', 'Corvane'];
 
-export function newWorldDialog(onCreate: (s: WorldSettings) => void, canCancel: boolean) {
+export function newWorldDialog(onCreate: (s: WorldSettings, o?: { lived?: number }) => void, canCancel: boolean) {
+  let chosen: { p: (typeof PRESETS)[number] } | undefined; // a preset with days lived before the world is seen, while its settings stand
   const seed = Math.floor(Math.random() * 1e9);
   const name = WORLD_NAMES[seed % WORLD_NAMES.length];
   const m = openModal('Create a World', `
@@ -87,6 +88,7 @@ export function newWorldDialog(onCreate: (s: WorldSettings) => void, canCancel: 
     fill({ ...PRESETS[0].s, width: 176, height: 110, minds: 0, ...p.s });
     m.querySelectorAll('[data-preset]').forEach((o) => o.classList.toggle('on', o === b));
     m.querySelector('#nw-pdesc')!.textContent = p.desc;
+    chosen = p.lived ? { p } : undefined;
   });
   m.querySelector('#nw-usecode')!.addEventListener('click', () => {
     const s = decodeWorldCode(el('nw-code').value);
@@ -94,6 +96,7 @@ export function newWorldDialog(onCreate: (s: WorldSettings) => void, canCancel: 
     fill({ aggression: 1, climate: 0, startEra: 0, startPop: 1, minds: 0, ...s });
     m.querySelectorAll('[data-preset]').forEach((o) => o.classList.remove('on'));
     m.querySelector('#nw-pdesc')!.textContent = `Recreating ${s.name} from its world code.`;
+    chosen = undefined;
   });
   el('nw-rand').addEventListener('click', () => { el('nw-seed').value = String(Math.floor(Math.random() * 1e9)); });
   m.querySelector('[data-close2]')?.addEventListener('click', closeModal);
@@ -110,7 +113,9 @@ export function newWorldDialog(onCreate: (s: WorldSettings) => void, canCancel: 
     if (+v('nw-pop') !== 1) s.startPop = +v('nw-pop');
     if (+v('nw-minds') >= 2) { s.minds = +v('nw-minds'); if (el('nw-lives').checked) s.lives = true; }
     closeModal();
-    onCreate(s);
+    // a preset's first days, if its people and their town are as it made them (the land, name and seed are anyone's)
+    const P = chosen?.p.s, same = !!P && (Object.keys(P) as (keyof WorldSettings)[]).every((k) => (s[k] ?? undefined) === P[k]);
+    onCreate(s, same && chosen ? { lived: chosen.p.lived } : undefined);
   });
 }
 

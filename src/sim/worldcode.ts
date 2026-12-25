@@ -45,13 +45,19 @@ export function decodeWorldCode(code: string): WorldSettings | null {
   return s;
 }
 
-export interface Preset { id: string; name: string; icon: string; desc: string; s: Partial<WorldSettings> }
+/** `lived`: days the world lives before it is first seen (behind the loading screen; the world code still makes it
+ *  exactly, the days being the same days any world lives). */
+export interface Preset { id: string; name: string; icon: string; desc: string; s: Partial<WorldSettings>; lived?: number }
 
 /** Starting scenarios. Each only sets conditions; what happens next still emerges. */
 export const PRESETS: Preset[] = [
   { id: 'classic', name: 'Classic', icon: '✦', desc: 'Balanced lands, seven peoples, ordinary fortune.', s: { tribes: 7, seaLevel: 0, fertility: 1, disasterRate: 1, plagueRate: 1, aggression: 1, climate: 0, startEra: 0, startPop: 1 } },
   { id: 'mind', name: 'The Living Mind', icon: '💭', desc: 'One town whose people wonder, talk, remember and change each other’s minds. Gentle lands, so you can listen.', s: { tribes: 5, fertility: 1.25, disasterRate: 0.5, aggression: 0.5, startPop: 1.6, minds: 24 } },
   { id: 'lives', name: 'Independent Minds', icon: '🌱', desc: 'A small town lived day by day. With a local language model, its people ask questions no one wrote for them, argue, and act on what they come to think.', s: { tribes: 5, fertility: 1.25, disasterRate: 0.5, aggression: 0.5, startPop: 1.6, minds: 16, lives: true } },
+  // The Embodied World, Phase 10: the reference settlement. One town of about 26 thinking people, lived day by day,
+  // met after their first year together, when what draws each of them, their friendships and their circles have
+  // had time to form. Nothing about it is staged: it is the first town of an ordinary world of five peoples.
+  { id: 'town', name: 'A Town Alive', icon: '🏘️', desc: 'One town of some 26 thinking people, met after their first year together: walk its streets, hear them talk, follow a life. Richest with a local language model.', s: { tribes: 5, fertility: 1.25, disasterRate: 0.5, aggression: 0.5, startPop: 2, minds: 26, lives: true }, lived: 360 },
   { id: 'garden', name: 'Peaceful Garden', icon: '🕊️', desc: 'Rich soil, gentle skies, rulers slow to anger.', s: { tribes: 6, fertility: 1.25, disasterRate: 0.5, plagueRate: 0.5, aggression: 0.25, climate: 0.15 } },
   { id: 'strife', name: 'Age of Strife', icon: '⚔️', desc: 'Many crowded peoples, thin soil, warlike rulers.', s: { tribes: 12, fertility: 0.9, aggression: 1.8, startPop: 1.2 } },
   { id: 'archipelago', name: 'Archipelago', icon: '🏝️', desc: 'Scattered islands; seafaring and isolation.', s: { tribes: 8, seaLevel: 0.12 } },

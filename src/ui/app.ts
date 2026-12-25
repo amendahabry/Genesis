@@ -55,6 +55,7 @@ import { hourOf } from './lives';
 import { Voices } from './voices';
 import { Ambience } from './ambience';
 import { VIEWS, lifeNow, lifeSheet, townNow, townSheet, type View } from './observe';
+import { GATHER_HOURS, gatherLineHours, ruleTalks } from '../sim/presence';
 import { slotAt } from '../sim/mind/life';
 import { speakerFor } from '../sim/mind/player';
 import { OpenAICompatible, cleanUrl, isLocal } from '../ai/provider';
@@ -199,6 +200,49 @@ export class App {
       return s && performance.now() - s.at < s.dur ? { speaking: true } : undefined;
     };
     this.aloud.tick();
+  }
+  /**
+   * The words of the day said at their hours (Phase 10): the talks the rules held (presence ruleTalks gives each line
+   * its hour) and what was said at a gathering, line by line as the live day reaches them, by those saying them:
+   * their figures speak, and with voices on they are heard where they stand, within earshot. Only at the live pace,
+   * and only going forward: hours skipped (a faster speed, the clock set by hand) are passed over in silence. Nothing
+   * is changed in the world; the words are those it recorded.
+   */
+  private aloudDay = { tick: -1, h: -1, said: new Set<string>() };
+  /** Today's talks held by the rules in the thinking town, with their hours (presence ruleTalks): for tests and views. */
+  talksToday() { const M = this.w?.ext.mind; return M?.life ? [...ruleTalks(this.w, M.set)].map(([conv, r]) => ({ conv, ...r })) : []; }
+  /** The lines said aloud today, for tests: conversation or gathering, line, who. */
+  dayLines: { key: string; i: number; who: number; h: number }[] = [];
+  private dayAloud(hour: number | undefined) {
+    const M = this.w.ext.mind, A = this.aloudDay, gl = this.r instanceof GlRenderer ? this.r : null;
+    if (!M?.life || hour === undefined || !gl || this.speed !== LIVE || this.town?.isOpen) { A.h = -1; return; }
+    if (A.tick !== this.w.tick) { A.tick = this.w.tick; A.said.clear(); this.dayLines = []; A.h = hour; return; }
+    const from = A.h;
+    A.h = hour;
+    if (from < 0 || hour < from || hour - from > 0.75) return;
+    const say = (key: string, i: number, who: number, txt: string, act: string, prev: string | undefined, conv?: number) => {
+      const k = `${key}:${i}`;
+      if (A.said.has(k)) return;
+      A.said.add(k);
+      this.dayLines.push({ key, i, who, h: hour });
+      if (this.dayLines.length > 400) this.dayLines.shift();
+      this.spoke.set(who, { at: performance.now(), dur: Math.max(1500, txt.split(/\s+/).length * 380) });
+      if (this.aloud.enabled && this.aloud.space?.listener()) this.aloud.say(this.w, who, txt, act, prev, false, conv, false);
+    };
+    for (const [id, r] of ruleTalks(this.w, M.set)) {
+      if (r.hs[0] > hour || r.h1 < from) continue;
+      const v = M.convs.find((x) => x.id === id);
+      if (v) r.hs.forEach((t, i) => { if (t > from && t <= hour && v.lines[i]) say(`c${id}`, i, v.lines[i].who, v.lines[i].txt, v.lines[i].act, v.lines[i - 1]?.txt, id); });
+    }
+    const FORM: Record<string, string> = { meal: 'meal', assembly: 'meeting', funeral: 'funeral', wedding: 'wedding' };
+    for (const g of M.gatherings ?? []) {
+      const at = GATHER_HOURS[g.k];
+      if (g.t !== this.w.tick || !at || hour < at[0] || hour > at[1]) continue;
+      // in order, each once its hour has come and the one saying it is there (someone late from the fields speaks when
+      // they sit down); only where the gathering is drawn: a meal indoors on a wet evening is not heard from the street
+      const hs = gatherLineHours(g), i = g.lines.findIndex((_, j) => !A.said.has(`g${g.id}:${j}`)), l = g.lines[i];
+      if (l && hs[i] <= hour && gl.posesNow.get(l.who)?.form === FORM[g.k]) say(`g${g.id}`, i, l.who, l.txt, l.act ?? 'say', g.lines[i - 1]?.txt);
+    }
   }
   /** The sound of the place, heard from the same ear as the voices: only in the 3D town, people drawn, the 2D town view shut. */
   private ambient() {
@@ -474,7 +518,7 @@ export class App {
     const btns = $('#title-btns');
     const cont = live || auto ? `<button class="primary" id="t-cont">Continue · ${live || `${esc(auto!.world)}, Year ${auto!.year}`}</button>` : '';
     btns.innerHTML = `${cont}<button class="${cont ? '' : 'primary'}" id="t-new">✦ Create a new world</button><button id="t-quick">Quick start</button>${slots.length ? '<button id="t-load">Load a saved world</button>' : ''}<div class="t-row"><button id="t-set">⚙ Settings</button><button id="t-help">❔ How to play</button></div>`;
-    $('#t-new').addEventListener('click', () => newWorldDialog((s) => this.start(s), true));
+    $('#t-new').addEventListener('click', () => newWorldDialog((s, o) => this.start(s, o), true));
     $('#t-quick').addEventListener('click', () => this.start({ name: 'Aurelia', seed: Math.floor(Math.random() * 1e9), width: 176, height: 110, tribes: 7, seaLevel: 0, fertility: 1, disasterRate: 1, plagueRate: 1 }));
     $('#t-cont')?.addEventListener('click', () => { if (live) { this.hideTitle(); this.setSpeed(this.titleSpeed); } else this.loadId('autosave'); });
     $('#t-load')?.addEventListener('click', () => this.openSaves());
@@ -521,13 +565,15 @@ export class App {
   /** Each new or loaded world takes a number; a slower load that is overtaken by another gives way. */
   loadSeq = 0;
 
-  async start(s: WorldSettings) {
+  async start(s: WorldSettings, o?: { lived?: number }) {
     const seq = ++this.loadSeq;
     const t0 = performance.now();
     let w: World | undefined;
     let speed = 0;
     const ok = await loading(s.name, `seed ${s.seed} · ${s.width} × ${s.height}`, [
       ['Shaping the land, the seas and the first peoples', () => { w = createWorld(s); }],
+      // a world met after its people have lived a while (A Town Alive: their first year), lived here in a few steps
+      ...(o?.lived ? [0, 1, 2, 3].map((q): [string, () => void] => [q === 0 ? 'The first spring in the town' : q === 1 ? 'Summer: work, and what draws each of them' : q === 2 ? 'Autumn: friendships, quarrels, circles' : 'Their first winter together', () => { for (let i = 0; i < Math.ceil(o.lived! / 4); i++) w!.step(); }]) : []),
       // the world waits behind the loading screen: no day passes before it can be seen
       ['Building the landscape', () => { this.hideTitle(); this.setWorld(w!); speed = this.speed; this.setSpeed(0); }],
       ['Preparing the picture', () => this.r.draw(performance.now())],
@@ -721,7 +767,7 @@ export class App {
       else if (k === 'photo') this.photo?.show();
       else if (k === 'help') helpDialog();
       else if (k === 'tour') this.startTour();
-      else if (k === 'new') newWorldDialog((s) => this.start(s), true);
+      else if (k === 'new') newWorldDialog((s, o) => this.start(s, o), true);
       else if (k === 'title') void this.toTitle();
     });
   }
@@ -1670,7 +1716,7 @@ export class App {
         toast(`🕰️ Returned to Year ${w.year}. The same history will unfold unless you intervene.`);
       },
     });
-    if (what === 'new') newWorldDialog((s) => this.start(s), true);
+    if (what === 'new') newWorldDialog((s, o) => this.start(s, o), true);
   }
 
   openSaves() {
@@ -1786,6 +1832,7 @@ export class App {
     if (hour !== undefined && this.r instanceof GlRenderer && !this.r.hourHeld) this.r.setHour(hour);
     if (this.town) this.livedTown(hour);
     try { this.spatial(); } catch (e) { console.warn('voices in space:', e); } // sound never stops a frame
+    try { this.dayAloud(hour); } catch (e) { console.warn('the day aloud:', e); }
     try { this.ambient(); } catch (e) { console.warn('ambience:', e); }
     this.director?.frame(t);
     if (this.town?.isOpen) {

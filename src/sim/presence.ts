@@ -103,8 +103,18 @@ function spotsOf(w: World, p: TownPlan): Spots {
     if (g.line[k] === 255 || !Number.isFinite(g.dist[k])) continue;
     const [x, y] = cellXY(p, k), d = Math.hypot(x - CELLS / 2, y - CELLS / 2);
     if (p.byCell.has(`${Math.floor(x)},${Math.floor(y)}`)) continue;
-    if (g.line[k] & 2 && d < near) { near = d; out.river = { key: 'river', name: 'the riverbank', x, y, cell: k, look: 'down' }; }
     if (g.line[k] !== 0) continue;
+    // the riverbank: open ground beside the river's channel (not in it: the water is there), the nearest to the town
+    const span = g.span, beside = [k - 1, k + 1, k - span, k + span].find((n) => n >= 0 && n < g.line.length && (g.line[n] & 2) && !(g.line[n] & 1));
+    if (beside !== undefined && d < near) { const [rx, ry] = cellXY(p, beside); near = d; out.river = { key: 'river', name: 'the riverbank', x: x + (rx - x) * 0.15, y: y + (ry - y) * 0.15, cell: k, look: 'down', face: Math.atan2(ry - y, rx - x) }; }
+    // out on the land the picture's rivers are wider than their channel: no standing place on a river's own tile
+    const tx = p.cx + Math.floor(x / CELLS), ty = p.cy + Math.floor(y / CELLS);
+    if (d > reach) {
+      const riv = (ax: number, ay: number) => T.inb(ax, ay) && !!T.river[T.idx(ax, ay)];
+      const cx = ((Math.floor(x) % CELLS) + CELLS) % CELLS, cy = ((Math.floor(y) % CELLS) + CELLS) % CELLS, ex = cx === 0 ? -1 : cx === CELLS - 1 ? 1 : 0, ey = cy === 0 ? -1 : cy === CELLS - 1 ? 1 : 0;
+      // (and none in the cells along a river tile's side: its water, meandering, can reach into them)
+      if (riv(tx, ty) || (ex && riv(tx + ex, ty)) || (ey && riv(tx, ty + ey)) || (ex && ey && riv(tx + ex, ty + ey))) continue;
+    }
     // a little way out past the last houses, where the sky is open: the highest such ground
     if (d > reach + 1 && d < reach + 6) {
       const s = height(x, y) + h32(p.sid, k) * 0.01;
@@ -241,24 +251,24 @@ export function presenceDay(w: World, plan: TownPlan, talks: TalkAt[] = []): Pre
       // the most respected speaks first and stands before the others; those who wanted the same stand together
       const order = g.votes ? g.votes.slice().sort((x, y) => y.w - x.w || x.by - y.by).map((v) => v.by) : who;
       const side = (id: number) => g.votes?.find((v) => v.by === id)?.for ?? 'none';
-      for (const id of who) { const r = order.indexOf(id); put(id, { h0: 17, h1: 18.4, at: { ...square('the town meeting in the square', 0)!, key: `g${g.id}` }, act: 'stand', doing: `at the town meeting over ${g.about}`, cause: 'gathering', with: others(id), ref: g.id, form: 'meeting', role: r === 0 ? 'lead' : `side:${side(id)}`, rank: r < 0 ? 99 : r }); }
+      for (const id of who) { const r = order.indexOf(id); put(id, { h0: GATHER_HOURS.assembly[0], h1: GATHER_HOURS.assembly[1], at: { ...square('the town meeting in the square', 0)!, key: `g${g.id}` }, act: 'stand', doing: `at the town meeting over ${g.about}`, cause: 'gathering', with: others(id), ref: g.id, form: 'meeting', role: r === 0 ? 'lead' : `side:${side(id)}`, rank: r < 0 ? 99 : r }); }
     }
     if (g.k === 'funeral' && spots.stones) {
       // the nearest kin of the dead kneel at the grave; the others stand round, heads bowed
       const dead = deadOf(g.about, g.t), kin = (id: number) => { const c = w.cById.get(id); return !!dead && !!c && (c.spouse === dead || c.parents.includes(dead) || c.children.includes(dead)); };
-      for (const id of who) put(id, { h0: 10, h1: 11.5, at: { ...spots.stones, key: `g${g.id}`, name: 'the burial ground', look: 'down' }, act: kin(id) ? 'kneel' : 'stand', doing: `at the burial of ${g.about}`, cause: 'gathering', with: others(id), ref: g.id, form: 'funeral', role: kin(id) ? 'kin' : 'mourner', rank: g.who.indexOf(id) });
+      for (const id of who) put(id, { h0: GATHER_HOURS.funeral[0], h1: GATHER_HOURS.funeral[1], at: { ...spots.stones, key: `g${g.id}`, name: 'the burial ground', look: 'down' }, act: kin(id) ? 'kneel' : 'stand', doing: `at the burial of ${g.about}`, cause: 'gathering', with: others(id), ref: g.id, form: 'funeral', role: kin(id) ? 'kin' : 'mourner', rank: g.who.indexOf(id) });
     }
     if (g.k === 'wedding' && plaza) {
       // the two in the middle; each one's own people on their side
       const [a, b] = g.who, lean = (id: number) => { const m = M.minds.find((x) => x.id === id), c = w.cById.get(id), A = w.cById.get(a), B = w.cById.get(b);
         const ka = !!(c && A && kinOf(c, A)), kb = !!(c && B && kinOf(c, B)), fa = m?.soc[String(a)]?.aff ?? 0, fb = m?.soc[String(b)]?.aff ?? 0;
         return ka && !kb ? 'a' : kb && !ka ? 'b' : fa > fb + 0.05 ? 'a' : fb > fa + 0.05 ? 'b' : 'guest'; };
-      for (const id of who) put(id, { h0: 15, h1: 16.4, at: { ...square('the wedding in the square', 2)!, key: `g${g.id}` }, act: 'stand', doing: id === a || id === b ? `is wed to ${name(id === a ? b : a)}` : `at the wedding of ${g.about}`, cause: 'gathering', with: others(id), ref: g.id, form: 'wedding', role: id === a ? 'couple:a' : id === b ? 'couple:b' : lean(id), rank: g.who.indexOf(id) });
+      for (const id of who) put(id, { h0: GATHER_HOURS.wedding[0], h1: GATHER_HOURS.wedding[1], at: { ...square('the wedding in the square', 2)!, key: `g${g.id}` }, act: 'stand', doing: id === a || id === b ? `is wed to ${name(id === a ? b : a)}` : `at the wedding of ${g.about}`, cause: 'gathering', with: others(id), ref: g.id, form: 'wedding', role: id === a ? 'couple:a' : id === b ? 'couple:b' : lean(id), rank: g.who.indexOf(id) });
     }
     if (g.k === 'meal') {
       // a household's evening meal: out of doors at their own door when the evening is fair, else indoors as always
       const l = homeOf(who[0]), at = who.filter((id) => homeOf(id) === l);
-      if (l && at.length >= 2 && fair(18.5)) for (const id of at) put(id, { h0: 18.5, h1: 19.4, at: { ...doorstep(plan, l, `${name(who[0])}’s doorstep`), key: `g${g.id}` }, act: 'eat', doing: 'shares the evening meal out of doors', cause: 'gathering', with: at.filter((x) => x !== id), ref: g.id, form: 'meal', rank: g.who.indexOf(id) });
+      if (l && at.length >= 2 && fair(18.5)) for (const id of at) put(id, { h0: GATHER_HOURS.meal[0], h1: GATHER_HOURS.meal[1], at: { ...doorstep(plan, l, `${name(who[0])}’s doorstep`), key: `g${g.id}` }, act: 'eat', doing: 'shares the evening meal out of doors', cause: 'gathering', with: at.filter((x) => x !== id), ref: g.id, form: 'meal', rank: g.who.indexOf(id) });
     }
   }
   /** The one a funeral is for: the archived person of that name who died by then (gather.ts records the name). */
@@ -521,6 +531,8 @@ export function talksAt(w: World, sid: number, hour: number): TalkAt[] {
   const M = w.ext.mind;
   if (!M) return [];
   const out: TalkAt[] = [];
+  // the talks the rules held today (with no model, all of them): at the hours their own days left free (ruleTalks)
+  for (const [id, r] of ruleTalks(w, sid)) out.push({ conv: id, ids: r.ids, to: r.to, h0: r.hs[0], h1: r.h1 });
   for (const v of M.convs.slice(-30)) {
     if (v.set !== sid || v.t !== w.tick || v.kind !== 'own') continue;
     const ids = talkers(v).filter((x) => x > 0 && !v.gone?.includes(x));
@@ -530,6 +542,73 @@ export function talksAt(w: World, sid: number, hour: number): TalkAt[] {
     if (h0 !== undefined && h1 !== undefined) out.push({ conv: v.id, ids, to: v.b, h0, h1: Math.min(24, h1 + LINGER) });
   }
   return out;
+}
+
+// ─── the rules' talks, in the day ─────────────────────────────────────────────────────────────────────────────
+// With no language model the rules still hold talks (converse.ts: a question asked, news passed on, an idea argued,
+// a word at work), recorded for the day with no hour: the simulation counts days, not hours. A view that plays the
+// day by the hour needs one. It is found here from the two people's own day, as the rest of presence is: the first
+// to speak takes it up in an hour their day leaves free (or, for a word in passing, any waking hour), when the other
+// is up and neither is already in another talk; each line takes as long as its words. Fixed hashes, no state kept
+// in the world: the same day always gives the same hours, and nothing in saves, replays or the course of the world
+// changes. A talk whose lines already carry their hours (a model's, held a turn at a time) keeps them.
+const TALK_FREE = new Set<Slot['k']>(['visit', 'family', 'rest', 'reflect', 'wander', 'practice', 'pursue', 'gaze', 'pray', 'teach', 'eat']);
+const IN_PASSING = new Set(['smalltalk', 'news', 'deal', 'report']);
+/** How long a line takes to say, in the day's hours: its words, within bounds. */
+export const lineHours = (txt: string) => Math.min(0.9, Math.max(0.2, txt.split(/\s+/).length * 0.03));
+export interface RuleTalk { ids: number[]; to: number; hs: number[]; h1: number }
+const ruleMemo = new WeakMap<object, { key: string; out: Map<number, RuleTalk> }>();
+/** Today's talks held by the rules in a town, each with when it began, when each line was said, and until when the
+ *  two stay together (hours). Keyed by conversation. */
+export function ruleTalks(w: World, sid: number): Map<number, RuleTalk> {
+  const M = w.ext.mind;
+  if (!M?.life || M.set !== sid) return new Map();
+  const today: import('./mind/types').Conversation[] = [];
+  for (let i = M.convs.length - 1; i >= 0 && M.convs[i].t >= w.tick; i--) {
+    const v = M.convs[i];
+    if (v.t === w.tick && v.set === sid && v.kind !== 'own' && v.kind !== 'player' && !v.live && v.lines.length && v.lines[0].h === undefined) today.push(v);
+  }
+  today.reverse();
+  const key = `${w.tick}:${sid}:${today.map((v) => v.id).join(',')}:${(M.gatherings ?? []).filter((g) => g.t === w.tick).map((g) => g.id).join(',')}:${(M.circles ?? []).filter((x) => x.met[x.met.length - 1] === w.tick).map((x) => x.id).join(',')}`, memo = ruleMemo.get(M);
+  if (memo?.key === key) return memo.out;
+  const out = new Map<number, RuleTalk>(), busy = new Map<number, [number, number][]>();
+  const slots = (id: number) => { const m = M.minds.find((x) => x.id === id); return m?.life?.day.t === w.tick ? m.life.day.slots : undefined; };
+  const up = (id: number, h: number) => { const d = slots(id); if (!d) return h >= 7 && h < 21; const s = slotAt(d, h); return !!s && s.k !== 'sleep'; };
+  const free = (id: number, h0: number, h1: number) => !(busy.get(id) ?? []).some(([a, b]) => h0 < b && h1 > a);
+  // the day's gatherings and circle meetings come first: no one is called away from a burial, a wedding or the table
+  const hold = (id: number, h0: number, h1: number) => { const L = busy.get(id) ?? []; L.push([h0, h1]); busy.set(id, L); };
+  for (const g of M.gatherings ?? []) if (g.t === w.tick && GATHER_HOURS[g.k]) for (const id of g.who) hold(id, ...GATHER_HOURS[g.k]);
+  for (const x of M.circles ?? []) if (x.ended === undefined && x.met[x.met.length - 1] === w.tick) for (const id of x.members) hold(id, 19.2, 21);
+  for (const v of today) {
+    const ids = talkers(v).filter((x) => x > 0 && !v.gone?.includes(x) && w.cById.get(x)?.home === sid);
+    if (ids.length < 2 || !ids.includes(v.a)) continue;
+    const durs = v.lines.map((l) => lineHours(l.txt)), len = durs.reduce((x, y) => x + y, 0) + LINGER;
+    const passing = IN_PASSING.has(v.kind), mine = slots(v.a) ?? [];
+    // the hours it could begin: the start of a slot of the first speaker's that fits (a little into it), else midday
+    let cands = mine.filter((s) => s.h >= 7 && s.h + len <= 21.5 && (passing ? s.k !== 'sleep' : TALK_FREE.has(s.k))).map((s) => s.h + 0.15 + h32(v.id, Math.round(s.h * 10)) * 0.35);
+    cands = cands.filter((h) => ids.every((id) => up(id, h) && up(id, h + len) && free(id, h, h + len)));
+    if (!cands.length) cands = [12.4, 17.6, 19.9].filter((h) => ids.every((id) => free(id, h, h + len)));
+    if (!cands.length) continue;
+    const h0 = cands[Math.floor(h32(v.id, w.tick) * cands.length)];
+    const hs: number[] = [];
+    let h = h0;
+    for (const d of durs) { hs.push(h); h += d; }
+    const h1 = Math.min(24, h + LINGER);
+    for (const id of ids) hold(id, h0, h1);
+    out.set(v.id, { ids, to: v.b, hs, h1 });
+  }
+  ruleMemo.set(M, { key, out });
+  return out;
+}
+
+/** The hours a gathering is held at, by its kind (as presence places it), and when each of its recorded words is said
+ *  there: spread over its hours. A meal is out of doors only on a fair evening; indoors, its words are not heard. */
+export const GATHER_HOURS: Record<string, [number, number]> = { assembly: [17, 18.4], funeral: [10, 11.5], wedding: [15, 16.4], meal: [18.5, 19.4] };
+export function gatherLineHours(g: { k: string; lines: unknown[] }): number[] {
+  const at = GATHER_HOURS[g.k];
+  if (!at || !g.lines.length) return [];
+  const step = (at[1] - at[0] - 0.2) / g.lines.length;
+  return g.lines.map((_, i) => at[0] + 0.1 + i * step);
 }
 
 /** The slot of someone's day at an hour, for views that want only the words. */

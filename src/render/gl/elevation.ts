@@ -12,7 +12,7 @@
 import type { World } from '../../sim/world';
 import { Noise2D } from '../../core/noise';
 import { Biome } from '../../sim/types';
-import { buildRiverLines, RiverGrid, type RiverLine } from './rivers';
+import { FORD_REACH, TOWN_EASE, TOWN_REACH, buildRiverLines, RiverGrid, type RiverLine } from './rivers';
 
 /** The highest the land rises above the sea, in tiles (a peak at the top of the height range). */
 export const PEAK = 7.5;
@@ -31,6 +31,8 @@ export class Elevation {
   rivers: RiverLine[] = [];
   riverGrid: RiverGrid;
   private rs = { s: 9, L: 0 };
+  /** Tiles within a town's reach of its fields, where its rivers are fords (shallow beds). */
+  private ford = new Uint8Array(0);
   /**
    * Highland lakes: each lake tile's water level (NaN for none; such lakes lie at the sea's level). A lake in
    * the hills holds its water just below the lowest land around it, in a basin carved for it.
@@ -62,8 +64,13 @@ export class Elevation {
       this.h[i] = water ? Math.min(h, -0.12) : Math.max(h, 0.2);
     }
     this.findLakes();
+    // the towns standing when the land is built: through them a river keeps to the channel their plan leaves it
+    const towns = this.w.settlements.filter((s) => s.abandoned === undefined).map((s) => [Math.floor(s.x) + 0.5, Math.floor(s.y) + 0.5]);
+    this.ford = new Uint8Array(this.W * this.H);
+    for (const [tx, ty] of towns) for (let y = Math.floor(ty - FORD_REACH); y <= ty + FORD_REACH; y++) for (let x = Math.floor(tx - FORD_REACH); x <= tx + FORD_REACH; x++) if (x >= 0 && y >= 0 && x < this.W && y < this.H && Math.hypot(x + 0.5 - tx, y + 0.5 - ty) <= FORD_REACH) this.ford[y * this.W + x] = 1;
+    const calm = (x: number, y: number) => { let c = 0; for (const [tx, ty] of towns) { const d = Math.hypot(x - tx, y - ty); if (d < TOWN_REACH + TOWN_EASE) c = Math.max(c, Math.min(1, (TOWN_REACH + TOWN_EASE - d) / TOWN_EASE)); } return c; };
     this.rivers = buildRiverLines(this.w, (x, y) => this.baseAt(x, y), (x, y) => this.noise.fbm(x + 11, y - 5, 2),
-      (i) => (Number.isNaN(this.lakeLevel[i]) ? 0 : this.lakeLevel[i]));
+      (i) => (Number.isNaN(this.lakeLevel[i]) ? 0 : this.lakeLevel[i]), calm);
     this.riverGrid.fill(this.rivers);
     this.version = this.w.terrainVersion;
   }
@@ -160,6 +167,8 @@ export class Elevation {
     return this.h[yi * this.W + xi];
   }
 
+  private idxAt(x: number, y: number) { return Math.max(0, Math.min(this.H - 1, Math.floor(y))) * this.W + Math.max(0, Math.min(this.W - 1, Math.floor(x))); }
+
   /** The simulation's height at a point, smoothed between tile centres (a uniform cubic B-spline). */
   heightAt(x: number, y: number): number {
     const u = x - 0.5, v = y - 0.5;
@@ -188,7 +197,9 @@ export class Elevation {
     if (r.s > 1.5) return e;
     // the river's bed lies under its water level, and its banks rise from it, ever steeper away from the
     // water; the land is never raised
-    const bed = r.s < 0 ? r.L - 0.05 - 0.05 * Math.min(1, -r.s / 0.15) : r.L - 0.05 + r.s * 0.5 + r.s * r.s * 1.6;
+    // (through a town the stream is a ford, knee-deep at most: people cross it on their way to their fields)
+    const dip = this.ford[this.idxAt(x, y)] ? 0.012 : 0.05;
+    const bed = r.s < 0 ? r.L - dip - dip * Math.min(1, -r.s / 0.15) : r.L - dip + r.s * 0.5 + r.s * r.s * 1.6;
     // never below the sea: the river's mouth must not open an inlet the sea floods
     const cut = Math.min(e, Math.max(bed, 0.005));
     // the carve fades out before the grid's reach ends, so the land never steps up in a wall

@@ -279,7 +279,9 @@ export function townPlan(w: World, s: Settlement): TownPlan {
     for (let t = 0; t < l.size; t++) {
       for (const [x, y, back] of [[l.gx + l.size, l.gy + t, 0], [l.gx + t, l.gy + l.size, 0], [l.gx - 1, l.gy + t, 0.6], [l.gx + t, l.gy - 1, 0.6]]) {
         const k = gi(x, y);
-        if (k >= 0 && Number.isFinite(dist[k]) && dist[k] + back < bc) { bc = dist[k] + back; best = k; }
+        // not onto the river (unless there is nothing else): a doorstep there would stand in its water
+        const wet = (line[k] & 2) && !(line[k] & 1) ? 40 : 0;
+        if (k >= 0 && Number.isFinite(dist[k]) && dist[k] + back + wet < bc) { bc = dist[k] + back + wet; best = k; }
       }
     }
     if (best >= 0) { l.door = best; pave(best); }

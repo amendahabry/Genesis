@@ -13,6 +13,14 @@ import * as THREE from 'three';
 import type { World } from '../../sim/world';
 import { Biome } from '../../sim/types';
 
+/** A river's half-width through a town, in tiles (1.4 m; its water then reaches about 4.3 m from its middle, the bank rising
+ *  from it), so it keeps inside the plan's 12 m channel and the doorsteps beside it stay dry. */
+export const TOWN_HW = 0.04;
+/** How far a town reaches for its river (tiles from its middle), and how far beyond it the river widens again. */
+export const TOWN_REACH = 2.2, TOWN_EASE = 1.2;
+/** How far from a town its people wade the rivers (tiles): over its fields, a river is a ford, not a gorge. */
+export const FORD_REACH = 4.5;
+
 export interface RiverLine {
   x: Float32Array; y: Float32Array;
   /** Half the water's width, in tiles. */
@@ -120,7 +128,7 @@ function chaikin(cols: number[][], rounds: number): number[][] {
  * Smooth river lines with their widths and falling water levels.
  * `ground(x, y)` is the land's height without rivers; `meander(x, y)` a noise in -1..1.
  */
-export function buildRiverLines(w: World, ground: (x: number, y: number) => number, meander: (x: number, y: number) => number, waterLevel: (tile: number) => number = () => 0): RiverLine[] {
+export function buildRiverLines(w: World, ground: (x: number, y: number) => number, meander: (x: number, y: number) => number, waterLevel: (tile: number) => number = () => 0, calm: (x: number, y: number) => number = () => 0): RiverLine[] {
   const T = w.T, W = T.W;
   const paths = tracePaths(w);
   const tileLevel = new Map<number, number>();
@@ -138,7 +146,8 @@ export function buildRiverLines(w: World, ground: (x: number, y: number) => numb
     for (let k = 1; k < px.length - 1; k++) {
       const tx = px[k + 1] - px[k - 1], ty = py[k + 1] - py[k - 1];
       const l = Math.hypot(tx, ty) || 1;
-      const m = Math.max(-1, Math.min(1, meander(px[k] * 0.28, py[k] * 0.28) * 1.6)) * 0.42; // within the tile (its centre is 0.5 from the edge)
+      // in a town it keeps to the channel the town is laid out round (townplan.ts: a line of cells through the tile's middle)
+      const m = Math.max(-1, Math.min(1, meander(px[k] * 0.28, py[k] * 0.28) * 1.6)) * 0.42 * (1 - calm(px[k], py[k])); // within the tile (its centre is 0.5 from the edge)
       px[k] += (-ty / l) * m; py[k] += (tx / l) * m;
     }
     const [sx, sy, sa] = chaikin([px, py, pa], 3);
@@ -150,6 +159,9 @@ export function buildRiverLines(w: World, ground: (x: number, y: number) => numb
     const wl = p.mouth !== null ? waterLevel(p.mouth) : 0;
     for (let k = 0; k < n; k++) {
       hw[k] = Math.min(0.42, 0.1 + 0.045 * Math.sqrt(sa[k]));
+      // through a town, no wider than its channel (one 12 m cell), so its doorsteps and lots stay dry
+      const cm = calm(x[k], y[k]);
+      if (cm > 0) hw[k] += (Math.min(hw[k], TOWN_HW) - hw[k]) * cm;
       if (k) along[k] = along[k - 1] + Math.hypot(x[k] - x[k - 1], y[k] - y[k - 1]);
       const g = ground(x[k], y[k]) - 0.03;
       L = Math.min(L, g);
