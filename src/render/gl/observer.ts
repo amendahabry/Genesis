@@ -75,6 +75,21 @@ export function watchTalk(people: { x: number; y: number }[], from: { x: number;
   return { x: mx + Math.cos(a) * d, y: my + Math.sin(a) * d, h: 1.7, tx: mx, ty: my, th: 0.85 };
 }
 
+/**
+ * Face to face with someone met in the street: the camera stands `d` metres before them, on the side it came from,
+ * at a person's eye height, looking at their face (`faceH` metres up). From 2.2 m with a field of view 30° high, they
+ * fill the picture from the hips up. `off` moves them that part of the half-width to the left of the middle, so a
+ * panel on the right of the screen leaves them in view (0: in the middle).
+ */
+export function faceToFace(p: { x: number; y: number }, from: { x: number; y: number }, faceH: number, aspect: number, fov = 30, d = 2.2, off = 0.34, eyeH = 1.62): Shot {
+  let nx = from.x - p.x, ny = from.y - p.y, n = Math.hypot(nx, ny);
+  if (n < 1e-9) { nx = 0; ny = 1; n = 1; }
+  nx /= n; ny /= n;
+  // the look runs from the camera to them, (−nx, −ny); to its right on the ground is (ny, −nx) (see dragOnGround)
+  const shift = d * Math.tan((fov * Math.PI) / 360) * aspect * off / TILE_M, D = d / TILE_M;
+  return { x: p.x + nx * D, y: p.y + ny * D, h: eyeH, tx: p.x + ny * shift, ty: p.y - nx * shift, th: faceH };
+}
+
 /** A view of the map: the ground point at the screen's middle and the scale (pixels a tile). */
 export interface View { x: number; y: number; zoom: number }
 

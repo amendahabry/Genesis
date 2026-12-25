@@ -208,6 +208,8 @@ export class Life {
   facing = new Map<number, number>();
   /** Someone not drawn: the one whose eyes the camera looks through (−1: no one). */
   hide = -1;
+  /** Someone met face to face (app.ts): they turn to the one speaking with them (tiles), and talk. */
+  faceTo: { id: number; x: number; y: number } | null = null;
   private shadows: boolean;
   private m4 = new THREE.Matrix4();
   private q = new THREE.Quaternion();
@@ -372,7 +374,8 @@ varying float vSeed;`)
         if (P?.inside) continue; // indoors: unseen, as in the town view
         const x = P ? P.x : c._rx ?? c.x, y = P ? P.z : c._ry ?? c.y;
         const st = this.stand(x, y);
-        const a = P ? P.face : this.face(c.id, c.x - x, c.y - y);
+        const met = this.faceTo?.id === c.id ? this.faceTo : null;
+        const a = met ? Math.atan2(-(met.y - y), met.x - x) : P ? P.face : this.face(c.id, c.x - x, c.y - y);
         this.where.set(c.id, [x, st.y, y]); this.facing.set(c.id, a);
         if (c.id === this.hide) continue; // looked through, not at
         const child = c.prof === 'child';
@@ -403,9 +406,12 @@ varying float vSeed;`)
             n.fig.root.visible = true;
             n.fig.root.position.set(x, st.y, y);
             n.fig.root.rotation.y = a + Math.PI / 2; // the figure faces +z; instanced figures face +x
-            const act: Act = P && P.act !== 'walk' && P.act !== 'sleep' ? P.act : gt.amt > 0.3 ? 'walk' : 'stand';
-            const part = act === 'talk' || P?.talking ? this.talkPart?.(c.id) : undefined;
-            animate(n.fig, { act, t, moved: Math.min(moved, 3.2 * dt), look: P?.look, speaking: part?.speaking, react: part?.react, reactT: part?.reactT, seated: P?.act === 'gaze' ? 'ground' : P?.seated });
+            let act: Act = P && P.act !== 'walk' && P.act !== 'sleep' ? P.act : gt.amt > 0.3 ? 'walk' : 'stand';
+            // met face to face, they leave off what they were doing and talk (sitting on, if they sat)
+            const sits = P?.seated || act === 'sit' || act === 'eat' || act === 'gaze';
+            if (met && !sits) act = 'talk';
+            const part = act === 'talk' || P?.talking || met ? this.talkPart?.(c.id) : undefined;
+            animate(n.fig, { act, t, moved: Math.min(moved, 3.2 * dt), look: met ? undefined : P?.look, speaking: part?.speaking, react: part?.react, reactT: part?.reactT, seated: P?.act === 'gaze' ? 'ground' : P?.seated });
             continue;
           }
         }

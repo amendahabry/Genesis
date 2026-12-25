@@ -1,7 +1,7 @@
 // The observer's camera as geometry (src/render/gl/observer.ts): turning, the street, shots and glides.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { forward, headingOfFace, wrap, turnToward, dragOnGround, streetness, behind, eyes, watchTalk, glide, glideSeconds, TILE_M, STREET_ZOOM, EYE_ZOOM } from '../src/render/gl/observer';
+import { forward, headingOfFace, wrap, turnToward, dragOnGround, streetness, behind, eyes, watchTalk, faceToFace, glide, glideSeconds, TILE_M, STREET_ZOOM, EYE_ZOOM } from '../src/render/gl/observer';
 
 const near = (a: number, b: number, eps = 1e-9) => Math.abs(a - b) <= eps;
 const m = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y) * TILE_M;
@@ -124,4 +124,28 @@ test('a glide from the whole world to a street: rises over the way, comes down a
   const z = glide({ x: 5, y: 5, zoom: 10 }, { x: 5, y: 5, zoom: 1000 }, W);
   assert.ok(near(z.at(0.5).zoom, 100, 1e-6) && near(z.at(0.5).x, 5));
   assert.ok(glideSeconds(g.S) > 1.5 && glideSeconds(g.S) <= 4 && glideSeconds(0) === 0.5);
+});
+
+test('face to face: a couple of steps before them, from where one came, at eye height, left of a panel on the right', () => {
+  const P = { x: 40, y: 40 }, from = { x: 40 + 6 / TILE_M, y: 40 + 8 / TILE_M }; // came up from the south-east
+  for (const asp of [16 / 9, 4 / 3]) {
+    const s = faceToFace(P, from, 1.55, asp);
+    assert.ok(near(m(s, P), 2.2, 1e-9), `2.2 m before them (${m(s, P).toFixed(2)})`);
+    // on the line they were approached along
+    const cross = (s.x - P.x) * (from.y - P.y) - (s.y - P.y) * (from.x - P.x);
+    assert.ok(Math.abs(cross) * TILE_M * TILE_M < 1e-6 && (s.x - P.x) * (from.x - P.x) > 0, 'on the side one came from');
+    assert.equal(s.h, 1.62); assert.equal(s.th, 1.55);
+    // where they stand across the picture: a third of the half-width left of the middle
+    const L = { x: s.tx - s.x, y: s.ty - s.y }, n = Math.hypot(L.x, L.y), f = { x: L.x / n, y: L.y / n }, R = { x: -f.y, y: f.x };
+    const v = { x: P.x - s.x, y: P.y - s.y }, across = (v.x * R.x + v.y * R.y) / (v.x * f.x + v.y * f.y);
+    const half = Math.tan((30 * Math.PI) / 360) * asp;
+    assert.ok(near(across / half, -0.34, 0.01), `left of the middle (${(across / half).toFixed(3)} of the half-width)`);
+    // and their face is in the picture: the look falls on it
+    const dv = (Math.atan2(1.62 - 1.55, Math.hypot(v.x, v.y) * TILE_M) * 180) / Math.PI;
+    assert.ok(dv < 3, `looked at level (${dv.toFixed(1)}° down to the face)`);
+  }
+  // in the middle when nothing is beside it; and standing on top of them, it still picks a side
+  const mid = faceToFace(P, from, 1.55, 16 / 9, 30, 2.2, 0);
+  assert.ok(near(mid.tx, P.x) && near(mid.ty, P.y));
+  assert.ok(near(m(faceToFace(P, P, 1.5, 1), P), 2.2, 1e-9));
 });

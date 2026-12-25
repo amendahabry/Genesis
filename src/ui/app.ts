@@ -1,4 +1,4 @@
-import { talkers } from '../sim/mind/types';
+import { talkers, VOICE, type Conversation } from '../sim/mind/types';
 import { archiveDialog, type ArchiveTab } from './archive';
 import { World, createWorld } from '../sim/world';
 import { stories } from '../sim/mind/society';
@@ -35,7 +35,7 @@ const UNDO_DEPTH = 4;
 import { ERAS, eraOf } from '../sim/tech';
 import { Renderer, type MapMode, factionColor, PROF_COLOR } from '../render/renderer';
 import { GlRenderer, hideGlCanvas } from '../render/gl/glRenderer';
-import { behind, eyes, watchTalk, headingOfFace, turnToward, forward, EYE_ZOOM, type Shot } from '../render/gl/observer';
+import { behind, eyes, watchTalk, faceToFace, headingOfFace, turnToward, forward, EYE_ZOOM, type Shot } from '../render/gl/observer';
 import { chooseEngine, loadGfx, saveGfx, PRESETS, type Gfx } from '../render/gl/quality';
 import { $, esc, toast } from './dom';
 import { graphicsDialog, PhotoMode, SkyClock, savePicture } from './graphics';
@@ -225,7 +225,22 @@ export class App {
     if (!this.follow) this.followView = 'map';
     let shot: Shot | null = null, key = '', hide = -1;
     const c = this.follow && this.sel.kind === 'citizen' ? this.w.cById.get(this.sel.id) : undefined;
-    if (c) {
+    let face: { id: number; x: number; y: number } | null = null;
+    const met = this.meeting && gl ? this.w.cById.get(this.meeting.id) : undefined;
+    if (this.meeting && (!met || !document.querySelector('.modal.meet'))) this.meeting = null; // walked on, or they are gone
+    if (this.meeting && met && gl) {
+      // face to face: they turn to whoever speaks with them, and the camera stands before them, aside of the panel
+      const at = gl.life.where.get(met.id), P = gl.life.posed.get(met.id);
+      if (at) {
+        const small = met.prof === 'child' ? 0.68 : 1, low = P?.seated || P?.act === 'sit' || P?.act === 'eat' ? 1.0 : 1.55;
+        const aside = window.innerWidth > 900 ? 0.34 : 0;
+        shot = faceToFace({ x: at[0], y: at[2] }, this.meeting.from, low * small, r.viewW / Math.max(1, r.viewH), 30, 2.2, aside); key = `meet:${met.id}`;
+        r.cam.x = at[0]; r.cam.y = at[2]; r.cam.zoom = EYE_ZOOM; gl.heading = Math.atan2(at[0] - shot.x, -(at[2] - shot.y)); gl.headingTo = null;
+        // a voice has no body to turn to; one of the town is turned to where they stand, if they are drawn
+        const from = speakerFor(this.w, this.gameMode), body = from >= 0 ? gl.life.where.get(from) : undefined;
+        if (from !== VOICE) face = body ? { id: met.id, x: body[0], y: body[2] } : { id: met.id, x: shot.x, y: shot.y };
+      }
+    } else if (c) {
       // the body as drawn (where presence put them), not where the simulation has them: close up the two differ
       const at = gl?.life.where.get(c.id), P = gl?.life.posed.get(c.id);
       const px = at ? at[0] : P ? P.x : gl ? c._rx ?? c.x : c.x, py = at ? at[2] : P ? P.z : gl ? c._ry ?? c.y : c.y;
@@ -263,6 +278,7 @@ export class App {
     if (!gl) return;
     gl.setShot(shot, key);
     gl.life.hide = hide;
+    gl.life.faceTo = face;
     // in a shot the map's own marks (names, borders, markers) are put away: the town alone, as one standing in it sees it
     if (shot && this.shotMarks === null && !this.photo?.open) { this.shotMarks = r.drawOverlay; r.drawOverlay = false; }
     else if (!shot && this.shotMarks !== null) { if (!this.photo?.open) r.drawOverlay = this.shotMarks; this.shotMarks = null; }
@@ -424,14 +440,18 @@ export class App {
     const s = this.muse.service.stats;
     return `${s.ok} pieces accepted, ${s.refused} refused, ${s.failed} failed${s.calls ? `; about ${(s.meanMs / 1000).toFixed(1)} s each` : ''}${s.lastError && s.state === 'resting' ? `. Resting: ${s.lastError}` : ''}`;
   }
-  openTalk(id: number) {
+  openTalk(id: number, meet = false) {
     if (!mindOf(this.w, id)) return;
     talkDialog({
       w: this.w, mode: this.gameMode,
+      meet,
       say: (s) => {
         if (this.hold) return { ok: false, why: 'A moment is being kept… try again in an instant.' };
-        const r = submit(this.w, { k: 'say', say: s });
+        // the hour it is said at, when the day is played by the hour: what someone is doing depends on it
+        const h = this.hour;
+        const r = submit(this.w, { k: 'say', say: h === undefined || s.h !== undefined ? s : { ...s, h: Math.round(h * 100) / 100 } });
         this.feedDirty = this.insDirty = true;
+        if (r.conv) this.voiceReply(r.conv);
         return r;
       },
       understand: this.muse ? (from, to, txt) => this.muse!.understand(from, to, txt) : undefined,
@@ -439,6 +459,54 @@ export class App {
       free: this.cog ? (txt) => this.sayFreely(id, txt) : undefined,
     }, id);
   }
+  /** What someone answered the player: in their own voice when voices are on (placed where they stand when met in
+   *  the street), and their figure speaking for as long as the words take. */
+  private voiceReply(v: Conversation) {
+    const lines = v.lines.filter((l) => l.who === v.b);
+    let at = performance.now();
+    for (const l of lines) { const dur = Math.max(1500, l.txt.split(/\s+/).length * 380); this.spoke.set(l.who, { at, dur }); at += dur; }
+    if (!this.aloud.enabled) return;
+    lines.forEach((l, i) => this.aloud.say(this.w, l.who, l.txt, l.act, i ? lines[i - 1].txt : v.lines[0]?.txt, true, v.id, !this.meeting));
+  }
+  // ─── meeting someone in the street ─────────────────────────────────────────────────────────────────────────
+  /** Someone met face to face in the 3D town, and where the camera stood when it began. */
+  meeting: { id: number; from: { x: number; y: number } } | null = null;
+  /** The person near enough, and before the camera, to be spoken to in the street (T). */
+  nearby?: number;
+  private nearT = 0;
+  /** T in the street: walk up to the person in front of one and speak with them. */
+  meet(id: number) {
+    const r = this.r;
+    if (!(r instanceof GlRenderer) || !r.life.where.has(id)) { this.openTalk(id); return; }
+    this.follow = false; this.watching = null;
+    this.meeting = { id, from: { x: r.camera.position.x, y: r.camera.position.z } };
+    this.openTalk(id, true);
+  }
+  /** Who could be spoken to here: at street level, someone awake to the world within a few steps, before the camera. */
+  private lookNearby(t: number) {
+    if (t - this.nearT < 150) return;
+    this.nearT = t;
+    const r = this.r, M = this.w.ext.mind;
+    let best: number | undefined, bd = Infinity;
+    if (r instanceof GlRenderer && M && r.inStreet && !r.shot && !this.meeting && !modalOpen() && !this.town?.isOpen && this.gameMode !== 'director') {
+      // the one nearest what the camera looks at (the middle of the view, some 6 m ahead of it in the street), and in front
+      const cx = r.camera.position.x, cz = r.camera.position.z, f = { x: Math.sin(r.heading), y: -Math.cos(r.heading) };
+      for (const [id, p] of r.life.where) {
+        const dx = p[0] - cx, dy = p[2] - cz, d = Math.hypot(p[0] - r.cam.x, p[2] - r.cam.y) * 36, far = Math.hypot(dx, dy) * 36;
+        if (d > 6 || d >= bd || far > 14 || far < 0.3) continue;
+        if ((dx * f.x + dy * f.y) / Math.hypot(dx, dy) < Math.cos(0.7)) continue; // within 40° of the way one looks
+        if (!mindOf(this.w, id)?.awake || this.w.ext.player?.cit === id) continue;
+        best = id; bd = d;
+      }
+    }
+    this.nearby = best;
+    const el = document.getElementById('meet-hint');
+    if (!el) return;
+    const c = best !== undefined ? this.w.cById.get(best) : undefined;
+    el.classList.toggle('on', !!c);
+    if (c) { const txt = `<kbd>T</kbd> Talk with ${esc(c.name)} <span class="muted">${esc(c.prof === 'idle' ? 'labourer' : c.prof)}</span>`; if (el.innerHTML !== txt) el.innerHTML = txt; }
+  }
+
   /** The hour of the day being played through, at the live pace (and while it is paused). */
   get hour(): number | undefined { return this.w?.ext.mind?.life && (this.speed === LIVE || (this.speed === 0 && this.prevSpeed === LIVE)) ? hourOf(this.acc) : undefined; }
   /** The player says whatever they like; the one spoken to answers out of their own mind. */
@@ -1161,6 +1229,7 @@ export class App {
       else if (k === 'm') { const i = MODES.findIndex((m) => m.id === this.r.mode); this.setMode(MODES[(i + 1) % MODES.length].id); }
       else if (k === 'c') this.open('chronicle');
       else if (k === 'g') this.open('charts');
+      else if (k === 't' && this.nearby !== undefined) this.meet(this.nearby);
       else if (k === 't') this.open('tech');
       else if (k === 'r') this.open('diplo');
       else if (k === 'p') this.open('people');
@@ -1496,6 +1565,7 @@ export class App {
     const qe = this.gameMode === 'director' ? 0 : mv('e', 'e') - mv('q', 'q');
     if (gl3 && qe) { gl3.headingTo = null; gl3.heading += qe * 1.3 * dt; this.watching = null; }
     this.observe(dt);
+    this.lookNearby(t);
     this.r.clampCam();
     const r0 = performance.now();
     const hour = this.hour;

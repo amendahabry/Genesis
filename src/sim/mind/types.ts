@@ -106,6 +106,8 @@ export interface Social {
   rift?: { t: number; about: string; conv?: number }; // a quarrel not made up
   gone?: number; // when they died, and were mourned
   log?: { t: number; k: string; why: string; conv?: number }[]; // what made it so
+  called?: string; // the name the other gave themselves, when they told it (a traveller, a voice, a stranger)
+  anon?: boolean; // first met as a stranger (the player): known by face, not by name, until they give it
 }
 
 export interface Reflection { t: number; txt: string; by: 'rules' | 'model'; from: number[] }

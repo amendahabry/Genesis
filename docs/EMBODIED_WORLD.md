@@ -8,7 +8,7 @@ The rules of the earlier stages hold. The simulation stays authoritative and det
 person is derived from what the simulation holds about them. Nothing here writes to the world, so saves, replays
 and the course of the world are unchanged. A model only proposes words, as before.
 
-Status: Phase 0 done. Phase 1 (physical presence) has its core and a first view; see §2. Phase 2 (character representation) has its characters, gallery and close-up drawing in the 3D town; see §3. Phase 3 (individual voices) has its engines compared, a voice for each person and a local voice server; see §4. Phase 4 (spatial conversations): talks happen between bodies in the 3D town and are heard from where the observer stands; see §5. Phase 5 (group gatherings): each kind of gathering arranged its own way, with its grave or fire; see §6. Phase 6 (the observer camera): turning, the street at a person's height, following from behind and through someone's eyes, watching a talk, glides; see §7.
+Status: Phase 0 done. Phase 1 (physical presence) has its core and a first view; see §2. Phase 2 (character representation) has its characters, gallery and close-up drawing in the 3D town; see §3. Phase 3 (individual voices) has its engines compared, a voice for each person and a local voice server; see §4. Phase 4 (spatial conversations): talks happen between bodies in the 3D town and are heard from where the observer stands; see §5. Phase 5 (group gatherings): each kind of gathering arranged its own way, with its grave or fire; see §6. Phase 6 (the observer camera): turning, the street at a person's height, following from behind and through someone's eyes, watching a talk, glides; see §7.  Phase 7 (meeting the inhabitants): in the street, face to face; name, doing, family, troubles; no name known until given; see §8.
 
 ## 0. The foundation
 
@@ -770,3 +770,125 @@ Earlier tests still pass: unit 220 of 220; `spatial-test.mjs`, `gatherings-test.
 - **Indoors is not seen.** Following someone who goes in leaves the camera at their door.
 - **The 2D town view is unchanged**: it has its own camera, without turning or street level.
 - **Talks of the old kind** (in a world without lives) are not watched with X: it needs the thinking town.
+
+## 8. Meeting the inhabitants
+
+The people of a thinking town could already be spoken with, from a panel: greeted, asked about a subject, about
+their memories, what they want and what they think of someone; advised, argued with, asked to do something
+(`src/sim/mind/player.ts`, from the Living Mind). Their answers come from their own beliefs, memories and bonds, and
+are remembered. What this phase adds: the people one meets **in the street**, face to face; the everyday questions
+that were missing; and a stricter line on what they can know of the one speaking to them.
+
+### What one can ask
+
+| Asked | Answered from |
+|---|---|
+| **Their name** ("What is your name?", "Who are you?") | Their name; a child says whose child they are. To a stranger they ask back: "And what do they call you?" To a voice: "Who is it that asks?" To someone who knows them: "You know my name well enough." |
+| **What they are doing** ("What are you doing?", "Where are you off to?") | Their day at that very hour (`Mind.life.day`, the slots that also decide where their body is): working their field, eating, on their way to see someone, watching the sky. If what draws them is behind it, they say so (to someone they are open to). Asleep, they say you woke them. When the days are not played by the hour, what they do most days. |
+| **Their family** ("Tell me about your family", "Have you any children?") | Spouse, children (and those lost), parents living or gone, from the citizen's own kin; with how they feel about their spouse and, to someone trusted, something remembered of one of them. To someone they are wary of: only how many, "That is all a stranger needs to know". |
+| **What troubles them** ("What troubles you?", "Is something worrying you?") | What is so for them now: a hungry house, sickness (their own, or one of theirs), grief, a quarrel not made up, an open question, a plan they are unsure of, fear, the fear from their childhood. Things anyone may hear (hunger, sickness, their questions) are told to anyone; grief, quarrels and fears only to someone they trust; more the more they trust. Saying it eases what they feel a little. |
+| **About someone else** (any name of the town) | Anyone of the town can be asked about now (before, only those the citizen knew). Kin are named as kin ("Ama is my daughter"). Someone they have never had to do with: "I could not tell you. We have hardly spoken." |
+| **Your name** ("My name is Wren", "Call me Wren", "I am Wren") | Taken, kept in their mind (`Social.called`, saved with the world) and used from then on. A name is a fact, so the rules take it in even when the model answers everything else freely. |
+
+These are five new acts (`name`, `doing`, `family`, `worries`, `introduce`) beside the ten there were. Typed words
+are understood by rule (`parseSay`) and, with a model on, by the model first (`sayTask`, which now knows them). The
+panel has a button for each, and "Ask about" lists the people they know, then the others of the town.
+
+### What they can know of the one speaking
+
+Who one is to them follows the way the world is played, as before (`speakerFor`): in God mode a voice with no body,
+in Observer and Director a traveller passing through, in Mortal and Ruler one's own person. What changed:
+
+- **No name until it is given or known** (`knownAs`). A voice or a traveller has none until they give one. One of the
+  world is known by name only if the two have had to do with each other: kin, someone they have a feeling about,
+  have spoken with or remember, before the player came to them. Before, every citizen greeted a mortal player by
+  name, met or not. Someone first met through the player stays known by face, not by name (`Social.anon`): talking
+  creates a feeling between them, and a feeling must not tell a name. They learn it when it is given.
+- **The model is held to the same line.** The prompts that ask a model for a citizen's words (`wordsTask`, and the
+  free talks of `cognition.ts`) describe the player only as the citizen knows them: "a traveller", "a traveller who
+  calls themselves Wren", "A stranger (Zhur does not know their name)". The player's own portrait, which carries
+  their name, is no longer sent for a player's talk (their words are never rewritten). Found by a test: the first
+  version still gave the model the name.
+- **The invisible observer is not seen.** The free camera in the street is no one: people do not turn to it, look at
+  it or know it is there. Only when one speaks to them do they meet someone: the traveller, the voice or oneself.
+- **A voice is not a person.** Heard for the first time, it is greeting enough ("Who speaks? … I am listening"), not
+  that and "Good day" at once. In the street they do not turn to a voice: there is no one to turn to.
+- **What they remember of you is said to you.** "The traveller Wren told me their name" is remembered; meeting again
+  it is "You again, Wren. You told me your name. I remember."
+
+### In the street
+
+Down at street level (§7) the one nearest to what the camera looks at (within 6 m of it and 14 m of the camera, in
+front of it) is offered at the foot of the screen: "**T** Talk with Tsian · farmer". **T** goes up to them:
+
+- the camera stands **2.2 m before them**, on the side it came from, at eye height (1.62 m), looking at their face
+  (lower if they sit, or are a child), and shifted so they stand left of the middle, clear of the panel; from there
+  they fill the picture from the belt up;
+- they **turn to the one speaking** (to the camera, or to the player's own body when one lives in the world and is
+  drawn) and leave off what they were doing to talk; seated, they stay seated;
+- the panel stands on the right without darkening the picture;
+- **the town waits while they talk.** At the live pace a day is two minutes, so a talk of one minute would be half a
+  day. Turning one figure to the camera while the simulation walked it elsewhere would show a body where the
+  simulation does not have it. So the world pauses while the panel is open, as other dialogs that need the world to
+  hold still already do, and every figure stays where the simulation has it;
+- their answers are **spoken in their own voice** (§4) when voices are on, placed where they stand; with no voice the
+  figure is seen to speak for as long as the words take;
+- what is said is recorded with **the hour** it was said at, so replaying the record gives the same answers;
+- **Esc** (or a click on the town) walks on: the shot ends, they are free to turn back to their day, and the town
+  goes on.
+
+T opens the discoveries panel, as before, whenever no one is offered.
+
+### Tests
+
+- `tests/meeting.test.ts` (7):
+  - a stranger has no name until they give one; it is used, remembered and saved;
+  - a voice is not taken for anyone; one of the town not yet met is not known by name, and is once they have dealings;
+  - asked about others: kin as kin, someone never met as a stranger;
+  - name, doing (at a working hour, asleep, without an hour), family (trusted and wary), troubles (wary: only what
+    anyone may hear);
+  - the meetings are remembered, and replaying the record gives the same world, hash for hash;
+  - typed words: names, doings, family and troubles understood; "I am tired" is not taken for a name;
+  - a model asked for their words is not told a name they do not know, and is once it is given; the model's sorting
+    of typed words knows the new acts.
+- `tests/observer.test.ts` (+1, 8): face to face: 2.2 m, on the side one came from, at eye height, a third of the
+  half-width left of the middle, at 16:9 and 4:3.
+- `tools/meeting-test.mjs`: the real app, a lived town, the rules alone:
+  - God mode: the one before the camera is offered; T opens the panel beside the picture; the camera stands before
+    them; they do not turn to a voice; the town waits; a voice is greeted as a voice;
+  - Observer mode: they turn to face the camera; their face is in the picture and clear of the panel; name, doing
+    (recorded with the hour, answered from their day), family, troubles; a typed name taken, kept and used; seen to
+    speak; every exchange remembered;
+  - Esc walks on, and the town goes on; no page errors.
+  - Pictures `m1-hint.png`, `m2-meet.png`, `m3-after.png`.
+
+### Results
+
+`tools/meeting-test.mjs`, seed 42: all passed (24 checks). Met in the street at 10:12 in God mode, Tsian Saestogiaai,
+a farmer and the chief, was offered with the camera some 8 m off. The camera stood 2.20 m before him at 1.68 m. To the voice: "Who speaks?
+… I am listening." As a traveller he turned to face the camera (0° off), his face about 790 px clear of the panel:
+- "I am Tsian Saestogiaai. And what do they call you?"
+- "I am working my field. And thinking. The town met over the empty stores." He was at his field at that hour.
+- "No one. There is just me." He has no living kin.
+- "Half of what we put by was spoiled. What gets into it? I keep turning it over. If you want to know what keeps me
+  awake: plague."
+- "Wren. I will remember it. I am Tsian." Then: "You again, Wren. You told me your name. I remember."
+
+The first picture of the meeting showed the top of his head: posed at work, he stayed bent over his field. Someone
+met now straightens and talks.
+
+Earlier tests still pass: unit 228 of 228; `observer-test.mjs`, `spatial-test.mjs`, `gatherings-test.mjs`,
+`presence-test.mjs`.
+
+### What it does not do (yet)
+
+- **A model may still guess.** It is not told a name the citizen does not know, but nothing checks that its words
+  never call the player by one (a guard on the model's words, as there is for undiscovered things, would).
+- **Known by face is kept for good.** Someone first met as a stranger through the player stays nameless to them,
+  even if the two later deal with each other in the simulation, until the name is given.
+- **Only one at a time.** Two people standing together are met one by one; the other does not join in.
+- **No approach on foot.** T brings the camera before them; there is no walk up to them, and nothing stands in the
+  way (no collision, §7).
+- **They do not start it.** People of the town do not come up to the observer of their own accord.
+- **Not judged by ear or by players.** The words are the rules' own; how they read over a long talk, and how the
+  voices sound saying them, is not yet tried by people.

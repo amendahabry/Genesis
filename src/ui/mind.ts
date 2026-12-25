@@ -201,6 +201,8 @@ export interface TalkHost {
   free?: (txt: string) => Applied;
   /** Told when an exchange is over, so that its words can be improved. */
   after?: (v: Conversation) => void;
+  /** Met in the street (the 3D town): the panel stands aside so they are seen, and the town waits while they talk. */
+  meet?: boolean;
 }
 const PLANS: [IntentKind, string][] = [['rest', 'rest their field for a season'], ['spare', 'hunt elsewhere for a season'], ['tally', 'count the sick'], ['watch', 'count the days to winter'], ['store', 'put food by'], ['petition', 'ask for a granary'], ['pray', 'make an offering'], ['write', 'write down what they know'], ['leave', 'leave this town']];
 export const speakerLabel = (w: World, from: number) => (from === VOICE ? 'They hear you as a voice with no body.' : from === TRAVELLER ? 'They see you as a traveller passing through.' : `You speak as ${esc(nameOf(w, from))}.`);
@@ -212,22 +214,27 @@ export function talkDialog(h: TalkHost, id: number) {
   const subj = TOPICS.filter((t) => TOPIC[t].hyps.length);
   const past = M.convs.filter((v) => (v.kind === 'player' || v.kind === 'own') && v.a === from && v.b === id).slice(-3);
   const bubble = (v: Conversation) => `<div class="turn" data-turn="${v.id}">${transcript(w, v)}</div>`;
-  const people = [...c.rel.keys()].filter((x) => w.cById.has(x)).sort((a, b) => Math.abs(c.rel.get(b)!) - Math.abs(c.rel.get(a)!)).slice(0, 14);
+  // those they know first, then anyone else of the town: one may ask about anyone, and hear that they do not know them
+  const knownTo = [...c.rel.keys()].filter((x) => w.cById.has(x) && x !== from).sort((a, b) => Math.abs(c.rel.get(b)!) - Math.abs(c.rel.get(a)!)).slice(0, 14);
+  const others = (w.sById.get(c.home)?._res ?? []).filter((x) => x.id !== id && x.id !== from && !knownTo.includes(x.id)).map((x) => x.id).slice(0, 30);
+  const people = [...knownTo, ...others];
+  const me = from >= 0 ? w.cById.get(from) : undefined;
   const far = unreachable(w, from, id);
   const m = openModal(`${portrait(w, c, 34)} ${esc(c.name)} ${esc(c.surname)}`, `
     <p class="muted small"><span>${speakerLabel(w, from)}</span> <span id="tk-trust"></span></p>
     <div class="tk-log" id="tk-log" aria-live="polite">${past.map(bubble).join('') || `<p class="muted">${esc(c.name)} looks up.</p>`}</div>
     ${far ? `<p class="warn">${esc(far)}</p>` : `<form id="tk-form" class="row gap"><input id="tk-txt" maxlength="280" autocomplete="off" placeholder="Say something to ${esc(c.name)}…" aria-label="What you say"><button class="primary" type="submit">Say</button></form>
     <div class="tk-quick">
-      <button data-say="greet">👋 Greet</button><button data-say="ask">💭 What is on your mind?</button><button data-say="recall">🕯️ What do you remember?</button><button data-say="dream">🌠 What do you want?</button>
+      <button data-say="greet">👋 Greet</button><button data-say="name">🙋 Your name?</button><button data-say="introduce" title="${me ? `Tell them you are ${esc(me.name)}` : 'Tell them your name: type it'}">🤝 Give your name</button><button data-say="doing">🔨 What are you doing?</button><button data-say="family">👪 Your family?</button><button data-say="worries">😟 What troubles you?</button>
+      <button data-say="ask">💭 What is on your mind?</button><button data-say="recall">🕯️ What do you remember?</button><button data-say="dream">🌠 What do you want?</button>
     </div>
     <div class="tk-rows">
       <label>Ask about <select id="tk-topic">${subj.map((t) => `<option value="${t}">${esc(TOPIC[t].noun)}</option>`).join('')}</select><button data-say="ask-topic">Ask</button><button data-say="experience" title="Tell them you have been through it too">Share your own</button></label>
       <label>Tell them that <select id="tk-idea">${subj.map((t) => `<optgroup label="${esc(capital(TOPIC[t].noun))}">${TOPIC[t].hyps.map((x) => `<option value="${t}.${x.id}">${esc(x.txt)}</option>`).join('')}</optgroup>`).join('')}</select><button data-say="advise">Advise</button><button data-say="teach">Teach</button><button data-say="debate">Argue</button></label>
       <label>Ask them to <select id="tk-plan">${PLANS.map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select><button data-say="request">Ask it</button></label>
-      ${people.length ? `<label>Ask what they think of <select id="tk-who">${people.map((x) => `<option value="${x}">${esc(nameOf(w, x))}</option>`).join('')}</select><button data-say="opinion">Ask</button></label>` : ''}
+      ${people.length ? `<label>Ask about <select id="tk-who">${knownTo.length ? `<optgroup label="People they know">${knownTo.map((x) => `<option value="${x}">${esc(nameOf(w, x))}</option>`).join('')}</optgroup>` : ''}${others.length ? `<optgroup label="Others of the town">${others.map((x) => `<option value="${x}">${esc(nameOf(w, x))}</option>`).join('')}</optgroup>` : ''}</select><button data-say="opinion">Ask</button></label>` : ''}
     </div>`}
-    <p class="muted small">They answer from what they know and believe, and may refuse, doubt or mishear you. They will remember what you said.</p>`, 'talkbox keep player');
+    <p class="muted small">They answer from what they know and believe, and may refuse, doubt or mishear you. They will remember what you said.${h.meet ? ' The town waits while you talk. Esc: walk on.' : ''}</p>`, `talkbox keep player${h.meet ? ' meet pausing' : ''}`);
   const log = m.querySelector('#tk-log') as HTMLElement;
   const trust = () => { const t = trustOf(w, mindOf(w, id)!, from); (m.querySelector('#tk-trust') as HTMLElement).textContent = t > 0.65 ? 'They trust you.' : t > 0.42 ? 'They are open to you.' : t > 0.22 ? 'They are wary of you.' : 'They do not trust you.'; };
   trust();
@@ -257,6 +264,9 @@ export function talkDialog(h: TalkHost, id: number) {
     const inp = m.querySelector('#tk-txt') as HTMLInputElement, txt = inp.value.trim();
     if (!txt || waiting) return;
     inp.value = '';
+    // a name given is a fact to keep, not words to answer freely: the rules take it in every case
+    const told = parseSay(w, from, id, txt);
+    if (told.act === 'introduce') { put(told); return; }
     if (h.free) {
       const r = h.free(txt);
       if (!r.ok || !r.conv) { log.insertAdjacentHTML('beforeend', `<p class="warn">${esc(r.why ?? 'Nothing came of it.')}</p>`); log.scrollTop = log.scrollHeight; return; }
@@ -281,6 +291,11 @@ export function talkDialog(h: TalkHost, id: number) {
     else if (k === 'advise' || k === 'teach' || k === 'debate') put({ from, to: id, act: k, idea: val('#tk-idea') });
     else if (k === 'request') put({ from, to: id, act: 'request', plan: val('#tk-plan') as IntentKind });
     else if (k === 'opinion') put({ from, to: id, act: 'opinion', who: +val('#tk-who') });
+    else if (k === 'introduce') {
+      // one living in the world gives their own name; a traveller or a voice types the one they choose
+      if (me) put({ from, to: id, act: 'introduce', name: me.name });
+      else { const inp = m.querySelector('#tk-txt') as HTMLInputElement; inp.value = 'My name is '; inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
+    }
     else put({ from, to: id, act: k as SayAct });
   });
   setTimeout(() => (m.querySelector('#tk-txt') as HTMLInputElement | null)?.focus(), 0);

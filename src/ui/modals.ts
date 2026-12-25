@@ -268,6 +268,7 @@ export function helpDialog() {
   <tr><td><kbd>Drag</kbd> / <kbd>WASD</kbd></td><td>Pan the map (right-drag always pans)</td></tr><tr><td><kbd>Wheel</kbd> / <kbd>+</kbd> <kbd>-</kbd></td><td>Zoom (in 3D, closest in: down in the street, at a person's height)</td></tr>
   <tr><td><kbd>Q</kbd> <kbd>E</kbd> / <kbd>Alt</kbd>+<kbd>Drag</kbd></td><td>Turn the 3D view (WASD then walks the way it looks; <kbd>Home</kbd> faces north again)</td></tr>
   <tr><td><kbd>Click</kbd></td><td>Inspect a settlement or citizen</td></tr><tr><td><kbd>F</kbd></td><td>Follow selected citizen; in 3D, again to walk behind them, again to see through their eyes, again to stop</td></tr>
+  <tr><td><kbd>T</kbd></td><td>In the street (3D), with someone before you: go up to them and speak with them, face to face; the town waits while you talk, <kbd>Esc</kbd> to walk on (otherwise <kbd>T</kbd> opens discoveries)</td></tr>
   <tr><td><kbd>X</kbd></td><td>In a world of lives (3D): go to a talk under way in the town and watch it from beside it; again for the next, <kbd>Esc</kbd> to leave</td></tr>
   <tr><td><kbd>Esc</kbd></td><td>Cancel a power, deselect; with nothing to cancel, the menu (save, settings, tour, title screen)</td></tr><tr><td><kbd>M</kbd></td><td>Cycle map modes</td></tr>
   <tr><td><kbd>C</kbd> <kbd>G</kbd> <kbd>T</kbd> <kbd>R</kbd></td><td>History · Charts · Technology · Relations</td></tr>

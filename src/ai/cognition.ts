@@ -12,6 +12,7 @@ import type { Citizen } from '../sim/types';
 import { TECHS } from '../sim/tech';
 import { AMBITION_TEXT, temperament, type AmbitionKind } from '../sim/persona';
 import { FEELING, loreOf, mindOf, moodOf, nameOf, standsOut, trustOf } from '../sim/mind/mind';
+import { knownAs } from '../sim/mind/player';
 import { isPlayer, menu, planText } from '../sim/mind/intent';
 import { near, present } from '../sim/mind/perceive';
 import { tell } from '../sim/mind/words';
@@ -90,7 +91,18 @@ You have an idea and want to find out for yourself whether it is so.
 interface Item { ref: string; txt: string }
 const boundsOf = (w: World, c: Citizen): Bounds => ({ techs: w.fById.get(c.faction)?.techs ?? [], knownTechs: TECH_IDS, names: new Set() });
 const trade = (c: Citizen) => (c.prof === 'idle' ? 'labourer' : c.prof === 'craftsman' ? 'artisan' : c.prof);
-const person = (w: World, id: number) => (id === VOICE ? 'a voice with no body' : id === TRAVELLER ? 'a traveller' : nameOf(w, id));
+/**
+ * Someone, as the one whose words are asked for (`me`) knows them. The player (a voice, a traveller, or one's own
+ * person in the world) is named only by a name `me` knows them by (knownAs): given, or known from dealings.
+ */
+const person = (w: World, id: number, me?: number) => {
+  const c = me !== undefined ? w.cById.get(me) : undefined, m = me !== undefined ? mindOf(w, me) : undefined;
+  const player = id === VOICE || id === TRAVELLER || id === w.ext.player?.cit;
+  const n = player && c && m ? knownAs(w, c, m, id) : undefined;
+  if (id === VOICE) return n ? `a voice with no body, that calls itself ${n}` : 'a voice with no body';
+  if (id === TRAVELLER) return n ? `a traveller who calls themselves ${n}` : 'a traveller';
+  return player && c && m ? n ?? 'someone you do not know' : nameOf(w, id);
+};
 
 function self(w: World, m: Mind, c: Citizen): string {
   const s = standsOut(c, m), f = w.fById.get(c.faction);
@@ -220,7 +232,7 @@ function feelFor(w: World, m: Mind, c: Citizen, o: number): string {
 }
 
 // ─── talking ─────────────────────────────────────────────────────────────────
-const heard = (w: World, v: Conversation, me: number) => v.lines.map((l) => `${l.who === me ? 'You' : person(w, l.who)}: ${l.txt}`).join('\n');
+const heard = (w: World, v: Conversation, me: number) => v.lines.map((l) => `${l.who === me ? 'You' : person(w, l.who, me)}: ${l.txt}`).join('\n');
 /** How they begin: not every talk starts the same way. It follows how they feel and what is between them. */
 function opener(w: World, m: Mind, c: Citizen, o: number, rnd: () => number): string {
   const S = m.soc[String(o)], ways: [string, number][] = [
@@ -265,9 +277,9 @@ export function turnTask(w: World, v: Conversation, who: number, rnd: () => numb
       it = items(w, M, m, c, rnd, { who: last?.who ?? others[0], txt: `${v.subj} ${last?.txt ?? v.why}` }, 6);
       const open = first && v.a === who, group = !!v.more?.length;
       const g = v.gather !== undefined ? (M.gatherings ?? []).find((x) => x.id === v.gather) : undefined, mine = g?.votes?.find((x) => x.by === who)?.for;
-      const scene = group ? `${v.scene ?? ''} Here with you: ${others.filter((o) => !v.gone?.includes(o)).map((o) => `${person(w, o)} (${feelFor(w, m, c, o)})`).join(', ')}.${mine ? ` At the meeting you wanted that ${PROPOSAL_TEXT[mine]}.` : ''}\n\n${first ? `You speak first. What is on your mind: “${v.why}”` : `Said so far:\n${heard(w, v, who)}\n\nSpeak to whoever you like here, by name, or to all of them. You might take up what someone said, disagree, make light of it, say what it brings back from your own life, or say very little.`}`
-        : open ? `You have gone to ${person(w, v.b)} (${feelFor(w, m, c, v.b)}) because of this thought of yours: “${v.why}” You want to talk about: ${v.subj}. ${opener(w, m, c, v.b, rnd)}`
-        : `${joins ? `You are close by and overhear ${others.map((o) => person(w, o)).join(' and ')} talking. You break in.` : `You are talking with ${others.map((o) => `${person(w, o)} (${o > 0 ? feelFor(w, m, c, o) : 'a stranger'})`).join(' and ')}.`}\n\nSaid so far:\n${heard(w, v, who)}\n\nAnswer ${person(w, last.who)}.`;
+      const scene = group ? `${v.scene ?? ''} Here with you: ${others.filter((o) => !v.gone?.includes(o)).map((o) => `${person(w, o, c.id)} (${feelFor(w, m, c, o)})`).join(', ')}.${mine ? ` At the meeting you wanted that ${PROPOSAL_TEXT[mine]}.` : ''}\n\n${first ? `You speak first. What is on your mind: “${v.why}”` : `Said so far:\n${heard(w, v, who)}\n\nSpeak to whoever you like here, by name, or to all of them. You might take up what someone said, disagree, make light of it, say what it brings back from your own life, or say very little.`}`
+        : open ? `You have gone to ${person(w, v.b, c.id)} (${feelFor(w, m, c, v.b)}) because of this thought of yours: “${v.why}” You want to talk about: ${v.subj}. ${opener(w, m, c, v.b, rnd)}`
+        : `${joins ? `You are close by and overhear ${others.map((o) => person(w, o, c.id)).join(' and ')} talking. You break in.` : `You are talking with ${others.map((o) => `${person(w, o, c.id)} (${o > 0 ? feelFor(w, m, c, o) : 'a stranger'})`).join(' and ')}.`}\n\nSaid so far:\n${heard(w, v, who)}\n\nAnswer ${person(w, last.who, c.id)}.`;
       // what is between them, what they keep to themselves, and what they could give their word to
       const to = others.length === 1 && others[0] > 0 ? others[0] : undefined;
       // only what is still current between them: an open promise falling due within days, or one let down lately.
@@ -317,7 +329,7 @@ export function afterTask(w: World, v: Conversation, who: number, rnd: () => num
       ch = choices(w, M, m, c, rnd, o > 0 ? o : undefined);
       return {
         system: AFTER, temperature: 0.8, maxTokens: 210,
-        user: `${self(w, m, c)}\n\nYou have just talked with ${person(w, o)}:\n${heard(w, v, who)}\n\nNow you are alone again and think it over.${held.length ? `\nThings you believed before:\n${numbered(held)}` : ''}${doList(ch)}`,
+        user: `${self(w, m, c)}\n\nYou have just talked with ${person(w, o, c.id)}:\n${heard(w, v, who)}\n\nNow you are alone again and think it over.${held.length ? `\nThings you believed before:\n${numbered(held)}` : ''}${doList(ch)}`,
         schema: {
           type: 'object', additionalProperties: false, required: ['remember', 'warmth', ...(held.length ? ['changed'] : []), 'question', 'idea', 'subject', 'do'],
           properties: { remember: sentence(200), warmth: { enum: Object.keys(WARMTH) }, ...(held.length ? { changed: { enum: ['none', ...held.flatMap((_, i) => [`believe ${i + 1} more`, `believe ${i + 1} less`])] } } : {}), question: sentence(150), idea: sentence(150), subject: sentence(40), do: doSchema(ch) },
