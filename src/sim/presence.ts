@@ -19,7 +19,7 @@
 
 import { CELLS, routeBetween, townPlan, type Lot, type TownPlan } from './townplan';
 import type { World } from './world';
-import type { Citizen, Settlement } from './types';
+import { isWater, type Citizen, type Settlement } from './types';
 import type { Slot } from './mind/types';
 import type { Interest } from './mind/awaken';
 import { weatherOf } from './mind/awaken';
@@ -106,7 +106,14 @@ function spotsOf(w: World, p: TownPlan): Spots {
     if (g.line[k] !== 0) continue;
     // the riverbank: open ground beside the river's channel (not in it: the water is there), the nearest to the town
     const span = g.span, beside = [k - 1, k + 1, k - span, k + span].find((n) => n >= 0 && n < g.line.length && (g.line[n] & 2) && !(g.line[n] & 1));
-    if (beside !== undefined && d < near) { const [rx, ry] = cellXY(p, beside); near = d; out.river = { key: 'river', name: 'the riverbank', x: x + (rx - x) * 0.15, y: y + (ry - y) * 0.15, cell: k, look: 'down', face: Math.atan2(ry - y, rx - x) }; }
+if (beside !== undefined && d < near) {
+      let [rx, ry] = cellXY(p, beside), bx = x + (rx - x) * 0.15, by = y + (ry - y) * 0.15;
+      if (d > reach) { // past the houses the river is drawn wider than its channel: the bank of its tile there
+        const ax = Math.floor(rx / CELLS), ay = Math.floor(ry / CELLS), t = T.inb(p.cx + ax, p.cy + ay) ? T.idx(p.cx + ax, p.cy + ay) : -1;
+        if (t >= 0 && T.river[t]) { const b = riverbank(w, t); bx = ax * CELLS + b.u; by = ay * CELLS + b.v; rx = (ax + 0.5) * CELLS; ry = (ay + 0.5) * CELLS; }
+      }
+      near = d; out.river = { key: 'river', name: 'the riverbank', x: bx, y: by, cell: k, look: 'down', face: Math.atan2(ry - by, rx - bx) };
+    }
     // out on the land the picture's rivers are wider than their channel: no standing place on a river's own tile
     const tx = p.cx + Math.floor(x / CELLS), ty = p.cy + Math.floor(y / CELLS);
     if (d > reach) {
@@ -145,8 +152,35 @@ function doorstep(p: TownPlan, l: Lot, name: string): Place {
   const x = dx + (cx - dx) * 0.3, y = dy + (cy - dy) * 0.3;
   return { key: `at:${l.id}`, name, x, y, cell: l.door, lot: l.id, face: Math.atan2(dy - cy, dx - cx) };
 }
+/**
+ * On a river's tile, the corner farthest from water (cells from the tile's own corner), and which way is in from it.
+ * The river runs from the middle to the tiles it joins; the sea and lakes are whole tiles. Where the land beside the
+ * corner is dry, a few steps over the tile's edge: the river as drawn winds, and can come near its corners.
+ */
+function riverbank(w: World, tile: number): { u: number; v: number; su: number; sv: number } {
+  const T = w.T, tx = tile % T.W, ty = Math.floor(tile / T.W), C = CELLS / 2;
+  const wet = (dx: number, dy: number) => T.inb(tx + dx, ty + dy) && isWater(T.biome[T.idx(tx + dx, ty + dy)]);
+  const river = (dx: number, dy: number) => T.inb(tx + dx, ty + dy) && !!T.river[T.idx(tx + dx, ty + dy)];
+  const dry = (dx: number, dy: number) => T.inb(tx + dx, ty + dy) && !wet(dx, dy) && !river(dx, dy);
+  const round: [number, number][] = [];
+  for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (dx || dy) round.push([dx, dy]);
+  let arms = round.filter(([dx, dy]) => river(dx, dy));
+  if (arms.length < 2) arms = arms.concat(round.filter(([dx, dy]) => wet(dx, dy))); // its mouth: on into the sea or a lake
+  let best = { u: 0.1, v: 0.1, su: 1, sv: 1 }, far = -1;
+  for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
+    const px = sx * (C + (dry(sx, 0) && dry(sx, sy) ? 0.4 : -0.1)), py = sy * (C + (dry(0, sy) && dry(sx, sy) ? 0.4 : -0.1)); // from the tile's middle
+    let d = Math.hypot(px, py);
+    for (const [ax, ay] of arms) { const t = Math.max(0, Math.min(1, (px * ax + py * ay) / ((ax * ax + ay * ay) * CELLS))); d = Math.min(d, Math.hypot(px - ax * CELLS * t, py - ay * CELLS * t)); }
+    for (const [dx, dy] of round) if (wet(dx, dy)) d = Math.min(d, Math.hypot(Math.max(0, Math.abs(px - dx * CELLS) - C), Math.max(0, Math.abs(py - dy * CELLS) - C)));
+    if (d > far) { far = d; best = { u: px + C, v: py + C, su: -sx, sv: -sy }; }
+  }
+  return best;
+}
 function fieldSpot(w: World, p: TownPlan, tile: number, id: number): Place {
-  const T = w.T, x = ((tile % T.W) - p.cx) * CELLS + 0.4 + h32(id, 1) * 2.2, y = (Math.floor(tile / T.W) - p.cy) * CELLS + 0.4 + h32(id, 2) * 2.2;
+  const T = w.T, bank = T.river[tile] ? riverbank(w, tile) : undefined;
+  // (a river's land is worked from its bank; elsewhere anywhere in the tile)
+  const u = bank ? bank.u + bank.su * h32(id, 1) * 0.35 : 0.4 + h32(id, 1) * 2.2, v = bank ? bank.v + bank.sv * h32(id, 2) * 0.35 : 0.4 + h32(id, 2) * 2.2;
+  const x = ((tile % T.W) - p.cx) * CELLS + u, y = (Math.floor(tile / T.W) - p.cy) * CELLS + v;
   return { key: `field:${tile}:${id}`, name: 'the land they work', x, y, cell: cellOf(p, x, y), look: 'down' };
 }
 

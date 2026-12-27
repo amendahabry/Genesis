@@ -1435,6 +1435,13 @@ and the night view are the game's own. They are still pictures; no film was made
   shader no longer compiled. three.js only logs that, so no test had seen it. The material now goes with its world, and
   the recording fails on any shader error (257 before the fix, none after).
 
+- **People in the river** (fixed after the phase's commit). Two people talking stood waist-deep in what looked like the
+  sea and was a river's mouth. Those whose work tile has a river in it were put anywhere in the tile, in the channel too,
+  and so were those who came to them there. They now work from the bank, at the corner farthest from the river, the sea
+  and lakes (`riverbank` in `presence.ts`); so does the strolling place on the riverbank past the last houses. In 20
+  worlds over 20 days no one standing out of doors is in the water as drawn (before, up to 13% of one town's samples
+  were). `tests/dry.test.ts` holds four of the worlds where it happened. People walking may still ford a stream.
+
 ### The voices
 **Nobody has listened to them: whether they sound natural is not known.** `tools/voice/check.py` has Whisper write down
 the speech kept from the recording: of 61 words in 5 lines by 4 voices, 3 were
@@ -1445,7 +1452,6 @@ That says the words can be made out, and no more.
 - The session with the real model: its talk, its speed and its load beside the game and the voices.
 - By the rules alone a day has about one talk, and gatherings are small: the one recorded has two people.
 - The hour of the day is not kept in a save. A loaded game begins that day again from its morning; the day is the same.
-- At the water's edge two people talking can stand waist-deep in the sea (the stand-in's picture shows it).
 - On a steep bank people stand a little above the ground drawn, and the speech bubble there sits off to one side.
 - The figures are plain up close: stiff cloth, simple hands, and people talking stand much alike.
 
@@ -1456,3 +1462,5 @@ That says the words can be made out, and no more.
   button drawn anew between being found and clicked), now fixed. Of three runs since, two passed and one failed another
   check, clicking a worked field in that run's random world; its cause was not found.
 - `tools/acceptance-record.mjs` (port 4204): all passed.
+- After the river fix: unit tests 261/261; the recording and the browser tests of presence, the reference town, meeting,
+  gatherings and observation passed.
