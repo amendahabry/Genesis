@@ -9,8 +9,12 @@ import * as THREE from 'three';
 import type { Elevation } from './elevation';
 
 export const CHUNK = 32;
-/** The resolutions a chunk can take, in vertices per tile edge. */
-export const LODS = [1, 2, 4, 8] as const;
+/**
+ * The resolutions a chunk can take, in vertices per tile edge. Below one, a vertex every two tiles: seen from afar a
+ * tile is a pixel or two, and triangles that small make the GPU shade each pixel several times over (it shades in
+ * blocks of 2×2 pixels per triangle), which costs more than the land's whole shader.
+ */
+export const LODS = [0.5, 1, 2, 4, 8] as const;
 
 interface Chunk {
   cx: number; cy: number;
@@ -38,7 +42,7 @@ export class TerrainMesh {
       this.chunks.push({ cx, cy, meshes: new Map(), shown: 0, center: new THREE.Vector3(x0 + w / 2, 0, y0 + h / 2), radius: Math.hypot(w, h) / 2 + 8 });
     }
     // every chunk starts at the coarsest resolution, so the whole world is there from the first frame
-    for (const c of this.chunks) this.show(c, this.build(c, 1));
+    for (const c of this.chunks) this.show(c, this.build(c, LODS[0]));
   }
 
   /** The material for meshes built from now on (those built already are switched by the caller). */
@@ -52,7 +56,7 @@ export class TerrainMesh {
     }
     this.builtVertices = 0;
     this.queue = [];
-    for (const c of this.chunks) this.show(c, this.build(c, 1));
+    for (const c of this.chunks) this.show(c, this.build(c, LODS[0]));
   }
 
   private show(c: Chunk, r: number) {
@@ -70,15 +74,19 @@ export class TerrainMesh {
     const el = this.el;
     const x0 = c.cx * CHUNK, y0 = c.cy * CHUNK;
     const w = Math.min(CHUNK, el.W - x0), h = Math.min(CHUNK, el.H - y0);
-    const nx = w * r + 1, ny = h * r + 1;
+    const nx = Math.ceil(w * r) + 1, ny = Math.ceil(h * r) + 1;
+    const step = 1 / r;
+    // vertex i's offset from the chunk's corner: the last row and column end on the chunk's edge (when the chunk's
+    // width is not a whole number of steps, as at the map's edge with half resolution)
+    const ox = (i: number) => (i <= 0 ? i * step : i >= nx - 1 ? w + (i - nx + 1) * step : i * step);
+    const oy = (j: number) => (j <= 0 ? j * step : j >= ny - 1 ? h + (j - ny + 1) * step : j * step);
     // sample one ring wider than the chunk: normals and occlusion at the edges then match the neighbours
     const SW = nx + 2, SH = ny + 2;
     const E = new Float32Array(SW * SH);
-    for (let j = 0; j < SH; j++) for (let i = 0; i < SW; i++) E[j * SW + i] = el.at(x0 + (i - 1) / r, y0 + (j - 1) / r);
+    for (let j = 0; j < SH; j++) for (let i = 0; i < SW; i++) E[j * SW + i] = el.at(x0 + ox(i - 1), y0 + oy(j - 1));
     const skirt = 2 * (nx + ny) - 4;
     const nv = nx * ny + skirt;
     const pos = new Float32Array(nv * 3), nor = new Float32Array(nv * 3), ao = new Float32Array(nv);
-    const step = 1 / r;
     const e = (i: number, j: number) => E[(j + 1) * SW + (i + 1)];
     // a blurred height (about two tiles across) against which concavity is measured
     const rad = Math.max(1, Math.round(r * 1.5));
@@ -93,8 +101,8 @@ export class TerrainMesh {
     let k = 0;
     for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++, k++) {
       const y = e(i, j);
-      pos[k * 3] = x0 + i * step; pos[k * 3 + 1] = y; pos[k * 3 + 2] = y0 + j * step;
-      const dx = (e(i + 1, j) - e(i - 1, j)) / (2 * step), dz = (e(i, j + 1) - e(i, j - 1)) / (2 * step);
+      pos[k * 3] = x0 + ox(i); pos[k * 3 + 1] = y; pos[k * 3 + 2] = y0 + oy(j);
+      const dx = (e(i + 1, j) - e(i - 1, j)) / (ox(i + 1) - ox(i - 1)), dz = (e(i, j + 1) - e(i, j - 1)) / (oy(j + 1) - oy(j - 1));
       const l = Math.hypot(dx, 1, dz);
       nor[k * 3] = -dx / l; nor[k * 3 + 1] = 1 / l; nor[k * 3 + 2] = -dz / l;
       ao[k] = Math.max(0.45, Math.min(1, 1 - (blur(i, j) - y) * 0.28));

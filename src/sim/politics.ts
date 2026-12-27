@@ -281,11 +281,6 @@ function factionMilitary(w: World, f: Faction): number {
 }
 
 // ─── diplomacy ───────────────────────────────────────────────────────────────
-function tradeBetween(w: World, a: Faction, b: Faction) {
-  let v = 0;
-  for (const s of a._settlements ?? []) for (const k in s.tradeWith) if (w.sById.get(+k)?.faction === b.id) v += s.tradeWith[k];
-  return v;
-}
 
 function cultureSim(a: Faction, b: Faction) {
   const ca = a.culture, cb = b.culture;
@@ -404,6 +399,22 @@ function diplomacy(w: World) {
   const live = w.factions.filter(alive);
   const r = w.rng;
   const realm = w.playerRealm(); // the player decides war, peace and alliances for this realm
+  // every realm's trade with each other realm, summed once: the same links added in the same order as
+  // summing a's towns' links to b's towns one pair at a time (nothing below changes a town's trade or its realm; a union ends the pass)
+  const tradeOf = new Map<number, Map<number, number>>();
+  for (const a of live) {
+    const m = new Map<number, number>();
+    for (const s of a._settlements ?? []) for (const k in s.tradeWith) {
+      const fb = w.sById.get(+k)?.faction;
+      if (fb !== undefined) m.set(fb, (m.get(fb) ?? 0) + s.tradeWith[k]);
+    }
+    tradeOf.set(a.id, m);
+  }
+  // a realm's land hunger and strength, worked out once: nothing below changes a town's people, hunger or land,
+  // or an army's size or side (a war declared or a peace made changes relations, and armies' orders only)
+  const hungerOf = new Map<number, number>(), militaryOf = new Map<number, number>();
+  const hungerFor = (f: Faction) => { let v = hungerOf.get(f.id); if (v === undefined) hungerOf.set(f.id, v = landHunger(w, f)); return v; };
+  const militaryFor = (f: Faction) => { let v = militaryOf.get(f.id); if (v === undefined) militaryOf.set(f.id, v = factionMilitary(w, f)); return v; };
   for (const a of live) {
     for (const b of live) {
       if (a === b) continue;
@@ -413,14 +424,14 @@ function diplomacy(w: World) {
       const capA = w.sById.get(a.capital), capB = w.sById.get(b.capital);
       const d = capA && capB ? Math.hypot(capA.x - capB.x, capA.y - capB.y) : 999;
       if (border === 0 && d > 70 && rel.state === 'peace' && Math.abs(rel.opinion) < 5) continue; // no meaningful contact
-      const trade = tradeBetween(w, a, b);
+      const trade = tradeOf.get(a.id)?.get(b.id) ?? 0;
       const relA = w.religions.find((x) => x.id === a.religion);
       let relig = 0;
       if (a.religion >= 0 && a.religion === b.religion) relig = 15;
       else if (a.religion >= 0 && b.religion >= 0) relig = -3 - (relA?.tenets.zeal ?? 0.5) * 14;
       const near = border > 0 || d < 40;
-      const hunger = near ? landHunger(w, a) * 30 : 0;
-      const mA0 = factionMilitary(w, a), mB0 = factionMilitary(w, b) + 1;
+      const hunger = near ? hungerFor(a) * 30 : 0;
+      const mA0 = militaryFor(a), mB0 = militaryFor(b) + 1;
       const opportunism = near && rulerAgg(w, a) > 0.55 && mA0 > mB0 * 1.4 ? (rulerAgg(w, a) - 0.4) * 30 : 0;
       const xeno = (1 - a.culture.openness) * 14;
       const target =
@@ -433,7 +444,7 @@ function diplomacy(w: World) {
       const rulerA = w.cById.get(a.ruler);
       if (!rulerA) continue;
       // border incidents
-      if (border > 0 && rel.state !== 'war' && r.chance(Math.min(0.2, border * 0.004 * (0.3 + rulerA.traits.agg) * (1.3 - cultureSim(a, b)) * (1 + landHunger(w, a)) * warlike(w.settings)))) {
+      if (border > 0 && rel.state !== 'war' && r.chance(Math.min(0.2, border * 0.004 * (0.3 + rulerA.traits.agg) * (1.3 - cultureSim(a, b)) * (1 + hungerFor(a)) * warlike(w.settings)))) {
         rel.incidents += 1;
         const rb = ensureRelation(w, b, a);
         rb.incidents += 1;
@@ -444,7 +455,7 @@ function diplomacy(w: World) {
       if (rel.state === 'peace') {
         // war?
         if (rel.opinion < -20) {
-          const mA = factionMilitary(w, a), mB = factionMilitary(w, b) + 1;
+          const mA = militaryFor(a), mB = militaryFor(b) + 1;
           const ratio = mA / mB;
           const zeal = relig < 0 ? 1 + (relA?.tenets.zeal ?? 0) - (relA?.tenets.pacifism ?? 0) : 1;
           const hunger = (a._settlements ?? []).some((s) => s.famine > 0.2) ? 1.6 : 1;

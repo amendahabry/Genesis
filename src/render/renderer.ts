@@ -475,6 +475,24 @@ export class Renderer {
     this.ctx.drawImage(L.c, left, top, L.w, L.h);
   }
 
+  // an emblem is an SVG picture: drawing one scaled makes the browser rasterize it again each time, so each is
+  // drawn once into a bitmap at the size it is shown (whole device pixels) and that bitmap is reused
+  private emblemSprites = new WeakMap<HTMLImageElement, { px: number; c: HTMLCanvasElement }>();
+  private emblemSprite(img: HTMLImageElement, ew: number): HTMLCanvasElement | null {
+    if (!img.complete || !img.naturalWidth) return null;
+    const px = Math.max(1, Math.round(ew * this.dpr));
+    let s = this.emblemSprites.get(img);
+    if (!s || s.px !== px) {
+      const c = s?.c ?? document.createElement('canvas');
+      c.width = px; c.height = Math.round(px * 1.2);
+      const g = c.getContext('2d')!;
+      g.clearRect(0, 0, c.width, c.height);
+      g.drawImage(img, 0, 0, c.width, c.height);
+      this.emblemSprites.set(img, s = { px, c });
+    }
+    return s.c;
+  }
+
   /** One pass over everyone: smooth positions of those in view, and find the merchants on the road. */
   protected prepareCitizens(inView: (x: number, y: number, m?: number) => boolean, dt: number): Citizen[] {
     const k = 1 - Math.exp(-dt * 7);
@@ -736,7 +754,8 @@ export class Renderer {
         // the realm's arms over its capital
         const img = emblemImage(w, f);
         const ew = clamp(z * 2.6, 13, 22);
-        if (img.complete && img.naturalWidth) ctx.drawImage(img, p.x - ew / 2, p.y - R - 2 - ew * 1.2, ew, ew * 1.2);
+        const spr = this.emblemSprite(img, ew);
+        if (spr) ctx.drawImage(spr, p.x - ew / 2, p.y - R - 2 - ew * 1.2, ew, ew * 1.2);
       }
       const fs = Math.round(clamp(9 + Math.sqrt(pop) * 0.35 + (z >= 10 ? 2 : 0), 10, 16));
       const ly = p.y + R + (z >= 4.5 ? R * 0.9 + 4 : 3);

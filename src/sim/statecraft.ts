@@ -22,7 +22,19 @@ import { rulerTick } from './ruler';
 
 const alive = (f: Faction) => !f.dead;
 const fullName = (c: { name: string; surname: string }) => `${c.name} ${c.surname}`;
-const adultsOf = (w: World, f: Faction) => w.citizens.filter((c) => c.faction === f.id && c.prof !== 'child' && c.home >= 0 && c.migration === undefined);
+const isAdultAtHome = (c: Citizen) => c.prof !== 'child' && c.home >= 0 && c.migration === undefined;
+const adultsOf = (w: World, f: Faction) => w.citizens.filter((c) => c.faction === f.id && isAdultAtHome(c));
+/** `adultsOf` for every realm at once, in one pass: each list holds the same people in the same order. */
+function adultsByRealm(w: World) {
+  const m = new Map<number, Citizen[]>();
+  for (const c of w.citizens) {
+    if (!isAdultAtHome(c)) continue;
+    let a = m.get(c.faction);
+    if (!a) m.set(c.faction, a = []);
+    a.push(c);
+  }
+  return m;
+}
 
 // ─── laws ───────────────────────────────────────────────────────────────────
 export const LAW_TEXT: Record<SuccessionLaw, string> = {
@@ -334,12 +346,12 @@ export function loyalStrength(w: World, f: Faction) {
   return s;
 }
 
-function seedPlots(w: World, f: Faction) {
+function seedPlots(w: World, f: Faction, adultsBy: () => Map<number, Citizen[]>) {
   const ruler = w.cById.get(f.ruler);
   if (!ruler || w.ext.plots.some((p) => p.faction === f.id)) return;
   const support = regimeSupport(f);
   if (support > 0.6) return; // a content realm breeds no conspiracies
-  const adults = adultsOf(w, f);
+  const adults = adultsBy().get(f.id) ?? [];
   let lead: Citizen | undefined, ls = 0;
   for (const c of adults) {
     if (c.id === f.ruler || c.jailUntil > w.tick || w.ageOf(c) < 20) continue;
@@ -774,7 +786,10 @@ export function statecraftTick(w: World) {
   const t = w.tick;
   if (t % 30 === 7) {
     // seasonal: conspiracies and spies
-    for (const f of w.factions) if (alive(f) && f.blocs?.length) seedPlots(w, f);
+    // the realms' adults, gathered once when first needed (seeding a plot changes no one's realm, work or home)
+    let by: Map<number, Citizen[]> | undefined;
+    const adultsBy = () => (by ??= adultsByRealm(w));
+    for (const f of w.factions) if (alive(f) && f.blocs?.length) seedPlots(w, f, adultsBy);
     w.ext.plots = w.ext.plots.filter((p) => advancePlot(w, p));
     espionage(w);
   }

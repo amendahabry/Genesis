@@ -148,20 +148,24 @@ export function recomputeTerritory(w: World, resize = true) {
     for (let k = 0; k < tiles.length; k++) D[k] = Math.hypot((tiles[k] % T.W) + 0.5 - s.x, ((tiles[k] / T.W) | 0) + 0.5 - s.y);
     s._tileD = D;
   }
-  // border contacts between factions (used for diplomacy friction)
+  // border contacts between factions (used for diplomacy friction): each tile against its east, then its south
+  // neighbour, in map order (no allocation per tile: this runs over the whole map)
   const borders = new Map<string, number>();
+  const facOf = new Map<number, number>();
+  for (const s of w.settlements) facOf.set(s.id, s.faction);
+  const edge = (a: number, b: number) => {
+    if (b < 0 || b === a) return;
+    const fa = facOf.get(a)!, fb = facOf.get(b)!;
+    if (fa === fb) return;
+    const key = fa < fb ? `${fa}-${fb}` : `${fb}-${fa}`;
+    borders.set(key, (borders.get(key) ?? 0) + 1);
+  };
   for (let y = 0; y < T.H - 1; y++) for (let x = 0; x < T.W - 1; x++) {
     const i = T.idx(x, y);
     const a = T.owner[i];
     if (a < 0) continue;
-    for (const j of [i + 1, i + T.W]) {
-      const b = T.owner[j];
-      if (b < 0 || b === a) continue;
-      const fa = w.sById.get(a)!.faction, fb = w.sById.get(b)!.faction;
-      if (fa === fb) continue;
-      const key = fa < fb ? `${fa}-${fb}` : `${fb}-${fa}`;
-      borders.set(key, (borders.get(key) ?? 0) + 1);
-    }
+    edge(a, T.owner[i + 1]);
+    edge(a, T.owner[i + T.W]);
   }
   w.borders = borders;
   // rebuild work-tile occupancy

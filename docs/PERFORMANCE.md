@@ -128,20 +128,47 @@ Found with the browser's own trace (`--trace`), per-part timers and counts of wh
   share of a frame follows the drawing's CPU time, which fell. Every other view of that world advances faster
   (1.2–3 → 4.2–5.1 days a second).
 
+## Fixed in the second round: the long simulation steps and the far view
+
+- **The simulation's longest single steps.** 400 days of the 25,000-person world, headless, each day's last step
+  timed and broken down:
+  - The worst came every 30 days (plots and spies, up to 98 ms): the plot step listed every realm's adults by
+    going through all 25,000 citizens once per realm. They are now gathered in one pass, each realm's list holding
+    the same people in the same order.
+  - Diplomacy (every 10 days, up to 58 ms) recomputed, for every pair of realms in contact, the trade between them
+    (walking one realm's towns and trade links), its land hunger and both realms' strength. These are now worked
+    out once per pass; nothing in the pass changes them.
+  - The territory recompute (up to 71 ms) made a small array for every tile of the map; now it makes none.
+  - The worst end of a day: 98 → 52 ms. What remains at the top is the season's bookkeeping and the yearly census
+    of power blocs (17 to 27 ms, already one pass); a one-off 60 to 90 ms start of a day on day 71 of that world is
+    the JavaScript engine recompiling (it happens once).
+  - **The results are identical:** the determinism hashes are unchanged, and the 25,000-person world run 400 days
+    with the old code and with the new ends in the same state (the same hash, the same 277 wars).
+- **The far view of the land.** At the world view the land cost 24 of the GPU's 30 ms a frame, yet switching off
+  its shader's layers saved little: the cost was the triangles' size. About 470,000 triangles for some 240,000
+  pixels, and a GPU shades in blocks of 2×2 pixels per triangle, so the land's shader ran several times for
+  each pixel. Chunks seen from afar now use a vertex every two tiles: the 25,000-person world view's GPU time
+  29.8 → 17.5 ms, the picture unchanged (average difference 0.5 of 255, 1.0 for the 2,500-person world).
+- **The realms' arms over their capitals.** With the GPU's share halved, the world view's frame was still about
+  33 ms: the scripts' 10 ms of drawing now followed the GPU's 17 rather than hiding behind it. A profile put the
+  largest part in drawing the arms: each is an SVG picture, and drawing one scaled makes the browser rasterize it
+  again, every frame, for every capital. Each is now drawn once into a bitmap at the size it is shown and reused
+  (the screenshots match). The 25,000-person world view, paused: 28 → 51.5 fps (scripts' drawing 10.4 → 6.9 ms);
+  running: 22 → 32 fps, 2.7 → 4.2 days a second.
+
 ## Open issues (measured, not solved)
 
-- **Single simulation steps of up to about 90 to 140 ms** with 25,000 people (some politics days: statecraft,
-  diplomacy, campaigns). No frame budget can split one step; they set the 1% lows of the largest worlds while
-  running (9 to 14 fps). Splitting them would change the simulation's order of work, which must stay exactly as
-  it is for saved worlds and replays to stay true.
-- **The world view of the largest worlds is limited by the GPU:** 30 ms a frame for 25,000 people (towns, the land
-  and its shadows: about 1.5 million triangles a frame, at the floor resolution).
-- **Dynamic resolution stops at its floor.** On this GPU it sits at its floor in most views from Medium up. Lower
-  floors would buy frame rate at the cost of sharpness.
-- **Cinematic is for pictures, not play, on integrated graphics:** 3 to 14 fps.
-- **The CPU and the GPU take turns.** In a trace, each frame waits for the GPU to finish the last before its
-  scripts run; on an integrated GPU the two also share one power budget (the 3D drawing's GPU time rose from about
-  18 to 27–37 ms while the simulation ran flat out). A frame lasts about the sum of the two, not the larger.
+- **The yearly census of power blocs** (17 to 27 ms, once every 120 days) and **the season's bookkeeping** (up to
+  about 50 ms, every 30 days) still land in one frame with 25,000 people. They are single passes whose results
+  depend on everyone being counted at the same moment, so they cannot be split across frames without changing
+  the simulation.
+- **Dynamic resolution's floor.** On this GPU most views from Medium up still settle at or near the floor.
+  Lowering it would buy frame rate with a blurrier picture; it is a choice of look, left as it is.
+- **Cinematic is for pictures, not play, on integrated graphics.** It renders at full resolution with every effect
+  by design (screenshots and photo mode); the presets below it are for playing.
+- **The CPU and the GPU take turns.** Each frame waits for the GPU to finish the last before its scripts run, and
+  on an integrated GPU the two share one power budget; a frame lasts about the sum of the two.
+- **4K at 60 fps** is not reached on this machine by any preset.
 
 ## Tables
 
