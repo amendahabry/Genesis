@@ -1,0 +1,46 @@
+Aurelia: years 1 to 26
+Aurelia · world code G1.Aurelia.fbvsh.176x110.7.0.100.100.100.100.0.0.100 · 14 scenes · 03:36
+
+[00:00] Aurelia (Spring, Year 1)
+Spring of year 1. 167 people lived in 7 settlements, under 7 peoples.
+
+[00:07] The beginning (Spring, Year 1)
+Year 1, spring. The world of Aurelia awakens. 7 peoples take their first steps.
+
+[00:14] Famine · Kristiapur (Winter, Year 1)
+Year 1, winter. Chief of the Zeiic Loio Modoor died at 16: starvation. Kroia Khiboor becomes Chieftess of the Zei Tribe, succeeding Loio (acclaimed as the strongest). The realm then counted 25 people.
+
+[00:29] Conversion · Nyoukethal (Spring, Year 3)
+Spring of year 3. The Younyei Tribe adopted the Way of Krouyaquos as its faith. Hunes Keiyeus of Nyoukethal proclaimed the Light of Nyezheiuun, after living through the famine in Nyoukethal. The realm then counted 30 people.
+
+[00:45] Settlement (Winter, Year 3)
+Year 3, winter. Yaundnaen Dauphuyeor leads 10 settlers out of Dukdaepolis (ambition) to seek new land. The realm then counted 25 people.
+
+[00:55] Power · Miphi Commune (Summer, Year 6)
+Year 6, summer. The Miphi Tribe became a republic: merchants and commoners demanded a say. Succession: the citizens vote. The Miphi Tribe proclaims itself the Miphi Commune. The Miphi Commune held an election: Phaskiia Lapaa won with 53% of the vote, ahead of Skashaea Grisapoueth (27%). The sitting Elder was voted out. Earlier, in the spring of year 3: Famine grips Phisador. The granaries are empty. The Miphi Commune then counted 30 people.
+
+[01:19] Fortunes · Phuyae League (Summer, Year 7)
+Year 7, summer. Hard times in the Phuyae League: output per person fell 18% in a year. The Phuyae League then counted 31 people.
+
+[01:31] Power · Skiagrad (Summer, Year 8)
+Year 8, summer. The Khaitsa Tribe became a republic: merchants and commoners demanded a say. Succession: the citizens vote. The Khaitsa Tribe proclaims itself the Khaitsa Commune. The Khaitsa Commune held an election: Skiazy Zhyzhaia won with 64% of the vote, ahead of Trytryo Graekkraen (36%). The sitting Elder was voted out. Earlier, in the spring of year 5: Famine grips Skiagrad. The granaries are empty. The realm then counted 18 people.
+
+[01:55] Election · Phuyae League (Summer, Year 9)
+Summer of year 9. The Phuyae League held an election: Yaundnaen Dauphuyeor won with 39% of the vote, ahead of Druound Rauthpheor (39%). The sitting Elder was voted out. Earlier, in the spring of year 4: Famine grips Dukdaepolis. The granaries are empty. Earlier, in the winter of year 4: Famine grips Tsaeis. The granaries are empty. The Phuyae League then counted 35 people.
+
+[02:19] A new town · Moupolis (Spring, Year 14)
+Spring of year 14. Stauel Rauthpheor founded Moupolis, birthplace of the Tsezhe Tribe. Stauel Rauthpheor fulfilled a lifelong dream: to rule.
+
+[02:29] War is declared · Zei Chiefdom (Summer, Year 17)
+Summer of year 17. Kroia Haikhyeth of the Zei Chiefdom resolved to press the claim of Skaiiaus Haikhyeth to the throne of the Zhay Tribe. The Zei Chiefdom declared war on the Zhay Tribe (to press the claim of Skaiiaus Haikhyeth). The Zei Chiefdom then counted 24 people.
+
+[02:49] Battle · Yugrad (Summer, Year 18)
+Summer of year 18. Battle of Yugrad: the Zeiic routed the defenders (0 dead vs 0) and plundered 14 coins. The realm then counted 24 people.
+
+[03:01] Power · Haunwy League (Summer, Year 23)
+Year 23, summer. The Haunwy Tribe became a republic: in hard times, merchants and commoners demanded a say. Succession: the citizens vote. The Haunwy Tribe proclaims itself the Haunwy League. The Haunwy League held an election: Yaundnaen Dauphuyeor won with 61% of the vote, ahead of Huegoui Reltoan (27%). The sitting Elder was voted out after hard times. Earlier, in the summer of year 23: Hard times in the Haunwy Tribe: output per person fell 28% in a year. The Haunwy League then counted 74 people.
+
+[03:25] Aurelia, year 26 (Summer, Year 26)
+Summer of year 26. 206 people lived in 10 settlements, under 9 peoples. In 25 years their number had grown from 167 to 206.
+
+Every line above was recorded by the simulation; dates and titles are added for reading.
