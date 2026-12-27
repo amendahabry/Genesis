@@ -94,7 +94,8 @@ All numbers below were measured on this machine (Windows 11, Node via `tsx`, Edg
 | 819c4b1 | The Embodied World 10: one reference settlement, a town alive |
 | f80d8a8 | The Embodied World 11: slow answers, busy voices and a reset graphics chip |
 | 5f10948 | The Embodied World 12: the whole of it tested together, and a day recorded |
-| (this commit) | The Embodied World: no one stands in the river |
+| `7818582` | The Embodied World: no one stands in the river |
+| (this commit) | The Embodied World: people stand on the ground as drawn, not above it on steep banks |
 
 ## Features by area
 

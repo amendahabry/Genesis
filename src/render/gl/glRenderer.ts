@@ -24,6 +24,7 @@ import { Forest } from './trees';
 import { Towns } from './towns';
 import { Life } from './life';
 import { Sky, patchCloudShadows } from './sky';
+import { drawnHeight } from './ground';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
@@ -275,6 +276,7 @@ export class GlRenderer extends Renderer {
     this.scene.add(this.towns.group);
     this.life = new Life(w, this.el, this.uniforms, this.gfx.shadows);
     this.scene.add(this.life.group);
+    this.life.ground = (x, z) => this.groundAt(x, z);
     this.props = new Props(this.gfx.shadows);
     this.scene.add(this.props.group);
     this.life.nearMax = this.gfx.figures;
@@ -428,6 +430,12 @@ export class GlRenderer extends Renderer {
     const G = this.elevGrid;
     const a = G[j * GW + i], b = G[j * GW + i + 1], c = G[(j + 1) * GW + i], d = G[(j + 1) * GW + i + 1];
     return Math.max(0, (a * (1 - tx) + b * tx) * (1 - ty) + (c * (1 - tx) + d * tx) * ty);
+  }
+
+  /** The height of the ground as drawn at a point: the terrain mesh's own triangles, at the resolution shown there. */
+  groundAt(x: number, z: number): number {
+    const r = this.terrainMesh.shownAt(x, z);
+    return r >= 1 ? drawnHeight((a, b) => this.el.at(a, b), r, x, z) : this.el.at(x, z);
   }
 
   /** The land is drawn in 3D: the painted image only feeds the minimap, a pixel or two per tile. */
@@ -927,7 +935,7 @@ export class GlRenderer extends Renderer {
     const P = this.presence3d.poses(this.w, s, this.hour), plan = this.presence3d.plan!;
     this.posesNow = P;
     // what the gatherings bring: a grave, a fire
-    this.props.update(propsAt(this.presence3d.day!, this.hour).map((p) => { const x = plan.cx + p.x / CELLS, z = plan.cy + p.y / CELLS; return { k: p.k, key: p.key, x, z, y: this.el.at(x, z) }; }), performance.now() / 1000);
+    this.props.update(propsAt(this.presence3d.day!, this.hour).map((p) => { const x = plan.cx + p.x / CELLS, z = plan.cy + p.y / CELLS; return { k: p.k, key: p.key, x, z, y: this.groundAt(x, z) }; }), performance.now() / 1000);
     this.props.glow(this.camera.position, this.sky.light.night, performance.now() / 1000);
     const on = new Set(this.onScreen.map((c) => c.id)), extra: Citizen[] = [];
     for (const p of P.values()) {

@@ -1452,7 +1452,9 @@ That says the words can be made out, and no more.
 - The session with the real model: its talk, its speed and its load beside the game and the voices.
 - By the rules alone a day has about one talk, and gatherings are small: the one recorded has two people.
 - The hour of the day is not kept in a save. A loaded game begins that day again from its morning; the day is the same.
-- On a steep bank people stand a little above the ground drawn, and the speech bubble there sits off to one side.
+- On a steep bank the speech bubble sits off to one side. (People also stood a little above or below the ground there,
+  up to 0.9 m where the land is drawn coarsely: their feet were set on the land's smooth curve, and the land is drawn
+  as flat triangles between points of it. Those seen close now stand on the triangles, `src/render/gl/ground.ts`.)
 - The figures are plain up close: stiff cloth, simple hands, and people talking stand much alike.
 
 ### Verification

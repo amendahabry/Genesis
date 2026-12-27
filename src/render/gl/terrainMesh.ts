@@ -173,6 +173,9 @@ export class TerrainMesh {
     }
   }
 
+  /** The resolution the ground is drawn at just now at a point (vertices a tile; 0 off the map). */
+  shownAt(x: number, z: number) { return !(x >= 0 && z >= 0 && x < this.el.W && z < this.el.H) ? 0 : this.chunks[Math.floor(z / CHUNK) * Math.ceil(this.el.W / CHUNK) + Math.floor(x / CHUNK)].shown; }
+
   dispose() {
     for (const c of this.chunks) for (const m of c.meshes.values()) m.geometry.dispose();
   }

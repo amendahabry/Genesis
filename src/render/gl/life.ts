@@ -345,13 +345,16 @@ varying float vSeed;`)
     return new Set(out.slice(0, this.nearMax).map((o) => o.id));
   }
 
-  /** The height a figure stands at: the ground, or the water's surface (a fisher in a boat). */
-  private stand(x: number, y: number) {
+  /** The ground as drawn, for those seen close (set by the renderer; the land's own height until then). */
+  ground: (x: number, z: number) => number = (x, z) => this.el.at(x, z);
+
+  /** The height a figure stands at: the ground (`close`: as drawn, under their feet), or the water's surface (a fisher in a boat). */
+  private stand(x: number, y: number, close = false) {
     const g = this.el.at(x, y);
     const T = this.w.T, i = Math.floor(y) * T.W + Math.floor(x);
     const lake = i >= 0 && i < T.N ? this.el.lakeLevel[i] : NaN;
     const water = Number.isNaN(lake) ? 0 : lake;
-    return g < water ? { y: water, wet: true } : { y: g, wet: false };
+    return g < water ? { y: water, wet: true } : { y: close ? this.ground(x, y) : g, wet: false };
   }
 
   /** The way a figure faces: the way it last moved, else a fixed direction of its own. */
@@ -387,7 +390,7 @@ varying float vSeed;`)
         const P = this.posed.get(c.id);
         if (P?.inside) continue; // indoors: unseen, as in the town view
         const x = P ? P.x : c._rx ?? c.x, y = P ? P.z : c._ry ?? c.y;
-        const st = this.stand(x, y);
+        const st = this.stand(x, y, close.has(c.id));
         const met = this.faceTo?.id === c.id ? this.faceTo : null;
         const a = met ? Math.atan2(-(met.y - y), met.x - x) : P ? P.face : this.face(c.id, c.x - x, c.y - y);
         this.where.set(c.id, [x, st.y, y]); this.facing.set(c.id, a);
