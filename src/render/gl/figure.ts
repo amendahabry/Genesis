@@ -1,5 +1,5 @@
 // ─── The Embodied World: a person's body ────────────────────────────────────────
-// One person, built from how they look (src/sim/appearance.ts) as one skinned mesh: a skeleton of 20 bones, and
+// One person, built from how they look (src/sim/appearance.ts) as one skinned mesh: a skeleton of 21 bones, and
 // every part of them merged into a single geometry with vertex colours (one draw call a person). The style is our
 // own: smooth, softly lit folk figures with readable faces at street distance, not boxes and not a photo. Nothing
 // here comes from a downloaded model.
@@ -22,8 +22,8 @@ import type { Appearance, Tool } from '../../sim/appearance';
 import type { Act } from '../../sim/presence';
 
 // ─── bones ─────────────────────────────────────────────────────────────────────
-export const B = { root: 0, hips: 1, spine: 2, chest: 3, neck: 4, head: 5, jaw: 6, lUp: 7, lFore: 8, lHand: 9, rUp: 10, rFore: 11, rHand: 12, lThigh: 13, lShin: 14, lFoot: 15, rThigh: 16, rShin: 17, rFoot: 18, cloak: 19 } as const;
-const PARENT = [-1, 0, 1, 2, 3, 4, 5, 3, 7, 8, 3, 10, 11, 1, 13, 14, 1, 16, 17, 3];
+export const B = { root: 0, hips: 1, spine: 2, chest: 3, neck: 4, head: 5, jaw: 6, lUp: 7, lFore: 8, lHand: 9, rUp: 10, rFore: 11, rHand: 12, lThigh: 13, lShin: 14, lFoot: 15, rThigh: 16, rShin: 17, rFoot: 18, cloak: 19, tool: 20 } as const;
+const PARENT = [-1, 0, 1, 2, 3, 4, 5, 3, 7, 8, 3, 10, 11, 1, 13, 14, 1, 16, 17, 3, 12];
 
 /** Where the body's joints are, for a person (metres, standing, facing +z). */
 interface Dims {
@@ -298,6 +298,7 @@ export function buildFigure(a: Appearance): Figure {
     [-d.hipX, d.hipY, -hh * 0.03], [-d.hipX * 0.95, d.kneeY, -hh * 0.01], [-d.hipX * 0.9, d.ankleY + 0.04, -hh * 0.03],
     [d.hipX, d.hipY, -hh * 0.03], [d.hipX * 0.95, d.kneeY, -hh * 0.01], [d.hipX * 0.9, d.ankleY + 0.04, -hh * 0.03],
     [0, d.chestY, -hh * 0.1],
+    gripOf(d),
   ];
   at.forEach((p, i) => { const bn = new THREE.Bone(); const q = PARENT[i] >= 0 ? at[PARENT[i]] : [0, 0, 0]; bn.position.set(p[0] - q[0], p[1] - q[1], p[2] - q[2]); bones.push(bn); if (PARENT[i] >= 0) bones[PARENT[i]].add(bn); });
   const mesh = new THREE.SkinnedMesh(b.geometry(), material());
@@ -381,11 +382,14 @@ function addHeadwear(b: Build, a: Appearance, d: Dims, headC: V3, hw: number, hd
 }
 const mixLight = (h: string) => { const c = new THREE.Color(h); c.lerp(new THREE.Color('#d8ccb0'), 0.35); return '#' + c.getHexString(); };
 
-/** The tool of their trade, in the right hand (two-handed tools reach the left). */
+/** Where the right hand holds a tool, the arm hanging. */
+const gripOf = (d: Dims): V3 => [d.shoulderX + d.limbR * 0.6, d.shoulderY - d.upper - d.fore - d.hand * 0.35, d.hh * 0.05];
+
+/** The tool of their trade, in the right hand, on a bone of its own (so it can be pointed, or laid by). */
 function addTool(b: Build, tool: Tool, d: Dims) {
   if (tool === 'none') return;
-  const hand: V3 = [d.shoulderX + d.limbR * 0.6, d.shoulderY - d.upper - d.fore - d.hand * 0.35, d.hh * 0.05];
-  const wood = '#7a5a3a', iron = '#7d848c', grip = fixed(B.rHand);
+  const hand = gripOf(d);
+  const wood = '#7a5a3a', iron = '#7d848c', grip = fixed(B.tool);
   const pole = (len: number, r: number, down: number) => limb([hand[0], hand[1] - down, hand[2]], [hand[0], hand[1] - down + len, hand[2]], r, r);
   switch (tool) {
     case 'hoe': b.add(pole(1.35, 0.015, 0.35), wood, grip); b.add(new THREE.BoxGeometry(0.03, 0.04, 0.2).translate(hand[0], hand[1] + 0.98, hand[2] + 0.09), iron, grip); break;
@@ -405,6 +409,7 @@ function addTool(b: Build, tool: Tool, d: Dims) {
 // ─── moving ────────────────────────────────────────────────────────────────────
 /** What the body is doing this frame. `speaking`: their line is being said; `facing`: radians about y. */
 export interface Motion {
+  own?: boolean; // at something of their own, not their trade: the trade's tool is laid by
   act: Act; t: number; speaking?: boolean; look?: 'up' | 'down'; seated?: 'stool' | 'ground';
   /** Metres walked since the last frame, when the figure is placed in a world not measured in metres. */
   moved?: number;
@@ -412,12 +417,23 @@ export interface Motion {
    *  pause to think (a hand to the chin). Each lasts a moment and fades. */
   react?: 'nod' | 'shake' | 'think'; reactT?: number;
 }
-const TWO_HANDS = new Set<Tool>(['hoe', 'axe', 'pick']);
+/** Tools worn on the back or shoulder, not held: these stay where they are. */
+const WORN = new Set<Tool>(['net', 'bow', 'shield', 'none']);
+
+/** Whether the tool of their trade is in hand: at their work, on their way and standing about; laid by to eat, sit, pray or talk. */
+export function inHand(tool: Tool, act: Act, own = false) {
+  if (WORN.has(tool)) return true;
+  if (act === 'walk' || act === 'stand') return true;
+  if (act === 'work') return !own;
+  return act === 'talk' && (tool === 'staff' || tool === 'spear'); // leant on, upright
+}
 
 /** Pose the skeleton for this frame. Call after moving `fig.root` to where they are now. */
 export function animate(fig: Figure, m: Motion) {
   const { bones: K, d, a } = fig, t = m.t, id = a.id;
   for (const bn of K) bn.rotation.set(0, 0, 0);
+  const held = inHand(a.tool, m.act, m.own);
+  K[B.tool].scale.setScalar(held ? 1 : 1e-4);
   K[B.root].position.set(0, 0, 0);
   const old = a.stoop, sway = (f: number, ph = 0) => Math.sin(t * f + id * 1.7 + ph);
   // the stride: as far as they moved since last frame
@@ -445,7 +461,7 @@ export function animate(fig: Figure, m: Motion) {
       if (a.tool === 'staff' || a.tool === 'spear') { K[B.rUp].rotation.x = -0.35; K[B.rFore].rotation.x = -0.6; }
       break;
     }
-    case 'work': work(fig, t); break;
+    case 'work': if (m.own && !WORN.has(a.tool)) making(fig, t); else work(fig, t); break;
     case 'sit': case 'eat': case 'gaze': {
       // on a stool, or on the ground for those out under the sky
       const ground = m.seated === 'ground' || m.act === 'gaze';
@@ -484,7 +500,9 @@ export function animate(fig: Figure, m: Motion) {
     }
     case 'sleep': break;
   }
-  if (a.tool === 'staff' && m.act !== 'walk' && m.act !== 'work' && m.act !== 'talk' && m.act !== 'kneel') { K[B.rUp].rotation.x = -0.3; K[B.rFore].rotation.x = -0.55; }
+  if (a.tool === 'staff' && held && m.act !== 'walk' && m.act !== 'work' && m.act !== 'talk' && m.act !== 'kneel') { K[B.rUp].rotation.x = -0.3; K[B.rFore].rotation.x = -0.55; }
+  // a staff or spear stands upright whatever the arm does
+  if (held && (a.tool === 'staff' || a.tool === 'spear')) point(fig, 0);
 }
 
 /** Standing or sitting at rest: breathing, a slow shift of weight, a look about now and then. */
@@ -552,12 +570,17 @@ function work(fig: Figure, t: number) {
     case 'hoe': case 'pick': case 'axe': {
       const lift = a.tool === 'hoe' ? 1.6 : 2.2;
       K[B.spine].rotation.x += 0.35 + (1 - strike) * 0.25;
-      K[B.rUp].rotation.x = -0.4 - strike * lift; K[B.lUp].rotation.x = -0.35 - strike * lift * 0.9;
-      K[B.rUp].rotation.z = 0.25; K[B.lUp].rotation.z = -0.35;
-      K[B.rFore].rotation.x = -0.4 - strike * 0.3; K[B.lFore].rotation.x = -0.6 - strike * 0.2;
-      K[B.rHand].rotation.x = 1.2 - strike * 0.6;
+      K[B.rUp].rotation.x = -0.4 - strike * lift; 
+      K[B.rUp].rotation.z = -0.22;
+      K[B.rFore].rotation.x = -0.4 - strike * 0.3;
       K[B.lThigh].rotation.x = -0.25; K[B.lShin].rotation.x = 0.3; K[B.rThigh].rotation.x = 0.15;
       K[B.head].rotation.x = 0.3;
+      // the shaft swings from over the shoulder down to its mark: the ground for a hoe, waist height for a pick or an axe
+      const head = a.tool === 'hoe' ? 0.98 : a.tool === 'axe' ? 0.58 : 0.66;
+      const y = frame(K, B.rHand).elements[13], mark = a.tool === 'hoe' ? 0.03 : a.tool === 'axe' ? 0.75 : 0.4;
+      const down = Math.PI - Math.acos(Math.max(-0.95, Math.min(0.95, (y - mark) / head)));
+      point(fig, down + ((a.tool === 'hoe' ? 0.9 : 0.2) - down) * strike);
+      reach(fig, a.tool === 'hoe' ? -0.26 : 0.2); // the left hand on the shaft with the right
       break;
     }
     case 'hammer': {
@@ -585,8 +608,62 @@ function work(fig: Figure, t: number) {
       if (a.tool === 'spear' || a.tool === 'staff') { K[B.rUp].rotation.x = -0.3; K[B.rFore].rotation.x = -0.55; }
     }
   }
-  if (!TWO_HANDS.has(a.tool)) return;
 }
+
+/** At something of their own making, with their hands: both before them, turning and working a small thing. */
+function making(fig: Figure, t: number) {
+  const K = fig.bones, id = fig.a.id, s = (f: number, ph = 0) => Math.sin(t * f + id + ph);
+  K[B.spine].rotation.x += 0.12; K[B.neck].rotation.x = 0.2; K[B.head].rotation.x = 0.35 + s(0.6) * 0.04;
+  K[B.lUp].rotation.x = -0.45 + s(2.1) * 0.05; K[B.rUp].rotation.x = -0.5 + s(3.4) * 0.09;
+  K[B.lUp].rotation.z = 0.28; K[B.rUp].rotation.z = -0.28;
+  K[B.lFore].rotation.x = -1.15 + s(2.1, 1) * 0.06; K[B.rFore].rotation.x = -1.15 + s(3.4, 1) * 0.14;
+}
+
+/** A bone's place and turn in the body's space, from the pose as it is now. */
+function frame(K: THREE.Bone[], i: number): THREE.Matrix4 {
+  K[i].updateMatrix();
+  return PARENT[i] < 0 ? K[i].matrix.clone() : frame(K, PARENT[i]).multiply(K[i].matrix);
+}
+const turnOf = (m: THREE.Matrix4) => new THREE.Quaternion().setFromRotationMatrix(m);
+const X = new THREE.Vector3(1, 0, 0);
+
+/** Points the tool's shaft: 0 straight up, π/2 level before them, π straight down, whatever the arm does. */
+function point(fig: Figure, angle: number) {
+  const K = fig.bones;
+  K[B.tool].quaternion.copy(turnOf(frame(K, B.rHand)).invert().multiply(new THREE.Quaternion().setFromAxisAngle(X, angle)));
+}
+
+/** Bends the left arm so its palm is on the shaft, `along` metres up it from the right hand (as far as the arm goes). */
+function reach(fig: Figure, along: number) {
+  const K = fig.bones, d = fig.d;
+  const T = frame(K, B.tool), chest = frame(K, B.chest), from = K[B.lUp].position.clone().applyMatrix4(chest), q = turnOf(chest);
+  const a = K[B.lFore].position.clone(), b = K[B.lHand].position.clone().add(new THREE.Vector3(0, -d.hand * 0.35, d.hh * 0.06));
+  const A = a.length(), L = b.length(), way = new THREE.Vector3();
+  // out of the arm's length, the hand slides along the shaft towards the other, as one's does on the upswing
+  for (let k = 1; k > -0.6; k -= 0.05) if (way.set(0, along * k, 0).applyMatrix4(T).sub(from).length() < (A + L) * 0.99) break;
+  const D = Math.max(Math.abs(A - L) + 1e-3, Math.min((A + L) * 0.995, way.length()));
+  way.normalize();
+  // the elbow: off the straight way to the mark by the triangle's height, down and outward
+  const x = (A * A - L * L + D * D) / (2 * D), h = Math.sqrt(Math.max(0, A * A - x * x));
+  const out = new THREE.Vector3(-0.7, -0.7, -0.15); out.addScaledVector(way, -out.dot(way)).normalize();
+  const elbow = way.clone().multiplyScalar(x).addScaledVector(out, h), fore = way.clone().multiplyScalar(D).sub(elbow).normalize();
+  q.invert();
+  K[B.lUp].quaternion.setFromUnitVectors(a.normalize(), elbow.normalize().applyQuaternion(q));
+  K[B.lFore].quaternion.setFromUnitVectors(b.normalize(), fore.applyQuaternion(q).applyQuaternion(K[B.lUp].quaternion.clone().invert()));
+}
+
+/** For tests: how far the left palm is from the shaft's line, and the height of the tool's far end (metres). */
+export function gripCheck(fig: Figure, head: number) {
+  const K = fig.bones, T = frame(K, B.tool), o = new THREE.Vector3().setFromMatrixPosition(T), up = new THREE.Vector3(0, 1, 0).transformDirection(T);
+  const palm = new THREE.Vector3(0, -fig.d.hand * 0.35, fig.d.hh * 0.06).applyMatrix4(frame(K, B.lHand)).sub(o);
+  return { off: palm.addScaledVector(up, -palm.dot(up)).length(), end: o.y + up.y * head, shown: K[B.tool].scale.x > 0.5 };
+}
+
+/**
+ * Lets go of the material every figure shares, when the world they are drawn in goes: a renderer adds its own clouds'
+ * shadows to it, and added a second time by the next world's the shader no longer compiles and no one is drawn.
+ */
+export function dropFigureMaterial() { MAT?.dispose(); MAT = null; }
 
 /** Frees a figure's own buffers (the material is shared by every figure). */
 export function disposeFigure(fig: Figure) {

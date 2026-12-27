@@ -35,7 +35,7 @@ const UNDO_DEPTH = 4;
 import { ERAS, eraOf } from '../sim/tech';
 import { Renderer, type MapMode, factionColor, PROF_COLOR } from '../render/renderer';
 import { GlRenderer, hideGlCanvas } from '../render/gl/glRenderer';
-import { behind, eyes, watchTalk, faceToFace, headingOfFace, turnToward, forward, EYE_ZOOM, type Shot } from '../render/gl/observer';
+import { behind, clearHeading, eyes, watchTalk, faceToFace, headingOfFace, turnToward, forward, EYE_ZOOM, type Shot } from '../render/gl/observer';
 import { chooseEngine, loadGfx, saveGfx, PRESETS, type Gfx } from '../render/gl/quality';
 import { $, esc, toast } from './dom';
 import { graphicsDialog, PhotoMode, SkyClock, savePicture } from './graphics';
@@ -322,7 +322,8 @@ export class App {
         gl.headingTo = null;
         if (this.followView === 'behind') {
           // the camera comes round behind them slowly, as one walking after them would, not at each turn of their head
-          gl.heading = turnToward(gl.heading, want, 1 - Math.exp(-dt * 1.5));
+          const way = clearHeading({ x: px, y: py }, want, (x, y) => gl.village?.blocked(x, y) ?? false);
+          gl.heading = turnToward(gl.heading, way, 1 - Math.exp(-dt * 1.5));
           shot = behind({ x: px, y: py }, gl.heading); key = `behind:${c.id}`;
         } else {
           gl.heading = turnToward(gl.heading, want, 1 - Math.exp(-dt * 5));

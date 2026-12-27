@@ -174,7 +174,7 @@ try {
   await wait(200);
   check((await page.evaluate(() => window.genesis.town.view.zoom)) > z0, 'the wheel zooms in');
   await page.screenshot({ path: `${out}/t5-zoom.png` });
-  await page.click('#townview [data-tv="fit"]');
+  await page.evaluate(() => document.querySelector('#townview [data-tv="fit"]').click()); // found and clicked at once: the bar is drawn anew as the view changes
   const t0 = await page.evaluate(() => window.genesis.w.tick);
   await page.evaluate(() => window.genesis.setSpeed(3));
   const fps = await page.evaluate(() => new Promise((res) => { let n = 0; const t0 = performance.now(); const f = () => { n++; if (performance.now() - t0 < 4000) requestAnimationFrame(f); else res(n / ((performance.now() - t0) / 1000)); }; requestAnimationFrame(f); }));

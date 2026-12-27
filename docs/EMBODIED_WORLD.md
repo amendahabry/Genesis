@@ -8,7 +8,7 @@ The rules of the earlier stages hold. The simulation stays authoritative and det
 person is derived from what the simulation holds about them. Nothing here writes to the world, so saves, replays
 and the course of the world are unchanged. A model only proposes words, as before.
 
-Status: Phase 0 done. Phase 1 (physical presence) has its core and a first view; see §2. Phase 2 (character representation) has its characters, gallery and close-up drawing in the 3D town; see §3. Phase 3 (individual voices) has its engines compared, a voice for each person and a local voice server; see §4. Phase 4 (spatial conversations): talks happen between bodies in the 3D town and are heard from where the observer stands; see §5. Phase 5 (group gatherings): each kind of gathering arranged its own way, with its grave or fire; see §6. Phase 6 (the observer camera): turning, the street at a person's height, following from behind and through someone's eyes, watching a talk, glides; see §7.  Phase 7 (meeting the inhabitants): in the street, face to face; name, doing, family, troubles; no name known until given; see §8. Phase 8 (the physical environment and the day's atmosphere): one weather, the households' hours in their windows and smoke, a fire's light, and the sound of the place; see §9. Phase 9 (seamless observation): the world, a settlement and a life, watched in turn on one world, and the interface hidden entirely; see §10.  Phase 10 (one reference settlement): A Town Alive, its people met after their first year, their own talks walked to and heard, and no one in the river; see §11. Phase 11 (performance and reliability): slow answers, busy voices and a reset graphics chip handled, measured with a stand-in for the model; see §12.
+Status: Phase 0 done. Phase 1 (physical presence) has its core and a first view; see §2. Phase 2 (character representation) has its characters, gallery and close-up drawing in the 3D town; see §3. Phase 3 (individual voices) has its engines compared, a voice for each person and a local voice server; see §4. Phase 4 (spatial conversations): talks happen between bodies in the 3D town and are heard from where the observer stands; see §5. Phase 5 (group gatherings): each kind of gathering arranged its own way, with its grave or fire; see §6. Phase 6 (the observer camera): turning, the street at a person's height, following from behind and through someone's eyes, watching a talk, glides; see §7.  Phase 7 (meeting the inhabitants): in the street, face to face; name, doing, family, troubles; no name known until given; see §8. Phase 8 (the physical environment and the day's atmosphere): one weather, the households' hours in their windows and smoke, a fire's light, and the sound of the place; see §9. Phase 9 (seamless observation): the world, a settlement and a life, watched in turn on one world, and the interface hidden entirely; see §10.  Phase 10 (one reference settlement): A Town Alive, its people met after their first year, their own talks walked to and heard, and no one in the river; see §11. Phase 11 (performance and reliability): slow answers, busy voices and a reset graphics chip handled, measured with a stand-in for the model; see §12. Phase 12 (acceptance): the whole of it tested together and a day recorded, with a stand-in for the model; the session with the real model has not been run; see §13.
 
 ## 0. The foundation
 
@@ -1362,3 +1362,97 @@ Priority made no difference here. Four threads leave more room for speech to kee
 - Unit tests: 253/253.
 - Browser tests: 22 of 24 passed in one run. `observer-test.mjs` failed one check (a click on a figure) and passed on
   two reruns; the cause was not found. `town-test.mjs` still fails as in §10 ("Node is detached").
+
+## 13. Acceptance
+
+Everything together in one world, tested headless and recorded in the app. **All of it with the rules alone or with a
+stand-in for the language model** (it answers in the shape asked, with words of no meaning). The autonomous session with
+the real model that this phase asks for **has not been run**: it needs the GTX 1050, whose driver was lost under
+llama.cpp shortly before this machine crashed.
+
+### The tests (`tests/acceptance.test.ts`, `tests/figure.test.ts`)
+One town lives eight days unguided. Hour by hour, what is seen of it is held against what its people do:
+
+| What | Measured |
+|---|---|
+| Talks begun by themselves, lines said | 40, 140 |
+| Lines of a talk under way said by people standing together | 98 of 100 (99 within 12 m) |
+| Walks that ended where they were bound for | 187 of 187 |
+| Those at a gathering seen at it | 2 of 2 |
+| Same voice after eight days; same looks and voice after a save | all |
+| Saved on day 4 and gone on with; replayed from the first day by the record alone | the same world, nothing refused |
+
+A traveller's meeting on the fourth day is remembered. Only two attendances fell in these days, so gatherings rest
+mostly on `tests/gatherings.test.ts`. The rest of what was asked for is covered piece by piece:
+
+| Asked for | Where |
+|---|---|
+| Movement, choice of destination | `presence`, `reference`, `embodied-perf`, `acceptance` |
+| Starting a talk in person | `presence`, `acceptance` |
+| Gatherings attended | `gatherings`, `acceptance` |
+| Identity kept | `appearance`, `acceptance` |
+| Voice kept | `voice`, `acceptance` |
+| Voices failing | `embodied-perf`, `tools/voices-test.mjs`, `tools/acceptance-record.mjs` |
+| The observer's camera | `observer`, `tools/observer-test.mjs`, `tools/observation-test.mjs` |
+| Speaking with citizens | `meeting`, `tools/meeting-test.mjs` |
+| Saving and loading | `serialize`, `acceptance`, `tools/acceptance-record.mjs` |
+| Replay | `mind`, `mind-own`, `acceptance` |
+
+### The recorded day (`tools/acceptance-record.mjs`)
+`npx vite build && node tools/acceptance-record.mjs [outdir] [seed] [parts]` makes A Town Alive (seed 42), lets it live
+until a day holds a talk, a meal out of doors and someone at what draws them, and takes 17 pictures. Each is taken only
+after presence says that what it shows is happening. The sheet: `docs/images/embodied-day.jpg`.
+
+| Moment | What was seen |
+|---|---|
+| Waking | 26 of 26 asleep before dawn; the first out of the door at 07:10 |
+| Travelling, working | on the way to the fields at 08:08; 26 at work out of doors at 10:12 |
+| Two meet and talk | 48 m apart beforehand, 1.2 m apart as they talk; both lines heard, each in its own voice |
+| A gathering | two share the evening meal out of doors |
+| A personal interest | someone drawn to making, at the workshop at 19:54 |
+| A person followed | six hours of one farmer's day, from the field to the shrine |
+| Evening, night | sitting out at 20:42; 25 of 26 asleep by 21:43 |
+| The player speaks with someone | name, work, family, troubles; the meeting is remembered |
+| With the stand-in | two go to talk of their own accord; the voice server is stopped and the talk goes on |
+
+A save made and loaded in the app is the same save, with all 26 where they were at that hour.
+
+These are not wholly untouched footage. The clock is moved between moments and held for some pictures, days without all
+three things are passed over, and most close pictures use a camera placed for the recording. The Life view, the meeting
+and the night view are the game's own. They are still pictures; no film was made.
+
+### Found by looking, and fixed
+- **Hands and tools.** People at work swung the hoe with one hand, arms splayed, the blade never near the ground. The
+  shaft now comes down to its mark with both hands on it. The tool is laid by to eat, sit, pray, talk or make something
+  of their own; it used to stick out level before them. Staffs and spears stand upright.
+- **The sky.** Seen from the street it was the near-black the map lies on, at midday too. It is now the sky's own colour.
+- **The night** was too dark to make anything out down in the street: the picture brightens there as the eye would.
+- **A wall in the way.** Following someone on their own doorstep put the camera inside the house. It now turns, as little
+  as it must, to where the way is clear (`clearHeading` in `observer.ts`).
+
+- **No one there after a load.** Once a second world was opened in the same page (a save loaded, a new world made),
+  everyone near the camera was invisible: the figures' shared material was given its cloud shadows a second time and its
+  shader no longer compiled. three.js only logs that, so no test had seen it. The material now goes with its world, and
+  the recording fails on any shader error (257 before the fix, none after).
+
+### The voices
+**Nobody has listened to them: whether they sound natural is not known.** `tools/voice/check.py` has Whisper write down
+the speech kept from the recording: of 61 words in 5 lines by 4 voices, 3 were
+misheard, 2 of them a person's full name. No clip was silent or clipped.
+That says the words can be made out, and no more.
+
+### Limits
+- The session with the real model: its talk, its speed and its load beside the game and the voices.
+- By the rules alone a day has about one talk, and gatherings are small: the one recorded has two people.
+- The hour of the day is not kept in a save. A loaded game begins that day again from its morning; the day is the same.
+- At the water's edge two people talking can stand waist-deep in the sea (the stand-in's picture shows it).
+- On a steep bank people stand a little above the ground drawn, and the speech bubble there sits off to one side.
+- The figures are plain up close: stiff cloth, simple hands, and people talking stand much alike.
+
+### Verification
+- Unit tests: 257/257 (4 new: `acceptance`, two in `figure`, one in `observer`). Typecheck clean.
+- Browser tests: all 24 passed in one run. After the fix for loading, the 12 that draw people or load worlds were run
+  again: 11 passed, and `town-test.mjs` failed as in §10 to §12 ("Node is detached"). That was the test's own race (a
+  button drawn anew between being found and clicked), now fixed. Of three runs since, two passed and one failed another
+  check, clicking a worked field in that run's random world; its cause was not found.
+- `tools/acceptance-record.mjs` (port 4204): all passed.

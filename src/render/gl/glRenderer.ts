@@ -794,6 +794,10 @@ export class GlRenderer extends Renderer {
     const fog = this.scene.fog as THREE.Fog;
     const mist = this.sky.setHour(this.hour, this.sun, this.hemi, fog, this.scene.background as THREE.Color, this.scene, g.pbrTerrain);
     const light = this.sky.light;
+    // from the street one sees the sky itself, not the dark the map lies on: the haze at the horizon, bluer by day; and
+    // the eye grows used to the dark (from above, the night stays as dark as it was)
+    if (street > 0) (this.scene.background as THREE.Color).lerp(new THREE.Color(0.2, 0.42, 0.78).lerp(fog.color, 1 - 0.6 * light.day * (1 - light.dusk)), street);
+    this.gl.toneMappingExposure = 0.92 * (1 + 1.1 * light.night * smoothstep(Math.log(300), Math.log(STREET_ZOOM), Math.log(this.cam.zoom)));
     this.sun.castShadow = g.shadows && light.day > 0.05;
     this.sun.visible = light.day > 0.01;
     u.uNight.value = light.night;
@@ -929,7 +933,7 @@ export class GlRenderer extends Renderer {
     for (const p of P.values()) {
       // plan cells to tiles as the village builds them (village.ts); the grid's angle to the figures' (face = -angle)
       // a circle sits on the ground round its fire, a household round its meal: no stools carried out
-      L.posed.set(p.id, { x: plan.cx + p.x / CELLS, z: plan.cy + p.y / CELLS, face: -p.face, act: p.act, inside: !!p.inside, look: p.look, talking: p.talking, seated: p.form === 'circle' || p.form === 'meal' ? 'ground' : undefined });
+      L.posed.set(p.id, { x: plan.cx + p.x / CELLS, z: plan.cy + p.y / CELLS, face: -p.face, act: p.act, inside: !!p.inside, look: p.look, talking: p.talking, own: p.cause === 'pursue', seated: p.form === 'circle' || p.form === 'meal' ? 'ground' : undefined });
       if (!on.has(p.id)) { const c = this.w.cById.get(p.id); if (c) extra.push(c); }
     }
     return extra;

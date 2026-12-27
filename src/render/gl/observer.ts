@@ -45,6 +45,21 @@ export function behind(p: { x: number; y: number }, heading: number, back = 5.5,
   return { x: p.x - f.x * b, y: p.y - f.y * b, h: up, tx: p.x + f.x * a, ty: p.y + f.y * a, th: 0.5 };
 }
 
+/**
+ * The heading to follow someone at so that no wall stands between: `heading` itself if the way back from them is clear,
+ * else the nearest turned from it that is (someone on their doorstep has the house at their back). `blocked` says
+ * whether a point on the ground is built on; the first 0.6 m, where they stand, is not asked about.
+ */
+export function clearHeading(p: { x: number; y: number }, heading: number, blocked: (x: number, y: number) => boolean, back = 5.5): number {
+  for (const off of [0, 0.45, -0.45, 0.9, -0.9, 1.4, -1.4, 1.9, -1.9, 2.5, -2.5, Math.PI]) {
+    const f = forward(heading + off);
+    let clear = true;
+    for (let d = 0.6; d <= back + 0.5 && clear; d += 0.35) clear = !blocked(p.x - (f.x * d) / TILE_M, p.y - (f.y * d) / TILE_M);
+    if (clear) return off ? wrap(heading + off) : heading;
+  }
+  return heading;
+}
+
 /** First person: from someone's eyes, the way they face; `pitch` (radians, down negative) tips the look. */
 export function eyes(p: { x: number; y: number }, heading: number, eyeH: number, pitch = -0.08): Shot {
   const f = forward(heading), fwd = 0.14 / TILE_M, ahead = 10 / TILE_M; // from just before the face, so the head is not in the way

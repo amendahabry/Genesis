@@ -29,12 +29,12 @@ import { PROF_COLOR } from '../renderer';
 import type { Elevation } from './elevation';
 import type { Emitter } from './towns';
 import { appearanceOf } from '../../sim/appearance';
-import { animate, buildFigure, disposeFigure, type Figure } from './figure';
+import { animate, buildFigure, disposeFigure, dropFigureMaterial, type Figure } from './figure';
 import type { Act } from '../../sim/presence';
 import { HOURS_GLSL, FORGE } from '../../sim/routine';
 
 /** Where presence puts a person this frame (in tiles), what they are doing, and which way they face (as `face`). */
-export interface Posed { x: number; z: number; face: number; act: Act; inside: boolean; look?: 'up' | 'down'; talking?: boolean; seated?: 'ground' }
+export interface Posed { x: number; z: number; face: number; act: Act; inside: boolean; look?: 'up' | 'down'; talking?: boolean; seated?: 'ground'; own?: boolean }
 /** How someone in a talk takes part at this moment: speaking, or answering what was said. */
 export interface TalkPart { speaking: boolean; react?: 'nod' | 'shake' | 'think'; reactT?: number }
 
@@ -426,7 +426,7 @@ varying float vSeed;`)
             const sits = P?.seated || act === 'sit' || act === 'eat' || act === 'gaze';
             if (met && !sits) act = 'talk';
             const part = act === 'talk' || P?.talking || met ? this.talkPart?.(c.id) : undefined;
-            animate(n.fig, { act, t, moved: Math.min(moved, 3.2 * dt), look: met ? undefined : P?.look, speaking: part?.speaking, react: part?.react, reactT: part?.reactT, seated: P?.act === 'gaze' ? 'ground' : P?.seated });
+            animate(n.fig, { act, t, own: P?.own, moved: Math.min(moved, 3.2 * dt), look: met ? undefined : P?.look, speaking: part?.speaking, react: part?.react, reactT: part?.reactT, seated: P?.act === 'gaze' ? 'ground' : P?.seated });
             continue;
           }
         }
@@ -515,6 +515,7 @@ varying float vSeed;`)
   dispose() {
     for (const n of this.near.values()) disposeFigure(n.fig);
     this.near.clear();
+    dropFigureMaterial();
     for (const m of [this.people, this.soldiers, this.carts, this.boats, this.smoke]) {
       m.geometry.dispose();
       (m.material as THREE.Material).dispose();

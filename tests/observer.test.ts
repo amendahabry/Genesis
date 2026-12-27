@@ -1,7 +1,7 @@
 // The observer's camera as geometry (src/render/gl/observer.ts): turning, the street, shots and glides.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { forward, headingOfFace, wrap, turnToward, dragOnGround, streetness, behind, eyes, watchTalk, faceToFace, glide, glideSeconds, TILE_M, STREET_ZOOM, EYE_ZOOM } from '../src/render/gl/observer';
+import { forward, headingOfFace, wrap, turnToward, dragOnGround, streetness, behind, clearHeading, eyes, watchTalk, faceToFace, glide, glideSeconds, TILE_M, STREET_ZOOM, EYE_ZOOM } from '../src/render/gl/observer';
 
 const near = (a: number, b: number, eps = 1e-9) => Math.abs(a - b) <= eps;
 const m = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y) * TILE_M;
@@ -148,4 +148,13 @@ test('face to face: a couple of steps before them, from where one came, at eye h
   const mid = faceToFace(P, from, 1.55, 16 / 9, 30, 2.2, 0);
   assert.ok(near(mid.tx, P.x) && near(mid.ty, P.y));
   assert.ok(near(m(faceToFace(P, P, 1.5, 1), P), 2.2, 1e-9));
+});
+
+test('followed from behind, no wall between: the way back is kept if clear, else turned the least that clears it', () => {
+  const p = { x: 50, y: 40 }, wall = (x: number, y: number) => y > 40 + 0.5 / 36 && Math.abs(x - 50) < 6 / 36; // a house to the south, at their back
+  assert.equal(clearHeading(p, 0.3, () => false), 0.3);
+  const h = clearHeading(p, 0, wall), s = behind(p, h);
+  assert.ok(h !== 0 && !wall(s.x, s.y), 'not in the house');
+  assert.equal(clearHeading(p, Math.PI / 2, wall), Math.PI / 2, 'one passing along it is followed as ever');
+  assert.equal(clearHeading(p, 1, () => true), 1, 'walled in all round: as it was');
 });
