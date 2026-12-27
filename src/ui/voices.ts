@@ -17,19 +17,21 @@ import { Aloud } from './lives';
 import { DEFAULT_VOICE_URL } from './settings';
 export { DEFAULT_VOICE_URL };
 const BEHIND = 3; // the most lines waiting to be spoken
-const KEEP = 160; // lines kept decoded here
+const KEEP_S = 240; // seconds of speech kept decoded here (about 46 MB at 48 kHz); the server's disk keeps the rest
 
-interface Item { w: World; who: number; name: string; txt: string; act: string; conv?: number; heard: boolean; at?: [number, number, number]; d: Delivery; names: string[]; audio?: Promise<AudioBuffer | null> }
+interface Item { w: World; who: number; name: string; txt: string; act: string; conv?: number; heard: boolean; at?: [number, number, number]; d: Delivery; names: string[]; audio?: Promise<AudioBuffer | null>; ask?: string }
 /** Beyond this many metres a talk is not heard, unless it is the one being followed in a panel. */
 export const EARSHOT = 40;
 /** Where the listener is and where the speakers are, in metres, for sound placed in space (the 3D town). */
 export interface Space { listener(): { pos: [number, number, number]; fwd: [number, number, number]; up: [number, number, number] } | undefined; where(id: number): [number, number, number] | undefined }
 const REACT: Record<string, 'nod' | 'shake' | 'think'> = { agree: 'nod', disagree: 'shake', doubt: 'think', unsure: 'think' };
-const AHEAD = 2; // lines asked of the server before their turn: the next, and the one after
+const AHEAD = 2; // lines asked of the server before their turn: the next, and the one after; and the most asked at once
 
 export class Voices {
   enabled = false;
   local = true; // use the local voice server when it answers
+  /** Sound placed around the head (HRTF), or only to the left and right: lighter, and better on loudspeakers. */
+  surround = true;
   subtitles = true;
   url = DEFAULT_VOICE_URL;
   /** How loud a speaker is now, 0..1, apart from distance. */
@@ -44,11 +46,13 @@ export class Voices {
   up: boolean | undefined;
   /** The lines spoken lately: who, the words, when they began and how long they lasted (ms), the subtitle shown. */
   log: { who: number; txt: string; at: number; dur: number; pause: number; sub: string; m?: number }[] = [];
-  stats = { unplaced: 0, far: 0, asked: 0, cached: 0, made: 0, failed: 0, dropped: 0, browser: 0, waitMs: [] as number[] };
+  stats = { unplaced: 0, far: 0, asked: 0, cached: 0, made: 0, failed: 0, dropped: 0, given: 0, browser: 0, waitMs: [] as number[] };
   private ctx?: AudioContext;
-  private store = new Map<string, Promise<AudioBuffer | null>>();
+  private store = new Map<string, { p: Promise<AudioBuffer | null>; s: number }>(); // s: seconds of speech, 0 until made
+  private asking = new Map<string, AbortController>(); // lines being made now
   private queue: Item[] = [];
   private busy = false;
+  private stops = 0; // how often all was silenced: a line fetched or paused before then is not said after
   private once = false; // a talk replayed on request plays even when following aloud is off
   private said = new Map<number, number>();
   private checked = 0;
@@ -64,7 +68,7 @@ export class Voices {
     try {
       const r = await fetch(`${this.url}/health`, { signal: AbortSignal.timeout(1500) });
       this.up = r.ok && (await r.json()).ok === true;
-    } catch { this.up = false; }
+    } catch (e) { if (!(this.up && (e as Error)?.name === 'TimeoutError')) this.up = false; } // slow to say so while it makes a line: busy, not gone
     return this.up;
   }
 
@@ -109,33 +113,61 @@ export class Voices {
     this.stats.asked++;
     const item: Item = { w, who, name: c.name, txt, act, conv, heard, d, names, at: heard ? undefined : this.space?.where(who) };
     this.queue.push(item);
-    if (!all) while (this.queue.length > BEHIND) { this.queue.shift(); this.stats.dropped++; }
+    if (!all) while (this.queue.length > BEHIND) { this.giveUp(this.queue.shift()!); this.stats.dropped++; }
     this.ahead();
     void this.pump();
   }
 
-  private fetch(d: Delivery, names: string[]): Promise<AudioBuffer | null> {
-    const body = JSON.stringify({ text: d.text, blend: d.profile.blend, accent: d.profile.accent, speed: d.speed, pitch: d.pitch, names });
-    const hit = this.store.get(body);
-    if (hit) { this.stats.cached++; return hit; }
-    const t0 = performance.now();
+  private body(it: Item) { const d = it.d; return (it.ask ??= JSON.stringify({ text: d.text, blend: d.profile.blend, accent: d.profile.accent, speed: d.speed, pitch: d.pitch, names: it.names })); }
+
+  /** A line no longer wanted: if it is still being made, the server is told to leave it, so the next is not kept waiting. */
+  private giveUp(it: Item) {
+    const k = it.audio && this.body(it), ac = k ? this.asking.get(k) : undefined;
+    if (!ac || this.queue.some((x) => x.audio && this.body(x) === k)) return;
+    this.stats.given++;
+    ac.abort();
+  }
+
+  private fetch(it: Item): Promise<AudioBuffer | null> {
+    const body = this.body(it), hit = this.store.get(body);
+    if (hit) { this.stats.cached++; this.store.delete(body); this.store.set(body, hit); return hit.p; } // heard lately: kept longest
+    const t0 = performance.now(), ac = new AbortController(), late = setTimeout(() => ac.abort(new Error('late')), 30000), kept = { p: null as unknown as Promise<AudioBuffer | null>, s: 0 };
+    this.asking.set(body, ac);
     const p = (async () => {
       try {
-        const r = await fetch(`${this.url}/speak`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, signal: AbortSignal.timeout(30000) });
+        const r = await fetch(`${this.url}/speak`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, signal: ac.signal });
         if (!r.ok) throw new Error(String(r.status));
         if (r.headers.get('X-Cache') === 'hit') this.stats.cached++; else this.stats.made++;
         this.stats.waitMs.push(Math.round(performance.now() - t0));
         if (this.stats.waitMs.length > 200) this.stats.waitMs.shift();
-        return await this.audio().decodeAudioData(await r.arrayBuffer());
-      } catch { this.stats.failed++; this.up = false; this.store.delete(body); return null; }
+        const buf = await this.audio().decodeAudioData(await r.arrayBuffer());
+        kept.s = buf.duration;
+        this.trim();
+        return buf;
+      } catch {
+        if (this.store.get(body) === kept) this.store.delete(body);
+        const given = ac.signal.aborted && (ac.signal.reason as Error)?.message !== 'late'; // unwanted, not failed
+        if (!given) { this.stats.failed++; this.up = false; }
+        return null;
+      } finally { clearTimeout(late); if (this.asking.get(body) === ac) this.asking.delete(body); this.ahead(); }
     })();
-    this.store.set(body, p);
-    if (this.store.size > KEEP) this.store.delete(this.store.keys().next().value!);
+    kept.p = p;
+    this.store.set(body, kept);
     return p;
   }
 
+  /** Keep the speech heard last, up to KEEP_S seconds of it. */
+  private trim() {
+    let s = 0;
+    for (const x of this.store.values()) s += x.s;
+    for (const [k, x] of this.store) { if (s <= KEEP_S) break; if (x.s) { s -= x.s; this.store.delete(k); } }
+  }
+
   /** Ask for the lines next in turn, so each is made while the one before plays; lines dropped unheard were never made. */
-  private ahead() { for (const it of this.queue.slice(0, AHEAD)) it.audio ??= this.fetch(it.d, it.names); }
+  private ahead() {
+    if (!this.enabled && !this.once) return;
+    for (const it of this.queue.slice(0, AHEAD)) if (!it.audio && (this.asking.size < AHEAD || this.store.has(this.body(it)))) it.audio = this.fetch(it);
+  }
 
   private audio() { return (this.ctx ??= new AudioContext()); }
 
@@ -144,16 +176,16 @@ export class Voices {
     this.busy = true;
     try {
       while (this.queue.length && (this.enabled || this.once)) {
-        const it = this.next();
-        const buf = await (it.audio ??= this.fetch(it.d, it.names));
+        const it = this.next(), n = this.stops;
+        const buf = await (it.audio ??= this.fetch(it));
         this.ahead();
         if (!this.enabled && !this.once) break;
-        if (this.gone(it)) continue;
+        if (n !== this.stops || this.gone(it)) continue;
         // the pause before a line is when the one about to answer shows how they take what was said
         const k = REACT[it.act];
         if (k) this.reacting = { who: it.who, k, at: performance.now() };
         await sleep(it.d.pauseMs);
-        if (this.gone(it)) continue;
+        if (n !== this.stops || this.gone(it)) continue;
         if (!buf) { this.browser.enabled = true; this.browser.say(it.w, it.who, it.txt); continue; }
         await this.play(it, buf);
       }
@@ -232,7 +264,7 @@ export class Voices {
     const p = it.heard ? undefined : this.space?.where(it.who);
     if (p && p.every(Number.isFinite)) {
       // placed at the speaker: quieter with distance (the inverse law from 2 m) and muffled further off
-      const pan = new PannerNode(ctx, { panningModel: 'HRTF', distanceModel: 'inverse', refDistance: 2, maxDistance: 200, rolloffFactor: 1.2, positionX: p[0], positionY: p[1] + 1.5, positionZ: p[2] });
+      const pan = new PannerNode(ctx, { panningModel: this.surround ? 'HRTF' : 'equalpower', distanceModel: 'inverse', refDistance: 2, maxDistance: 200, rolloffFactor: 1.2, positionX: p[0], positionY: p[1] + 1.5, positionZ: p[2] });
       const low = new BiquadFilterNode(ctx, { type: 'lowpass', frequency: muffle(this.distance(it.who) ?? 0), Q: 0.5 });
       src.connect(g).connect(low).connect(pan).connect(ctx.destination);
       this.node = { pan, low, who: it.who };
@@ -256,7 +288,9 @@ export class Voices {
   }
 
   stop() {
+    this.stops++;
     this.once = false; this.speaker = undefined; this.reacting = undefined; this.node = undefined;
+    for (const ac of this.asking.values()) { this.stats.given++; ac.abort(); }
     this.queue = []; this.said.clear();
     try { this.now?.stop(); } catch { /* already ended */ }
     this.browser.stop(); this.subtitle();

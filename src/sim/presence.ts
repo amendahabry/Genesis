@@ -524,6 +524,11 @@ export function propsAt(day: PresenceDay, hour: number): Prop[] {
 
 /** How long two stay together after a talk's last line (hours): a word of leave-taking, then each goes on. */
 export const LINGER = 0.1;
+/** How long two stand waiting for the next words of a talk under way (hours) before going on with their day: a slow
+ *  model's answer takes a few hours of a short live day. */
+export const WAIT = 4;
+/** The hour by which those still talking go home. */
+export const PART = 22.5;
 
 /** Talks of the day in a town, as presence needs them: who, the one first spoken to, from what hour, and until when
  *  for those over. Talks over stay in, so the two are not snatched back into their day when a talk ends. */
@@ -622,13 +627,43 @@ export class TownPresence {
   plan: TownPlan | null = null;
   day: PresenceDay | null = null;
   private key = '';
+  /** Talks under way as this view has shown them: together from h0 until h1, `n` lines said so far. */
+  private held = new Map<number, { h0: number; h1: number; n: number }>();
+  private heldAt = -1;
+  /**
+   * How long those in a talk under way stay together, when each line may take the model seconds or a minute: from when
+   * the talk was first seen until WAIT after its last line, longer with each line. If they had gone their ways when a
+   * late line comes, they walk back to each other rather than appear there; a talk that ends while they still stand
+   * together ends then, not back at its last line.
+   */
+  private hold(w: World, talks: TalkAt[], hour: number): TalkAt[] {
+    if (this.heldAt !== w.tick) { this.heldAt = w.tick; this.held.clear(); }
+    const M = w.ext.mind!;
+    return talks.map((t) => {
+      const v = M.convs.find((x) => x.id === t.conv);
+      let s = this.held.get(t.conv);
+      if (!v?.live) {
+        if (!s || t.h1 === undefined) return t;
+        if (s.n >= 0) { if (hour >= s.h0 && hour < s.h1) s.h1 = Math.min(24, hour + LINGER); s.n = -1; } // over: seen just now
+        return { ...t, h0: s.h0, h1: s.h1 };
+      }
+      const last = v.lines[v.lines.length - 1]?.h, until = (h: number) => Math.max(Math.min(24, h + 0.5), Math.min(PART, h + WAIT));
+      if (!s) this.held.set(t.conv, s = { h0: t.h0, h1: until(last ?? t.h0), n: v.lines.length });
+      else if (s.n !== v.lines.length) {
+        s.n = v.lines.length;
+        if (hour >= s.h1) s.h0 = hour;
+        s.h1 = until(last ?? hour);
+      }
+      return { ...t, h0: s.h0, h1: s.h1 };
+    });
+  }
   /** The poses at an hour, or none when the town is not the thinking town of a world lived day by day. */
   poses(w: World, s: Settlement, hour: number, plan?: TownPlan): Map<number, Pose> {
     const M = w.ext.mind;
     if (!M?.life || M.set !== s.id) { this.day = null; this.plan = null; this.key = ''; return new Map(); }
     if (plan) this.plan = plan;
     else if (!this.plan || this.plan.sid !== s.id || this.plan.tick !== w.tick) this.plan = townPlan(w, s);
-    const talks = talksAt(w, s.id, hour), key = `${this.plan.sid}:${this.plan.tick}:${talks.map((t) => `${t.conv}/${t.ids.join('.')}/${t.h1 ?? ''}`).join(',')}`;
+    const talks = this.hold(w, talksAt(w, s.id, hour), hour), key = `${this.plan.sid}:${this.plan.tick}:${talks.map((t) => `${t.conv}/${t.ids.join('.')}/${t.h0}/${t.h1 ?? ''}`).join(',')}`;
     if (key !== this.key || !this.day) { this.day = presenceDay(w, this.plan, talks); this.key = key; }
     return posesAt(this.day, hour);
   }

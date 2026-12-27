@@ -91,7 +91,8 @@ All numbers below were measured on this machine (Windows 11, Node via `tsx`, Edg
 | e464380 | The Embodied World 7: meeting the inhabitants, face to face in the street |
 | 2916b35 | The Embodied World 8: one weather, the households' hours, and the sound of the place |
 | b79e39a | The Embodied World 9: seamless observation: the world, a settlement, a life |
-| (this commit) | The Embodied World 10: one reference settlement, a town alive |
+| 819c4b1 | The Embodied World 10: one reference settlement, a town alive |
+| (this commit) | The Embodied World 11: slow answers, busy voices and a reset graphics chip |
 
 ## Features by area
 
@@ -1251,7 +1252,7 @@ Design and measurements: `docs/EMBODIED_WORLD.md`.
     everything back as it was.
   - Tests: `tests/observation.test.ts` (3), `tools/observation-test.mjs`. The other browser tests pass, except `town-test.mjs`, which fails the same way on the Phase 8 build (docs/EMBODIED_WORLD.md §10).
 
-- **Phase 10 (this commit)**: one reference settlement (docs/EMBODIED_WORLD.md §11).
+- **Phase 10**: one reference settlement (docs/EMBODIED_WORLD.md §11).
   - A preset, **A Town Alive**: an ordinary world whose thinking town (about 26 people) is met after its first
     year, lived by the simulation while it loads (four seasons). Nothing in it is scripted.
   - The rules' own talks (without a model) now have hours (`ruleTalks`, `presence.ts`): in free waking slots,
@@ -1262,8 +1263,16 @@ Design and measurements: `docs/EMBODIED_WORLD.md`.
   - `tools/reference-audit.ts` measures the town against each item of the spec (table in §11).
   - Tests: `tests/reference.test.ts` (5), `tools/reference-test.mjs`.
 
+- **Phase 11 (this commit)**: performance and reliability (docs/EMBODIED_WORLD.md §12), with a stand-in for the model.
+  - Two who talk wait for a slow answer, and walk back for a late one. Speech no longer wanted is not made; a busy voice
+    server is not taken for a missing one; speech kept is bounded. The town looks the same after a graphics reset.
+  - A setting, Voices all around. `tools/embodied-perf.mjs` measures everything running at once: 51 to 56 fps in the
+    street at the default preset, 60 on Low, about 28 to 37 on High.
+  - The real model was not measured: the GTX 1050's driver was lost under it, and the PC restarted from a driver fault.
+  - Tests: `tests/embodied-perf.test.ts` (7), `tools/embodied-test.mjs`.
+
 ## Continuation point
-The Embodied World: Phases 0 to 10 done (docs/EMBODIED_WORLD.md). Next: Phase 11 (performance and reliability on the target machine). Open from Phase 10: about one talk a day by the rules alone (most talk needs the model); habits and trials need the model; rivers that widen round a town rather than narrow through it; a later-founded town's river narrowed only at the land's next rebuild. Open from Phase 9: the views for the ruler and mortal modes' own panels side by side; a settlement's landing judged in more towns; touch and gamepad. Open from Phase 8: the mix judged by ear; showers within a day; the town's animals; traders' calls at a market. Open from Phase 7: a guard that the model's words never name the player by a name not known; others joining a meeting; walking up to someone rather than arriving before them; people coming up to the observer of their own accord. Open from Phase 6: the frame rate in the street on the target machine; a camera that keeps out of walls; the slow frames as a town is built. Open from Phase 5: processions; voicing the rule-made words of gatherings; the floor at a meeting passing from speaker to speaker. Open from Phase 4: a murmur for talks out of earshot; someone joining or interrupting a talk. Open from Phase 3: voices and the language model running together, measured; naturalness judged by ear (`test-output/voice-bench/listen.html`).
+The Embodied World: Phases 0 to 11 done (docs/EMBODIED_WORLD.md). Next: Phase 12 (acceptance testing), whose real-model session needs the GTX 1050: update the graphics drivers first. Open from Phase 11: the real model measured beside the game and the voices; one intermittent click check in `observer-test.mjs`. Open from Phase 10: about one talk a day by the rules alone (most talk needs the model); habits and trials need the model; rivers that widen round a town rather than narrow through it; a later-founded town's river narrowed only at the land's next rebuild. Open from Phase 9: the views for the ruler and mortal modes' own panels side by side; a settlement's landing judged in more towns; touch and gamepad. Open from Phase 8: the mix judged by ear; showers within a day; the town's animals; traders' calls at a market. Open from Phase 7: a guard that the model's words never name the player by a name not known; others joining a meeting; walking up to someone rather than arriving before them; people coming up to the observer of their own accord. Open from Phase 6: the frame rate in the street on the target machine; a camera that keeps out of walls; the slow frames as a town is built. Open from Phase 5: processions; voicing the rule-made words of gatherings; the floor at a meeting passing from speaker to speaker. Open from Phase 4: a murmur for talks out of earshot; someone joining or interrupting a talk. Open from Phase 3: voices and the language model running together, measured; naturalness judged by ear (`test-output/voice-bench/listen.html`).
 The Awakening: A1–A7 and four fixes from three real-model runs (docs/THE_AWAKENING.md §10–11). Next: the 24-hour soak, `bash tools/soak.sh soak 24`, overnight, which now also exercises circles, works and group talks; then offering promises less often in talk.
 The Human Condition: two real-model hours done (docs/HUMAN_CONDITION.md); the fixes after the second (fa0e893) are tested but not yet measured with the model. Next: the 24-hour soak, `bash tools/soak.sh soak 24` (checked end to end with `LEG=3 bash tools/soak.sh trial 1 1`), then read its transcripts and life stories (`tools/life-stories.ts`).
 Project Ultra milestones 0 to 7 and the visual-quality slice V1 are done. Visual quality next, after V1's pictures are reviewed (docs/GRAPHICS.md §13.8): far-tree impostors are done (§13.9); next screen-space AO, KTX2 textures, then the village builder for eras 2 and above. Remaining performance work is listed under open issues in `docs/PERFORMANCE.md`: single simulation steps of 90 to 140 ms in the largest worlds, and the GPU-bound world view at 25,000 people. GENESIS 3.0: Phases 0 to 6, Ruler Mode depth, the founding-line wording, town view depth, the first steps of each mode, Ruler Mode generals, the spymaster abroad, the director-test failure, the ruler-test spymaster and war sections, the cause of the war-time falls, the self-declared war check and surviving the end of a reign in the ruler test are done. Next, in order:

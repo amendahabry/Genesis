@@ -82,12 +82,15 @@ function makeShared(host: HTMLElement, g: Gfx) {
       gl_FragColor = vec4(c, 1.0); }`,
   });
   sky.add(new THREE.Mesh(new THREE.SphereGeometry(10, 32, 16), skyMat));
-  const pmrem = new THREE.PMREMGenerator(gl);
-  const env = pmrem.fromScene(sky, 0).texture;
-  pmrem.dispose();
-  shared = { gl, canvas, detail, env, antialias: g.antialias };
-  return shared;
+  const bake = () => { const pmrem = new THREE.PMREMGenerator(gl), t = pmrem.fromScene(sky, 0).texture; pmrem.dispose(); return t; };
+  const mine = shared = { gl, canvas, detail, env: bake(), antialias: g.antialias };
+  // The graphics driver may be reset under us (a GPU hang), and with it goes everything on the GPU. three.js puts back
+  // what it holds a copy of; what was drawn there (this light, the far trees' pictures) has to be drawn again.
+  canvas.addEventListener('webglcontextrestored', () => { mine.env = bake(); onRestored?.(); });
+  return mine;
 }
+/** The renderer in use, told when the graphics context has been lost and given back. */
+let onRestored: (() => void) | undefined;
 
 const smoothstep = (a: number, b: number, x: number) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
@@ -298,6 +301,8 @@ export class GlRenderer extends Renderer {
     this.useAssets();
   }
 
+  private onRestored = onRestored = () => this.restored();
+
   /**
    * Loads the asset library at the preset's size (none on Low) and, when it arrives, puts it to use: the terrain's
    * texture layers, the sky's light (HDRI) and the detailed villages.
@@ -339,6 +344,14 @@ export class GlRenderer extends Renderer {
   }
 
   private disposed = false;
+
+  /** After a lost graphics context: the sky's light and all that was made from the assets on the GPU, made again. */
+  private restored() {
+    this.dropAssets();
+    this.setEnvironment(shared!.env);
+    this.libLoading = null;
+    this.useAssets();
+  }
 
   private dropAssets() {
     if (this.village) { this.scene.remove(this.village.group); this.village.dispose(); this.village = null; }
@@ -1088,6 +1101,7 @@ void main() {
   /** Frees this world's GPU resources (the context and canvas are kept for the next world). */
   dispose() {
     this.disposed = true;
+    if (onRestored === this.onRestored) onRestored = undefined;
     this.dropAssets();
     this.terrainMesh.dispose();
     this.water.geometry.dispose();

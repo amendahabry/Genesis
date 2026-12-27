@@ -27,12 +27,14 @@ For the benchmark only: `faster-whisper` and `piper-tts`, the Piper voices from 
 ## Running
 
 ```
-D:/ai-tools/genesis-voice/.venv/Scripts/python.exe tools/voice/server.py [--port 8140] [--threads 4] [--engine onnx-q8|onnx|torch] [--data DIR]
+D:/ai-tools/genesis-voice/.venv/Scripts/python.exe tools/voice/server.py [--port 8140] [--threads 4] [--engine onnx-q8|onnx|torch] [--data DIR] [--cache-mb 500] [--normal-priority]
 ```
 
 Then in GENESIS: Settings → "Read talks aloud" and "Each person's own voice" (server address http://127.0.0.1:8140).
 Lines made are kept in `DIR/cache` and names' sounds in `DIR/names.json` (default `D:/ai-tools/genesis-voice/data`);
-a name read badly can be corrected there.
+a name read badly can be corrected there. The cache is kept under `--cache-mb`, the lines longest unheard going first.
+The server runs below normal priority. With the town being drawn, two threads take about a quarter longer a line than
+four and leave the town about two frames a second more.
 
 ## Files
 

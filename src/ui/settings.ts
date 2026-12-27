@@ -19,6 +19,7 @@ export interface Settings {
   localVoices: boolean; // each person's own voice from the local voice server (tools/voice/server.py), when it runs
   voiceUrl: string; // where that server is (on this computer only)
   subtitles: boolean; // show the words being spoken
+  surround: boolean; // voices in the 3D town placed all around (HRTF), or only left and right (lighter)
   guided: string[]; // modes whose first steps were done or hidden
 }
 
@@ -34,7 +35,7 @@ export function defaults(): Settings {
   const reduce = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
   return {
     volume: 0.6, music: true, musicVol: 0.5, sfx: true, sfxVol: 0.7, ambience: true, ambVol: 0.7,
-    reduceMotion: reduce, autosaveMin: 3, eventToasts: true, pauseOnWar: false, startSpeed: 2, askMode: true, toured: false, minds: true, llm: false, llmUrl: DEFAULT_URL, llmModel: '', liveDay: 120, speak: false, localVoices: true, voiceUrl: DEFAULT_VOICE_URL, subtitles: true, guided: [],
+    reduceMotion: reduce, autosaveMin: 3, eventToasts: true, pauseOnWar: false, startSpeed: 2, askMode: true, toured: false, minds: true, llm: false, llmUrl: DEFAULT_URL, llmModel: '', liveDay: 120, speak: false, localVoices: true, voiceUrl: DEFAULT_VOICE_URL, subtitles: true, surround: true, guided: [],
   };
 }
 
@@ -45,7 +46,7 @@ export function sanitize(raw: unknown, base: Settings = defaults()): Settings {
   const r = raw as Record<string, unknown>;
   const num = (k: 'volume' | 'musicVol' | 'sfxVol' | 'ambVol') => { const v = r[k]; if (typeof v === 'number' && Number.isFinite(v)) out[k] = Math.min(1, Math.max(0, v)); };
   num('volume'); num('musicVol'); num('sfxVol'); num('ambVol');
-  for (const k of ['music', 'sfx', 'ambience', 'reduceMotion', 'eventToasts', 'pauseOnWar', 'askMode', 'toured', 'minds', 'llm', 'speak', 'localVoices', 'subtitles'] as const) if (typeof r[k] === 'boolean') out[k] = r[k] as boolean;
+  for (const k of ['music', 'sfx', 'ambience', 'reduceMotion', 'eventToasts', 'pauseOnWar', 'askMode', 'toured', 'minds', 'llm', 'speak', 'localVoices', 'subtitles', 'surround'] as const) if (typeof r[k] === 'boolean') out[k] = r[k] as boolean;
   if (typeof r.autosaveMin === 'number' && AUTOSAVE_CHOICES.includes(r.autosaveMin)) out.autosaveMin = r.autosaveMin;
   if (Array.isArray(r.guided)) out.guided = [...new Set(r.guided.filter((m): m is string => m === 'mortal' || m === 'ruler' || m === 'director'))];
   if (typeof r.llmUrl === 'string') out.llmUrl = cleanUrl(r.llmUrl) ?? base.llmUrl;

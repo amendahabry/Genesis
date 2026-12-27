@@ -1,6 +1,7 @@
 """GENESIS's voices: a local speech server for the people of a town, with Kokoro-82M on the CPU.
 
   D:/ai-tools/genesis-voice/.venv/Scripts/python.exe tools/voice/server.py [--port 8140] [--threads 4] [--data DIR]
+      [--cache-mb 500] [--normal-priority]
       [--engine onnx-q8|onnx|torch]   (default onnx-q8: Kokoro-82M through ONNX Runtime, 8-bit; see docs/EMBODIED_WORLD.md §4)
 
 It listens on this computer only (127.0.0.1) and answers only pages served from this computer. GENESIS finds it at
@@ -19,7 +20,9 @@ voices, or none. Nothing is sent anywhere else, and no paid service is used.
 - Every line made is kept (cache/<hash>.wav, by engine, model revision, voice, accent, pace, pitch, text and the
   sounds of its names), so a line heard again, or a replayed talk, costs nothing.
 - One line is made at a time, in the order asked (a lock); requests wait their turn, so the game can ask for the
-  next lines of a talk while one is still playing.
+  next lines of a talk while one is still playing. A line whose page has gone away, or no longer wants it, by the
+  time its turn comes is not made.
+- It runs at a priority below normal, so that it gives way to the game. The cache is kept within its size.
 """
 from __future__ import annotations
 
@@ -28,6 +31,8 @@ import io
 import json
 import os
 import re
+import select
+import socket
 import sys
 import threading
 import time
@@ -47,6 +52,11 @@ opt = lambda k, d: args[args.index(k) + 1] if k in args else d
 PORT, THREADS = int(opt("--port", "8140")), int(opt("--threads", "4"))
 DATA = Path(opt("--data", "D:/ai-tools/genesis-voice/data"))
 (DATA / "cache").mkdir(parents=True, exist_ok=True)
+CACHE_MB = float(opt("--cache-mb", "500"))  # the most speech kept on disk (about 3 hours); the longest unheard goes first
+# drawing and the simulation come first: speech is made ahead of its turn, so it can give way to them
+if "--normal-priority" not in args:
+    import psutil
+    psutil.Process().nice(psutil.BELOW_NORMAL_PRIORITY_CLASS if sys.platform == "win32" else 5)
 
 REPO, SR = "hexgrad/Kokoro-82M", 24000
 ENGINE = opt("--engine", "onnx-q8")
@@ -114,13 +124,48 @@ def with_names(text: str, accent: str, names: list[str]) -> tuple[str, str]:
     return re.sub(r"\b[A-Z][a-z'’-]+\b", mark, text), ";".join(used)
 
 
-def synth(text: str, blend: list, accent: str, speed: float, pitch: float, names: list[str]) -> tuple[bytes, bool, float]:
+class Gone(Exception):
+    """The page no longer wants this line."""
+
+
+def left(conn) -> bool:
+    """Whether the page closed its connection while its line waited to be made."""
+    try: return bool(select.select([conn], [], [], 0)[0]) and conn.recv(1, socket.MSG_PEEK) == b""
+    except OSError: return True
+
+
+def trim():
+    """Keep the cache within its size: the lines longest unheard go first (called with LOCK held)."""
+    global CACHED
+    if CACHED <= CACHE_MB * 2**20: return
+    L = sorted(((p.stat().st_mtime, p.stat().st_size, p) for p in (DATA / "cache").glob("*.wav")), key=lambda x: x[0])
+    CACHED = sum(s for _, s, _ in L)
+    for _, s, p in L:
+        if CACHED <= CACHE_MB * 2**20 * 0.9: break
+        try: p.unlink(); CACHED -= s
+        except OSError: pass  # being read: next time
+
+
+CACHED = sum(p.stat().st_size for p in (DATA / "cache").glob("*.wav"))
+
+
+def kept(path: Path) -> bytes | None:
+    try:
+        data = path.read_bytes()
+        os.utime(path)  # heard now
+        return data
+    except OSError: return None
+
+
+def synth(text: str, blend: list, accent: str, speed: float, pitch: float, names: list[str], conn=None) -> tuple[bytes, bool, float]:
+    global CACHED
     marked, sounds = with_names(text, accent, names)
     key = hashlib.sha1(json.dumps(["kokoro", ENGINE, REV, blend, accent, round(speed, 3), round(pitch, 2), text, sounds]).encode()).hexdigest()
     path = DATA / "cache" / f"{key}.wav"
-    if path.exists(): return path.read_bytes(), True, 0.0
+    if (data := kept(path)) is not None: return data, True, 0.0
     with LOCK:
-        if path.exists(): return path.read_bytes(), True, 0.0
+        if (data := kept(path)) is not None: return data, True, 0.0
+        if conn is not None and left(conn): raise Gone  # dropped while it waited: go on to one that is wanted
         t = time.perf_counter()
         f = 2 ** (pitch / 12)  # resampling by f raises the pitch by f and shortens by f: so speak slower by f first
         parts = make(marked, blend_of(blend), accent, max(0.5, min(2.0, speed / f)))
@@ -135,6 +180,8 @@ def synth(text: str, blend: list, accent: str, speed: float, pitch: float, names
             wv.setnchannels(1); wv.setsampwidth(2); wv.setframerate(SR); wv.writeframes(pcm)
         data = buf.getvalue()
         path.write_bytes(data)
+        CACHED += len(data)
+        trim()
         return data, False, time.perf_counter() - t
 
 
@@ -177,9 +224,9 @@ class H(BaseHTTPRequestHandler):
             speed, pitch = float(q.get("speed", 1)), max(-6.0, min(8.0, float(q.get("pitch", 0))))
             names = [str(n) for n in q.get("names", [])][:40]
             if not text: return self.reply(400, b'{"error":"no text"}', "application/json")
-            data, hit, dt = synth(text, blend, accent, speed, pitch, names)
+            data, hit, dt = synth(text, blend, accent, speed, pitch, names, self.connection)
             self.reply(200, data, "audio/wav", {"X-Cache": "hit" if hit else "miss", "X-Synth-Ms": str(round(dt * 1000))})
-        except (ConnectionAbortedError, BrokenPipeError, ConnectionResetError): pass
+        except (Gone, ConnectionAbortedError, BrokenPipeError, ConnectionResetError): self.close_connection = True
         except Exception as e:  # a bad request must not stop the server
             self.reply(500, json.dumps({"error": str(e)[:300]}).encode(), "application/json")
 

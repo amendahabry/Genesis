@@ -595,7 +595,7 @@ export class App {
     if (this.r) this.r.instant = s.reduceMotion;
     if (this.speech) { this.speech.enabled = s.minds; }
     this.aloud.enabled = s.speak;
-    this.aloud.local = s.localVoices; this.aloud.subtitles = s.subtitles;
+    this.aloud.local = s.localVoices; this.aloud.subtitles = s.subtitles; this.aloud.surround = s.surround;
     if (this.aloud.url !== s.voiceUrl) { this.aloud.url = s.voiceUrl; this.aloud.up = undefined; }
     if (s.speak && s.localVoices) void this.aloud.check(true);
     if (!s.speak) this.aloud.stop();

@@ -8,7 +8,7 @@ The rules of the earlier stages hold. The simulation stays authoritative and det
 person is derived from what the simulation holds about them. Nothing here writes to the world, so saves, replays
 and the course of the world are unchanged. A model only proposes words, as before.
 
-Status: Phase 0 done. Phase 1 (physical presence) has its core and a first view; see §2. Phase 2 (character representation) has its characters, gallery and close-up drawing in the 3D town; see §3. Phase 3 (individual voices) has its engines compared, a voice for each person and a local voice server; see §4. Phase 4 (spatial conversations): talks happen between bodies in the 3D town and are heard from where the observer stands; see §5. Phase 5 (group gatherings): each kind of gathering arranged its own way, with its grave or fire; see §6. Phase 6 (the observer camera): turning, the street at a person's height, following from behind and through someone's eyes, watching a talk, glides; see §7.  Phase 7 (meeting the inhabitants): in the street, face to face; name, doing, family, troubles; no name known until given; see §8. Phase 8 (the physical environment and the day's atmosphere): one weather, the households' hours in their windows and smoke, a fire's light, and the sound of the place; see §9. Phase 9 (seamless observation): the world, a settlement and a life, watched in turn on one world, and the interface hidden entirely; see §10.  Phase 10 (one reference settlement): A Town Alive, its people met after their first year, their own talks walked to and heard, and no one in the river; see §11.
+Status: Phase 0 done. Phase 1 (physical presence) has its core and a first view; see §2. Phase 2 (character representation) has its characters, gallery and close-up drawing in the 3D town; see §3. Phase 3 (individual voices) has its engines compared, a voice for each person and a local voice server; see §4. Phase 4 (spatial conversations): talks happen between bodies in the 3D town and are heard from where the observer stands; see §5. Phase 5 (group gatherings): each kind of gathering arranged its own way, with its grave or fire; see §6. Phase 6 (the observer camera): turning, the street at a person's height, following from behind and through someone's eyes, watching a talk, glides; see §7.  Phase 7 (meeting the inhabitants): in the street, face to face; name, doing, family, troubles; no name known until given; see §8. Phase 8 (the physical environment and the day's atmosphere): one weather, the households' hours in their windows and smoke, a fire's light, and the sound of the place; see §9. Phase 9 (seamless observation): the world, a settlement and a life, watched in turn on one world, and the interface hidden entirely; see §10.  Phase 10 (one reference settlement): A Town Alive, its people met after their first year, their own talks walked to and heard, and no one in the river; see §11. Phase 11 (performance and reliability): slow answers, busy voices and a reset graphics chip handled, measured with a stand-in for the model; see §12.
 
 ## 0. The foundation
 
@@ -446,7 +446,7 @@ Invented names must sound the same every time.
   own voices when the server runs.
 - **Fallback**: without the server, the browser's own voices, as before.
 - **The server**: it listens on 127.0.0.1 and answers only pages from this computer. It takes 735 MB of memory and
-  about 14 s to start, and it makes one line at a time on 4 threads. Run it with
+  about 14 s to start, and it makes one line at a time on 4 threads, below normal priority (§12). Run it with
   `D:/ai-tools/genesis-voice/.venv/Scripts/python.exe tools/voice/server.py`. The environment is set up as in
   `tools/voice/README.md`.
 
@@ -1284,3 +1284,81 @@ Where four values are given, they are for seeds 42, 7, 1234 and 99 in that order
   stray preview server of my own held vite's lock. `mortal-test.mjs` (a reload's person not yet chosen) and
   `archive-test.mjs` ("Node is detached") each failed once, then passed on a rerun with the rest. `town-test.mjs`
   still fails as in §10.
+
+## 12. Performance and reliability
+
+**The real language model was not measured in this phase.** On the first try the GTX 1050's driver was lost during
+inference (`ErrorDeviceLost`, with a burst of nvlddmkm errors in the Windows log), and Windows later restarted from a
+driver power failure (bugcheck 0x9F). The same burst is logged on two earlier dates. That the one caused the other is
+inferred from the timing; the crash dumps were not read. Everything below uses a stand-in that answers after 10 s,
+about what a line takes the 4B model. So the real model's latency, its memory and its load beside the game and the
+voices are still to be measured. In the attempt, the model took 2.9 GB of the card and 550 MB of shared memory.
+
+### What was found and fixed
+- **Two who talk no longer walk away from a slow answer.** A talk under way was held for 1.5 hours of the day from its
+  first line. At the default pace a 10 s answer takes 2 hours, so they left and the talk went on without them.
+  `TownPresence` now keeps them together until 4 hours after the last line, and no later than 22:30. If they have gone
+  when a late line comes, they walk back. A talk that ends while they stand together ends then. Only the view keeps
+  this; nothing is written to the world.
+- **Speech nobody wants is not made.** Lines dropped from the queue were still made by the server, one by one. A wanted
+  line behind eight dropped ones took 15.2 s (four threads). The page now asks for two lines ahead at most and takes
+  back those it drops, and the server skips a line whose page has gone: 3.1 s (measured on two threads).
+- **A busy voice server is not a missing one.** A slow health answer sent the lines to the browser's voices. Now only a
+  refusal, or silence from a server never yet heard from, does.
+- **Stopping silences a line still being made.** It could go on to be spoken.
+- **Speech kept is bounded**: 240 s decoded in the page (about 46 MB), 500 MB on the server's disk (`--cache-mb`), the
+  longest unheard going first.
+- **A reset graphics chip.** After a lost WebGL context the town came back much too dark, because the sky's light had
+  been drawn on the GPU and was gone. It and the far trees' pictures are now made again.
+- **Settings**: *Voices all around* (HRTF) can be turned off for left and right only, which is lighter. The graphics
+  presets already set how many people are drawn as themselves (8 on Low to 64 on Cinematic); the rest are simple
+  instanced figures.
+
+Already so before this phase: the model is asked one thing at a time, with a limit on what waits, and is left alone for
+longer each time it fails; speech is asked for asynchronously; one voice is heard at a time.
+
+### Measured
+`tools/embodied-perf.mjs`: A Town Alive (seed 42) from its street, 1920 × 1080, a day in 120 s, 20 s each. Intel
+i7-8750H, UHD Graphics 630, headless Edge. "Speaking" is a line always waiting to be said.
+
+| | Frames a second | 95% of frames within | Longest frame | CPU, all cores | Browser memory |
+|---|---|---|---|---|---|
+| rules alone | 55.8 | 19 ms | 146 ms | 11% | 1.5 GB |
+| model (stand-in) | 56.3 | 20 ms | 129 ms | 15% | 1.6 GB |
+| model, speaking | 51.3 | 23 ms | 152 ms | 46% | 1.6 GB |
+| model never answers, speaking | 53.4 | 23 ms | 118 ms | 31% | 1.6 GB |
+| Low, model, speaking | 59.7 | 18 ms | 72 ms | 30% | 1.5 GB |
+| Medium, model, speaking | 52.9 | 23 ms | 158 ms | 34% | 1.7 GB |
+| High, model, speaking | 28.1 | 39 ms | 2059 ms | 48% | 2.2 GB |
+
+- The day kept its pace throughout, except on High (0.4 days a minute, not 0.5). High's 2 s frame came soon after the
+  switch to it, when its larger textures load; an earlier 15 s run had 36.9 fps and a longest frame of 174 ms.
+- The integrated GPU is the limit: it is fully busy in every row but Low (60%) and High (87%, with the long frame).
+- The voice server takes about 0.95 GB, and 2 to 3.5 cores while speaking. A line already made comes back in 24 ms.
+
+The voice server's settings, with the town being drawn, 8 lines each in alternating rounds, 5.4 s of speech a line:
+
+| Threads, priority | A line takes | Frames a second |
+|---|---|---|
+| 2, below normal | 3.9 s | 53.5 |
+| 4, below normal (used) | 3.1 s | 51.2 |
+| 2, normal | 3.9 s | 53.3 |
+| 4, normal | 3.2 s | 51.1 |
+
+Priority made no difference here. Four threads leave more room for speech to keep up.
+
+### Limits
+- **Graphics timeouts.** In one run the page froze for 13.8 s as Windows logged a GPU timeout (LiveKernelEvent 141). The
+  Intel chip was the busy one. It did not recur in the later runs. Such events are logged on this machine since October.
+- **Samples are short**: a few lines of speech in each row, so the speech times in the app (5 to 10 s from asking,
+  waiting behind the line before included) are rough.
+- **Not listened to.** No one has judged by ear how the voices sound, or the two ways of placing them.
+
+### Verification
+- `tests/embodied-perf.test.ts` (7): waiting, parting and walking back with nobody faster than a walk; parting at night;
+  a flood of talk; the same world with and without speech; speech kept within its bound; a busy server; the setting.
+- `tools/embodied-test.mjs` (port 4203): a model that never answers, and a graphics context lost and given back
+  (brightness ×1.00, mean difference 1.7 of 255).
+- Unit tests: 253/253.
+- Browser tests: 22 of 24 passed in one run. `observer-test.mjs` failed one check (a click on a figure) and passed on
+  two reruns; the cause was not found. `town-test.mjs` still fails as in §10 ("Node is detached").

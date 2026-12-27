@@ -169,6 +169,7 @@ export function settingsDialog(s: Settings, onChange: (s: Settings) => void, ext
       ${chk('localVoices', 'Each person’s own voice', 'from the local voice server (tools/voice/server.py) when it runs; otherwise the browser’s voices')}
       <label class="st-row"><span><b>Voice server</b><em class="small muted">on this computer only</em></span><input type="text" data-st="voiceUrl" value="${esc(s.voiceUrl)}" spellcheck="false"></label>
       ${chk('subtitles', 'Subtitles', 'the words being spoken, with the speaker’s name')}
+      ${chk('surround', 'Voices all around', 'in the town, placed ahead, behind and to the sides, for headphones; off: only left and right, and lighter on the computer')}
       <label class="st-row"><span><b>A day at the live pace</b><em class="small muted">the 🕯️ speed, for worlds where people live day by day; a slower model needs longer days</em></span><select data-st="liveDay">${[[60, '1 minute'], [120, '2 minutes'], [240, '4 minutes'], [480, '8 minutes']].map(([v, l]) => `<option value="${v}" ${s.liveDay === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
       ${chk('llm', 'Language model (optional)', 'lets people think, ask and talk beyond the written catalogue; without one, the simulation uses its own words')}
       <label class="st-row"><span><b>Address</b><em class="small muted">llama.cpp, Ollama, LM Studio or anything that speaks their chat format</em></span><input type="text" data-st="llmUrl" value="${esc(s.llmUrl)}" spellcheck="false"></label>
