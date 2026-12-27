@@ -1463,8 +1463,9 @@ That says the words can be made out, and no more.
   check, clicking a worked field. Its cause was found later: the test paused the world 0.8 s after Quick start, before
   loading was over, and loading ends by setting the world going, so the town changed under the test. It now waits for
   loading to end and checks that the world stands still; it also tries each home and building until one is in clear
-  view. Ten runs in ten random worlds passed. The same early pause is in the `abroad`, `director`, `guide`, `mortal`
-  and `ruler` tests, not changed.
+  view. Ten runs in ten random worlds passed. The `abroad`, `director`, `guide`, `mortal` and `ruler`
+  tests paused too early in the same way and now wait too: three seconds after the pause the world used to be running in
+  all five, and now stands still. Each passed twice.
 - `tools/acceptance-record.mjs` (port 4204): all passed.
 - After the river fix: unit tests 261/261; the recording and the browser tests of presence, the reference town, meeting,
   gatherings and observation passed.
