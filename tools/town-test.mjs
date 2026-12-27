@@ -49,7 +49,8 @@ try {
   await page.goto(`http://localhost:${PORT}/`, { waitUntil: 'networkidle0' });
   await page.evaluate(async () => { localStorage.clear(); await new Promise((r) => { const q = indexedDB.deleteDatabase('genesis-saves'); q.onsuccess = q.onerror = q.onblocked = r; }); });
   await page.click('#t-quick');
-  await wait(800);
+  // loading ends by setting the world going: paused before that, it would run on under the test (its workers changing fields)
+  await page.waitForFunction(() => window.genesis?.w && window.genesis.speed > 0, { timeout: 60000, polling: 50 });
   await page.evaluate(() => { const g = window.genesis; g.setSpeed(0); for (let i = 0; i < 120 * 40; i++) g.w.step(); });
   const sid = await page.evaluate(() => { const g = window.genesis; const s = g.w.settlements.filter((x) => (x._pop ?? 0) > 0).sort((a, b) => (b._pop ?? 0) - (a._pop ?? 0))[0]; g.select({ kind: 'settlement', id: s.id }); return s.id; });
   await wait(700);
@@ -104,8 +105,10 @@ try {
   await page.evaluate(() => { window.genesis.town.view.hour = 12; }); // the clicks below are made at midday, with the hours held
 
   // 2. click a home: its household is listed
-  const home = await page.evaluate(() => { const p = window.genesis.town.plan; const l = p.lots.find((x) => x.kind === 'dwelling' && x.residents.length) ?? p.lots.find((x) => x.residents.length); return { id: l.id, gx: l.gx + l.size / 2, gy: l.gy + l.size / 2, residents: l.residents }; });
-  let pt = await pointFor(page, { kind: 'lot', id: home.id });
+  // (the first, own homes before shared ones, that is on screen and not under a panel or behind another)
+  const homes = await page.evaluate(() => { const L = window.genesis.town.plan.lots.filter((x) => x.residents.length), own = (l) => (l.kind === 'dwelling' ? 0 : 1); return L.sort((a, b) => own(a) - own(b)).map((l) => ({ id: l.id, residents: l.residents })); });
+  let home = homes[0], pt = null;
+  for (const l of homes) { pt = await pointFor(page, { kind: 'lot', id: l.id }); if (pt) { home = l; break; } }
   check(!!pt, 'the home can be pointed at');
   if (pt) await page.mouse.click(pt.x, pt.y);
   await wait(300);
@@ -140,9 +143,10 @@ try {
   await page.screenshot({ path: `${out}/t3-person.png` });
 
   // 4. a public building, if any, and a worked field
-  const bld = await page.evaluate(() => { const l = window.genesis.town.plan.lots.find((x) => x.kind === 'building'); return l ? { id: l.id, gx: l.gx + l.size / 2, gy: l.gy + l.size / 2, type: l.type } : null; });
-  if (bld) {
-    pt = await pointFor(page, { kind: 'lot', id: bld.id });
+  const blds = await page.evaluate(() => window.genesis.town.plan.lots.filter((x) => x.kind === 'building').map((l) => ({ id: l.id, type: l.type })));
+  if (blds.length) {
+    let bld = blds[0];
+    for (const l of blds) { pt = await pointFor(page, { kind: 'lot', id: l.id }); if (pt) { bld = l; break; } }
     check(!!pt, `the ${bld.type} can be pointed at`);
     if (pt) await page.mouse.click(pt.x, pt.y);
     await wait(300);
@@ -166,6 +170,8 @@ try {
     check(sel.kind === 'field' && sel.tile === fld.tile && txt.includes(`${fld.n} at work here`), `clicking a worked field lists its ${fld.n} workers`);
     await page.screenshot({ path: `${out}/t4-field.png` });
   } else check(false, `no worked field to click (${fields.length} in the plan)`);
+
+  check(await page.evaluate(() => window.genesis.speed === 0), 'the world stood still while it was clicked');
 
   // 5. zoom, then the view keeps up with the world while it runs
   const z0 = await page.evaluate(() => window.genesis.town.view.zoom);

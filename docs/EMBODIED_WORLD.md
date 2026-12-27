@@ -1460,7 +1460,11 @@ That says the words can be made out, and no more.
 - Browser tests: all 24 passed in one run. After the fix for loading, the 12 that draw people or load worlds were run
   again: 11 passed, and `town-test.mjs` failed as in §10 to §12 ("Node is detached"). That was the test's own race (a
   button drawn anew between being found and clicked), now fixed. Of three runs since, two passed and one failed another
-  check, clicking a worked field in that run's random world; its cause was not found.
+  check, clicking a worked field. Its cause was found later: the test paused the world 0.8 s after Quick start, before
+  loading was over, and loading ends by setting the world going, so the town changed under the test. It now waits for
+  loading to end and checks that the world stands still; it also tries each home and building until one is in clear
+  view. Ten runs in ten random worlds passed. The same early pause is in the `abroad`, `director`, `guide`, `mortal`
+  and `ruler` tests, not changed.
 - `tools/acceptance-record.mjs` (port 4204): all passed.
 - After the river fix: unit tests 261/261; the recording and the browser tests of presence, the reference town, meeting,
   gatherings and observation passed.
